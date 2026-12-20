@@ -3,6 +3,7 @@ import Foundation
 // The only items with after-first-unlock access are the opt-in marker and
 // opaque ciphertext. All editable counters, words and preferences stay locked.
 enum ReportStore {
+  static var available: Bool { !ReviewRecipient.base64.isEmpty }
   private struct Control: Codable, Equatable {
     var session: UUID?
     var since: Date?
@@ -30,6 +31,7 @@ enum ReportStore {
     }
   }
   static func configure(enabled: Bool, reset: Bool = false) throws {
+    guard available else { throw ReportError.disabled }
     guard let existing = Vault.read(marker, initial: Control()) else {
       throw ReportError.unavailable
     }
@@ -50,6 +52,7 @@ enum ReportStore {
   // Keyboard is the sole recorder. Group attempts by their start day, including
   // corrections and retries crossing midnight. No editable text is accepted.
   static func record(day: Int, build: Int, _ change: (inout BuildStats) -> Void) throws {
+    guard available else { throw ReportError.disabled }
     guard let control = Vault.read(marker, initial: Control()), let session = control.session,
       let saved = Vault.read(current, initial: Current())
     else { throw ReportError.unavailable }
@@ -65,6 +68,7 @@ enum ReportStore {
   }
   // Can run without reading the unlocked-only settings, keyboard state or day.
   static func export(now: Date = Date()) throws -> Data {
+    guard available else { throw ReportError.disabled }
     guard let control = Vault.read(marker, initial: Control()) else {
       throw ReportError.unavailable
     }

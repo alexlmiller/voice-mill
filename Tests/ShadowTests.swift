@@ -62,13 +62,13 @@ import Foundation
     }
     var first = PracticeRound(.type, 0, runID: run)
     first.checking = true
-    let raw = "Julia is on her way hime "
-    let control = "Julia is on her way hime "
-    let wrong = "Julia is on her way hame "
+    let raw = "Robin is on her way hime "
+    let control = "Robin is on her way hime "
+    let wrong = "Robin is on her way hame "
     let live = trace(first, raw)
     let reply = live.finish(neighbor: Words.neighbor, correct: { PracticeReplay(text: $0) }) { input, base in
       precondition(input.text == raw && base.text == control && input.points.count == raw.count)
-      return ShadowReadings(supplement: "Julia is on her wrong home ", gated: "Julia is on her way home ",
+      return ShadowReadings(supplement: "Robin is on her wrong home ", gated: "Robin is on her way home ",
         supplementChanges: 2, gatedChanges: 1, evaluatedWords: 5, protectedSplits: 0)
     }
     let bytes = try JSONEncoder().encode(reply)

@@ -11,8 +11,8 @@ enum TypingLayout: String, Codable, CaseIterable {
 
   var label: String {
     switch self {
-    case .outerPortrait: return "Outside · Portrait"
-    case .outerLandscape: return "Outside · Landscape"
+    case .outerPortrait: return "Portrait"
+    case .outerLandscape: return "Landscape"
     case .innerPortrait: return "Inside · Portrait"
     case .innerLandscape: return "Inside · Landscape"
     }
@@ -66,12 +66,12 @@ struct PracticeDeck: Codable, Equatable {
   let ids: [Int]
   private static let alternatives: [[String]] = [
     [
-      "Julia just called me back.",
-      "Julia found the spare key.",
-      "Julia is already outside.",
-      "Julia sent a photo earlier.",
-      "Julia wants to come along.",
-      "Julia will be home soon.",
+      "Robin just called me back.",
+      "Robin found the spare key.",
+      "Robin is already outside.",
+      "Robin sent a photo earlier.",
+      "Robin wants to come along.",
+      "Robin will be home soon.",
     ],
     [
       "Is your phone still charging?",
@@ -707,12 +707,12 @@ struct PracticeDeck: Codable, Equatable {
     ],
   ]
   private static let names = [
-    "I saw Julia on Monday.",
-    "Call Julia on the way home.",
-    "Ask Julia on Thursday.",
-    "I met Julia on the train.",
-    "Text Julia on your way over.",
-    "We can visit Julia on Sunday.",
+    "I saw Robin on Monday.",
+    "Call Robin on the way home.",
+    "Ask Robin on Thursday.",
+    "I met Robin on the train.",
+    "Text Robin on your way over.",
+    "We can visit Robin on Sunday.",
   ]
   private static let paragraphs = [
     ("send the link", "thanks"),
@@ -789,7 +789,7 @@ struct PracticeRound: Identifiable, Codable, Equatable {
   static let historyKey = "practice.scores.v1"
   static let prefix = "org.example.voicemill.practice."
   static let prompts = [
-    "Julia is on her way home.",
+    "Robin is on her way home.",
     "Is the keyboard working right now?",
     "I just tested it and it looks good.",
     "Please pick up coffee on Friday.",
@@ -824,7 +824,7 @@ struct PracticeRound: Identifiable, Codable, Equatable {
   // Speak the cue verbatim. Score the intended output after cleanup.
   static func prompt(_ mode: PracticeMode, _ index: Int) -> String {
     if mode == .speak {
-      if index == 1 { return "Call Julia on Friday." }
+      if index == 1 { return "Call Robin on Friday." }
       if index == 2 { return "Um, please bring coffee period new paragraph new paragraph thanks." }
     }
     return Self.prompts[index]
@@ -1412,7 +1412,7 @@ final class PracticeTrace {
     let recognized = FeedbackMeter.tokens(String(text.prefix(256)))
     signals.firstWordMatched = recognized.first == target.first
     signals.lastWordMatched = recognized.last == target.last
-    if target.contains("julia") { signals.nameMatched = recognized.contains("julia") }
+    if target.contains("robin") { signals.nameMatched = recognized.contains("robin") }
     if round.target.contains("\n\n") {
       signals.paragraphMatched =
         text.components(separatedBy: "\n\n").count == 2

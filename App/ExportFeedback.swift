@@ -1,3 +1,4 @@
+#if VOICE_MILL_PERSONAL
 import AppIntents
 import Foundation
 import UniformTypeIdentifiers
@@ -65,4 +66,5 @@ struct ExportVoiceMillFeedback: AppIntent {
       }
     }
   }
+#endif
 #endif

@@ -943,7 +943,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     counted = practice == nil && storeReady && prefs.tracking
     reportAttempt =
-      counted && prefs.reporting == true
+      counted && ReportStore.available && prefs.reporting == true
       ? ReportAttempt(day: ReviewCalendar.day(), first: !hasStarted) : nil
     hasStarted = true
     notedStart = false

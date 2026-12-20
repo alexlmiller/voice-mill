@@ -33,7 +33,7 @@ struct Preferences: Codable, Equatable {
   var learning: Bool?
   var interruptPlayback = true
   var rules = [
-    Rule(heard: "voice mill", intended: "Voice Mill"), Rule(heard: "julia", intended: "Julia"),
+    Rule(heard: "voice mill", intended: "Voice Mill"),
   ]
 }
 
@@ -93,6 +93,7 @@ struct Metrics: Codable {
     private static func query(_ name: String) -> [String: Any] {
       var q: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
+        kSecAttrSynchronizable as String: false,
         kSecAttrService as String: "org.example.voicemill", kSecAttrAccount as String: name,
       ]
       #if DEBUG && targetEnvironment(simulator)
@@ -121,15 +122,15 @@ struct Metrics: Codable {
     static func save<T: Encodable>(_ key: String, _ value: T) -> Bool {
       guard let data = try? JSONEncoder().encode(value) else { return false }
       let q = query(key)
-      let update = [kSecValueData as String: data]
-      let status = SecItemUpdate(q as CFDictionary, update as CFDictionary)
-      guard status == errSecItemNotFound else { return status == errSecSuccess }
-      var add = q
-      add[kSecValueData as String] = data
-      add[kSecAttrAccessible as String] =
+      // Keep profiles local even on updates to an older Keychain item.
+      var update: [String: Any] = [kSecValueData as String: data]
+      update[kSecAttrAccessible as String] =
         key.hasPrefix("sealed.v1.")
         ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      let status = SecItemUpdate(q as CFDictionary, update as CFDictionary)
+      guard status == errSecItemNotFound else { return status == errSecSuccess }
+      let add = q.merging(update) { _, value in value }
       return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
   }

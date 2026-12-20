@@ -70,8 +70,13 @@ struct Dashboard: View {
       .task { if CommandLine.arguments.contains("--sample") { sample() } }
         #if targetEnvironment(simulator)
           .task {
-            if CommandLine.arguments.contains("--report-probe") {
-              await ExportVoiceMillFeedback.probe()
+            #if VOICE_MILL_PERSONAL
+              if CommandLine.arguments.contains("--report-probe") {
+                await ExportVoiceMillFeedback.probe()
+              }
+            #endif
+            if let action = ProcessInfo.processInfo.environment["VOICE_MILL_CALIBRATION_PROBE"] {
+              try? CalibrationProbe.run(action)
             }
             if CommandLine.arguments.contains("--live-probe") { try? await LiveProbe.run(probe) }
             if CommandLine.arguments.contains("--timed-probe") { try? await SpeedProbe.run(probe) }
@@ -96,7 +101,7 @@ struct Dashboard: View {
   }
   func save() {
     guard loaded else { return }
-    if !prefs.tracking && prefs.reporting == true {
+    if ReportStore.available && !prefs.tracking && prefs.reporting == true {
       setReports(false)
       return
     }
@@ -105,7 +110,7 @@ struct Dashboard: View {
   // Foreground refreshes and background App Intent launches must never
   // change consent or reset a pending export.
   func setReports(_ on: Bool) {
-    guard loaded else { return }
+    guard loaded, ReportStore.available else { return }
     var next = prefs
     if on { next.tracking = true }
     next.reporting = on
@@ -287,11 +292,13 @@ struct Dashboard: View {
           "After insertion, a 30-second window compares edits made on this keyboard in the same field. The text stays in memory. Only counts, ratings, timing samples and a status code are retained. The report excludes text and learned words."
         )
         Text(
-          "With learning on, suggestions also use up to 64 accepted words and their counts. Remove them in Dictionary. Learning saves no swipe paths or sentences. Keychain data can survive app removal. Dictionary entries stay on this iPhone. Optional encrypted reports share statistics with your Mac through Shortcuts. The Feedback tab can clear the counters. The tryout field clears on dismissal."
+          "With learning on, suggestions also use up to 64 accepted words and their counts. Remove them in Dictionary. Learning saves no swipe paths or sentences. Keychain data can survive app removal. Dictionary entries stay on this iPhone. The Feedback tab can clear the counters. The tryout field clears on dismissal."
         )
-        Text(
-          "Encrypted reports contain counts, ratings, timing samples, speech engine and build numbers for up to 16 days. The configured Mac holds the decryption key. Shortcuts can read only encrypted reports after first unlock. Turning reports off clears the report history here. The last file in iCloud Drive remains until you delete it."
-        )
+        if ReportStore.available {
+          Text(
+            "Encrypted reports contain counts, ratings, timing samples, speech engine and build numbers for up to 16 days. The configured Mac holds the decryption key. Shortcuts can read only encrypted reports after first unlock. Turning reports off clears the report history here. The last file in iCloud Drive remains until you delete it."
+          )
+        }
         Text(
           "The destination app controls storage of the text you insert. With live preview on, it can see and store drafts even if you cancel. Voice Mill keeps drafts in memory only. When tracking is on, the most recent preview choice and time to first draft stay in local feedback."
         )
@@ -314,27 +321,25 @@ struct Dashboard: View {
   var feedback: some View {
     NavigationStack {
       List {
-        Section {
-          Toggle(
-            isOn: Binding(
-              get: { prefs.reporting == true && prefs.tracking },
-              set: { setReports($0) })
-          ) { Label("Encrypted reports", systemImage: "lock.doc") }
-          .disabled(ReviewRecipient.base64.isEmpty)
-          if ReviewRecipient.base64.isEmpty {
-            Text("Encrypted reports require a recipient configured at build time.")
-          }
-          if prefs.reporting == true {
-            LabeledContent("Recipient", value: "Configured Mac")
-            if reportIssue {
-              Label("Report history may be incomplete", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+        if ReportStore.available {
+          Section {
+            Toggle(
+              isOn: Binding(
+                get: { prefs.reporting == true && prefs.tracking },
+                set: { setReports($0) })
+            ) { Label("Encrypted reports", systemImage: "lock.doc") }
+            if prefs.reporting == true {
+              LabeledContent("Recipient", value: "Configured Mac")
+              if reportIssue {
+                Label("Report history may be incomplete", systemImage: "exclamationmark.triangle")
+                  .foregroundStyle(.orange)
+              }
             }
+          } footer: {
+            Text(
+              "Shortcuts can export up to 16 days of counts and timings. No audio, text or dictionary entries. Enabling reports also enables local tracking."
+            )
           }
-        } footer: {
-          Text(
-            "Shortcuts can export up to 16 days of counts and timings. No audio, text or dictionary entries. Enabling reports also enables local tracking."
-          )
         }
         Section {
           HStack {
@@ -405,8 +410,10 @@ struct Dashboard: View {
         .confirmationDialog("Clear feedback?", isPresented: $reset) {
           Button("Clear counts and times", role: .destructive) {
             do {
-              try ReportStore.configure(
-                enabled: prefs.reporting == true && prefs.tracking, reset: true)
+              if ReportStore.available {
+                try ReportStore.configure(
+                  enabled: prefs.reporting == true && prefs.tracking, reset: true)
+              }
               if !Vault.save(Vault.stats, Metrics()) || !Vault.save("reportError.v1", false) {
                 problem = true
               }
@@ -441,11 +448,6 @@ struct Dashboard: View {
               }
             }
           }.onDelete { prefs.rules.remove(atOffsets: $0) }
-          if !prefs.rules.contains(where: { $0.heard.lowercased() == "julian on" }) {
-            Button("Try “Julian on” → “Julia on”") {
-              editing = Rule(heard: "Julian on", intended: "Julia on", pronunciation: "Jew lee uh on")
-            }
-          }
         } footer: {
           Text(
             "Exact phrases take priority. Add a sound-alike to match similar spellings. Voice Mill also gives the preferred phrases to Apple’s on-device recognizer."

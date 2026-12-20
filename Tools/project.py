@@ -94,7 +94,7 @@ for t in targets:
     add(t,"NativeTarget",buildConfigurationList=config(t,settings),name=name(t),productName=name(t),productReference=uid(t+"product"),productType="com.apple.product-type."+("application" if t=="App" else "app-extension"),buildPhases=phases,buildRules=[],dependencies=deps)
 group=add("products","Group",children=products,name="Products",sourceTree="<group>")
 tree=add("tree","Group",children=list(refs.values())+[group],sourceTree="<group>")
-settings=dict(SDKROOT="iphoneos",IPHONEOS_DEPLOYMENT_TARGET="26.0",TARGETED_DEVICE_FAMILY="1",CLANG_ENABLE_MODULES="YES",SWIFT_VERSION="5.0",SWIFT_STRICT_CONCURRENCY="minimal",OTHER_SWIFT_FLAGS="$(inherited) -enable-bare-slash-regex -Xcc -DACCELERATE_NEW_LAPACK",CODE_SIGN_STYLE="Automatic",DEVELOPMENT_TEAM=team,MARKETING_VERSION="1.0",CURRENT_PROJECT_VERSION="36",ENABLE_USER_SCRIPT_SANDBOXING="YES")
+settings=dict(SDKROOT="iphoneos",IPHONEOS_DEPLOYMENT_TARGET="26.0",TARGETED_DEVICE_FAMILY="1",CLANG_ENABLE_MODULES="YES",SWIFT_VERSION="5.0",SWIFT_STRICT_CONCURRENCY="minimal",OTHER_SWIFT_FLAGS="$(inherited) -enable-bare-slash-regex -Xcc -DACCELERATE_NEW_LAPACK",CODE_SIGN_STYLE="Automatic",DEVELOPMENT_TEAM=team,MARKETING_VERSION="1.0",CURRENT_PROJECT_VERSION="37",ENABLE_USER_SCRIPT_SANDBOXING="YES")
 project=add("project","Project",buildConfigurationList=config("project",settings),compatibilityVersion="Xcode 14.0",developmentRegion="en",knownRegions=["en","Base"],mainGroup=tree,productRefGroup=group,projectDirPath="",projectRoot="",targets=list(map(uid,targets)))
 p=Path("VoiceMill.xcodeproj")
 p.mkdir(exist_ok=True)

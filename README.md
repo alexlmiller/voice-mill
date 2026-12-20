@@ -45,7 +45,7 @@ A five-minute ticket binds the keyboard to one test field. Only taps iOS deliver
 
 Type records automatic changes triggered by the following word in `previousWordRepairs` and immediate reversals through Backspace or Undo in `correctionUndos`. `spaceRepairs` counts automatic splits of one word into multiple words, excluding shortcuts. `spaceRepairUndos` counts reversals of those splits. These counts survive manual edits and are omitted when zero.
 
-**Key calibration** follows the active display and orientation. Inside and outside each have separate portrait and landscape settings and retain only pair counts from their last 32 eligible typing samples. The partially open and fully open positions use the same inner display. Mixed or unidentified layouts never train a profile. The personal build 10–13 typing results and existing opt-in belong to outside portrait.
+**Key calibration** follows the active display and orientation. Each iPhone stores its own history, dictionary and enabled patterns in non-synchronizing, device-only Keychain items. Fresh devices start without key patterns. Portrait and landscape learn separately on each display, retaining pair counts from the last 32 eligible typing samples per layout. The partially open and fully open positions use the same inner display. Mixed or unidentified layouts never train a profile. Legacy build 10–13 records stay on their original device in the outer portrait profile.
 
 In Type, keep one layout throughout a set. Phrases 1–5 collect `tapGroups` (counts and summed offsets in hundredths of a key for groups with at least three taps). Phrases 6–10 use those groups from the same run and layout to compare raw key errors against a simulated adjustment in `tapComparison`. The test replays both versions through autocorrect with confirmed double-space periods, preserving the raw taps. It includes `correctedErrors` and `adjustedCorrectedErrors` when the original replay matches the field’s error count. Spaces on the symbols page stay in the text but do not train offsets. Individual positions stay in memory during the field. The comparison has no effect on typing, corrections or the personal profile.
 
@@ -64,7 +64,7 @@ Say “new line” for a line break. “Period, new paragraph, new paragraph” 
 
 ## Optional encrypted feedback
 
-The report toggle is disabled in this snapshot. To configure your own recipient, build the Mac reader from `Shared/Report.swift` and `Tools/Review.swift`. Run its `provision` command on your Mac and put only the returned public key in `Shared/ReviewRecipient.swift` before building. The private key stays in your Mac login Keychain. Reports use UTC days. Export requires explicit opt-in and a Shortcuts action. See `make report-test` for tests using disposable keys and simulated storage.
+Encrypted feedback is excluded by default. To configure your own recipient, build the Mac reader from `Shared/Report.swift` and `Tools/Review.swift`. Run its `provision` command on your Mac and put only the returned public key in `Shared/ReviewRecipient.swift` and set the Swift compilation condition `VOICE_MILL_PERSONAL` for the app and its extensions. The private key stays in your Mac login Keychain. Reports use UTC days. Export requires explicit opt-in and a Shortcuts action. See `make report-test` for tests using disposable keys and simulated storage.
 
 ## Build
 

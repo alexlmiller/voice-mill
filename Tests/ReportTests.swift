@@ -3,7 +3,7 @@ import Foundation
 
 enum ReviewRecipient {
   static let key = ReportBox.PrivateKey()
-  static let base64 = key.publicKey.rawRepresentation.base64EncodedString()
+  static var base64 = key.publicKey.rawRepresentation.base64EncodedString()
 }
 enum Vault {
   static var stored = [String: Data]()
@@ -25,6 +25,18 @@ enum Vault {
     let marker = "Julian Confidential"
     precondition((try? ReportStore.export()) == nil)
     try ReportStore.configure(enabled: true)
+    // An upgrade to a shared build must neither export nor erase a private session.
+    let initial = Vault.stored
+    let configured = ReviewRecipient.base64
+    ReviewRecipient.base64 = ""
+    precondition(!ReportStore.available)
+    do { try ReportStore.configure(enabled: true, reset: true); preconditionFailure() }
+    catch ReportError.disabled {}
+    do { try ReportStore.record(day: 1, build: 37) { _ in }; preconditionFailure() }
+    catch ReportError.disabled {}
+    do { _ = try ReportStore.export(); preconditionFailure() } catch ReportError.disabled {}
+    precondition(Vault.stored == initial)
+    ReviewRecipient.base64 = configured
     let now = Date()
     let today = ReviewCalendar.day(now)
     let first = ReportAttempt(day: today, first: true, retried: false, engine: Engine("Parakeet"))

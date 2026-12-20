@@ -130,7 +130,7 @@ struct PracticeView: View {
             Text("Key calibration")
           } footer: {
             Text(
-              "Each layout learns separately from up to 32 eligible typing samples. Personalization only affects unknown words."
+              "This iPhone learns each layout separately from up to 32 eligible typing samples. Personalization only affects unknown words."
             )
           }
         }
@@ -164,7 +164,7 @@ struct PracticeView: View {
           }
         } footer: {
           Text(
-            "The last 32 results stay on this iPhone. Sharing includes test text from both modes, timings and key mix-ups. Automated feedback excludes tests."
+            "The last 32 results stay on this iPhone. Sharing includes test text from both modes, timings and key mix-ups."
           )
         }
       }.navigationTitle("Calibration")
@@ -518,7 +518,7 @@ private struct PracticeDetails: View {
           if let ok = s.firstWordMatched {
             LabeledContent("First word matched", value: ok ? "Yes" : "No")
           }
-          if let ok = s.nameMatched { LabeledContent("Julia recognized", value: ok ? "Yes" : "No") }
+          if let ok = s.nameMatched { LabeledContent("Name recognized", value: ok ? "Yes" : "No") }
           if let ok = s.paragraphMatched {
             LabeledContent("One blank line", value: ok ? "Yes" : "No")
           }
@@ -540,3 +540,37 @@ private struct PracticeDetails: View {
     }.monospacedDigit().padding(.vertical, 4)
   }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+  // Exercise the production Keychain path on two simulators with isolated test keys.
+  enum CalibrationProbe {
+    static func run(_ action: String) throws {
+      let settings = "probe." + Vault.settings
+      let history = "probe." + PracticeRound.historyKey
+      let result = URL.documentsDirectory.appendingPathComponent("calibration-result")
+      var prefs = Preferences()
+      var book = PracticeBook()
+      if action == "clear" || action.hasPrefix("train-") {
+        if action.hasPrefix("train-") {
+          let pair = String(action.suffix(2))
+          var pattern = KeyPatterns()
+          for _ in 0..<3 { pattern.add([pair: 1]) }
+          book.profiles = [TypingLayout.outerPortrait.rawValue: pattern]
+          prefs.setPatterns(pattern.boosts, for: .outerPortrait)
+        }
+        guard Vault.save(settings, prefs), Vault.save(history, book) else {
+          throw ReportError.unavailable
+        }
+      }
+      guard let saved = Vault.read(settings, initial: Preferences()),
+        let scores = Vault.read(history, initial: PracticeBook()),
+        saved.patterns(for: .innerPortrait) == nil, saved.patterns(for: .outerLandscape) == nil,
+        saved.patterns(for: .innerLandscape) == nil, !ReportStore.available,
+        saved.rules.map(\.intended) == ["Voice Mill"],
+        scores.patterns(for: .outerPortrait).boosts == (saved.patterns(for: .outerPortrait) ?? [])
+      else { throw ReportError.invalid }
+      let value = saved.patterns(for: .outerPortrait)?.first ?? "empty"
+      try value.write(to: result, atomically: true, encoding: .utf8)
+    }
+  }
+#endif

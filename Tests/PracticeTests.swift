@@ -3,6 +3,10 @@ import Foundation
 @main enum PracticeTests {
   static func main() throws {
     KeyGridTests.run()
+    let fresh = Preferences()
+    precondition(fresh.rules.map(\.intended) == ["Voice Mill"])
+    precondition(fresh.reporting != true)
+    precondition(TypingLayout.allCases.allSatisfy { fresh.patterns(for: $0) == nil })
     func adjacent(_ a: UInt8, _ b: UInt8) -> Bool { [a, b] == Array("as".utf8) }
     let now = Date()
     let round = PracticeRound(.type, 0, now: now)
@@ -17,8 +21,8 @@ import Foundation
     precondition(extra.errors == 1 && extra.extra == 1)
     precondition(PracticeDiff("abc", "ABc", mode: .type).errors == 0)
     precondition(PracticeDiff("a", "👩🏽‍🔬", mode: .type).pairs.isEmpty)
-    precondition(PracticeDiff("Julia is here.", "julia IS here", mode: .speak).errors == 0)
-    precondition(PracticeDiff("Julia is here.", "Julian is here", mode: .speak).errors == 1)
+    precondition(PracticeDiff("Robin is here.", "robin IS here", mode: .speak).errors == 0)
+    precondition(PracticeDiff("Robin is here.", "Julian is here", mode: .speak).errors == 1)
     precondition(PracticeDiff(round.prompt, "private phrase", mode: .type).pairs.isEmpty)
     let untrusted = PracticeTrace(round)
     for c in round.prompt.replacingOccurrences(of: "way", with: "wpy") {
@@ -67,7 +71,7 @@ import Foundation
     }
     let encoded = String(decoding: try JSONEncoder().encode(book), as: UTF8.self)
     precondition(
-      !encoded.contains("Julia") && !encoded.contains("wsy") && !encoded.contains("way home"))
+      !encoded.contains("Robin") && !encoded.contains("wsy") && !encoded.contains("way home"))
     let restored = try JSONDecoder().decode(PracticeBook.self, from: Data(encoded.utf8))
     precondition(
       restored.patterns(for: .outerPortrait).boosts == book.patterns(for: .outerPortrait).boosts)
@@ -645,8 +649,8 @@ import Foundation
       trace.finish(neighbor: { _, _ in true }, checking: checking)
     }
     var ticket = PracticeRound(.type, 0)
-    let raw = "Julia ia on her way home  "
-    let field = "Julia is on her way home. "
+    let raw = "Robin ia on her way home  "
+    let field = "Robin is on her way home. "
     let trace = typed(ticket, raw)
     trace.signals.corrections = 1
     let reply = finish(trace)
@@ -761,6 +765,6 @@ import Foundation
     for _ in 0..<32 { book.add(score(PracticeRound(.type, 0), "discard", nil)) }
     let evicted = String(decoding: try encoder.encode(book), as: UTF8.self)
     precondition(
-      !evicted.contains("Julia") && !evicted.contains("coffee") && !evicted.contains("discard"))
+      !evicted.contains("Robin") && !evicted.contains("coffee") && !evicted.contains("discard"))
   }
 }
