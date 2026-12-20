@@ -1,0 +1,155 @@
+import AVFoundation
+
+// Each attempt owns a complete immutable snapshot and a fresh session ID.
+final class SpeechLink: @unchecked Sendable {
+  private let queue = DispatchQueue(label: "VoiceMill.recognition", qos: .userInitiated)
+  private var unit: AVAudioUnit?
+  private var channel: (any AUMessageChannel)?
+  private var session = UUID().uuidString
+  private var ticket = UUID()
+  private var busy = false
+  private var failure = "engine"
+  private var callback: SpeechClient.Completion?
+  private var recording: Data?
+  private var attempt = 0
+
+  private func disconnect() {
+    channel = nil
+    unit = nil
+  }
+  private func connect() -> Bool {
+    if channel != nil { return true }
+    let component = TranscriptionAUContract.componentDescription
+    var found = false
+    for _ in 0..<40 {
+      if !AVAudioUnitComponentManager.shared().components(matching: component).isEmpty {
+        found = true
+        break
+      }
+      Thread.sleep(forTimeInterval: 0.025)
+    }
+    let semaphore = DispatchSemaphore(value: 0)
+    nonisolated(unsafe) var result: AVAudioUnit?
+    AVAudioUnit.instantiate(with: component, options: [.loadOutOfProcess]) { audioUnit, _ in
+      result = audioUnit
+      semaphore.signal()
+    }
+    guard semaphore.wait(timeout: .now() + 6) == .success, let result else {
+      failure = found ? "launch" : "discovery"
+      return false
+    }
+    unit = result
+    channel = result.auAudioUnit.messageChannel(for: TranscriptionAUContract.messageChannelName)
+    return true
+  }
+  private func send(_ command: String, _ payload: [AnyHashable: Any] = [:]) -> [AnyHashable: Any]? {
+    var request = payload
+    request["cmd"] = command
+    request["id"] = session
+    guard let reply = channel?.callAudioUnit?(request), let status = reply["status"] as? String
+    else {
+      failure = "link " + command
+      return nil
+    }
+    guard status != "failed" else {
+      failure = reply["reason"] as? String == "model" ? "model" : "rejected " + command
+      return nil
+    }
+    return reply
+  }
+  func warm() {
+    queue.async { [self] in
+      if !busy, connect(), send("warm") == nil { disconnect() }
+    }
+  }
+  func abandon() {
+    queue.async { [self] in
+      ticket = UUID()
+      if busy { _ = send("cancel") }
+      clear()
+    }
+  }
+  private func clear() {
+    busy = false
+    recording = nil
+    callback = nil
+  }
+  func decode(_ pcm: Data, callback: @escaping SpeechClient.Completion) {
+    queue.async { [self] in
+      ticket = UUID()
+      busy = true
+      self.callback = callback
+      recording = pcm
+      attempt = 0
+      start()
+    }
+  }
+  private func start() {
+    guard let audio = recording else { return }
+    session = UUID().uuidString
+    attempt += 1
+    guard connect(), send("begin") != nil else {
+      retry()
+      return
+    }
+    for offset in stride(from: 0, to: audio.count, by: 32768) {
+      #if DEBUG && targetEnvironment(simulator) && VOICE_MILL_DROP
+        if attempt == 1 && offset > 0 { disconnect() }
+      #endif
+      let data = audio.subdata(in: offset..<min(offset + 32768, audio.count))
+      guard send("append", ["audio": data, "hz": 16000.0]) != nil else {
+        retry()
+        return
+      }
+    }
+    guard send("finish") != nil else {
+      retry()
+      return
+    }
+    poll(ticket, 1500)
+  }
+  private func retry() {
+    let active = ticket
+    disconnect()
+    guard attempt == 1, failure != "model" else {
+      complete(nil, failure)
+      return
+    }
+    queue.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+      guard let self, self.ticket == active else { return }
+      self.start()
+    }
+  }
+  private func poll(_ token: UUID, _ remaining: Int) {
+    guard token == ticket, busy else { return }
+    guard remaining > 0 else {
+      // The channel is still answering polls. Keep its loading model
+      // alive for Retry instead of forcing a second compilation.
+      if send("cancel") == nil { disconnect() }
+      complete(nil, "timeout")
+      return
+    }
+    guard let response = send("poll") else {
+      retry()
+      return
+    }
+    if response["status"] as? String == "waiting" {
+      queue.asyncAfter(deadline: .now() + (remaining > 1300 ? 0.010 : 0.030)) { [weak self] in
+        self?.poll(token, remaining - 1)
+      }
+    } else if let text = response["text"] as? String {
+      let cpu = response["cpu"] as? String == "yes"
+      complete(
+        text, cpu ? "CPU" : attempt > 1 ? "retry · " + failure : "Parakeet",
+        ms: (response["ms"] as? String).flatMap(Int.init))
+    } else {
+      failure = "reply"
+      retry()
+    }
+  }
+  private func complete(_ text: String?, _ route: String, ms: Int? = nil) {
+    let block = callback
+    clear()
+    DispatchQueue.main.async { block?(SpeechResult(text: text, route: route, inferenceMS: ms)) }
+  }
+}

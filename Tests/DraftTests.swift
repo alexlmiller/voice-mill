@@ -1,0 +1,64 @@
+// Exercise the keyboard's draft ownership rules against different host behaviors.
+import Foundation
+
+@MainActor final class UITextDocumentProxy {
+  var field = UUID()
+  var isSecureTextEntry: Bool? = false
+  var selectedText: String?
+  var left = "Call"
+  var documentContextAfterInput: String? = " tomorrow"
+  var exposesMark = false
+  var ignoresMark = false
+  var mark = ""
+  var writes = 0
+  var documentContextBeforeInput: String? { left + (exposesMark ? mark : "") }
+  func setMarkedText(_ text: String, selectedRange: NSRange) {
+    precondition(selectedRange == NSRange(location: text.utf16.count, length: 0))
+    writes += 1
+    if !ignoresMark { mark = text }
+  }
+  func unmarkText() {
+    left += mark
+    mark = ""
+  }
+}
+@MainActor enum KeyboardDocumentIdentifier {
+  static func read(from proxy: UITextDocumentProxy) -> UUID? { proxy.field }
+}
+@main enum DraftTests {
+  @MainActor static func main() {
+    for exposed in [true, false] {
+      for ignored in [false, true] {
+        let p = UITextDocumentProxy()
+        p.exposesMark = exposed
+        p.ignoresMark = ignored
+        let edge = Boundary(field: p.field, before: "Call", after: " tomorrow")
+        let draft = InlineDraft()
+        for text in ["Julian", "Julia 👋", "Julia 👋"] { draft.show(text, proxy: p, target: edge) }
+        precondition(p.writes == 2 && p.mark == (ignored ? "" : " Julia 👋"))
+        precondition(draft.base(p, target: edge) == "Call")
+        draft.end(p)
+        precondition(p.writes == 3 && p.left == "Call" && p.mark.isEmpty && !draft.active)
+        draft.end(p)
+        precondition(p.writes == 3)
+      }
+    }
+    for change: (UITextDocumentProxy) -> Void in [
+      { $0.field = UUID() }, { $0.selectedText = "x" }, { $0.left = "Other" },
+      { $0.documentContextAfterInput = " now" }, { $0.isSecureTextEntry = true },
+    ] {
+      let p = UITextDocumentProxy()
+      let edge = Boundary(field: p.field, before: p.left, after: " tomorrow")
+      let draft = InlineDraft()
+      draft.show("Julia", proxy: p, target: edge)
+      change(p)
+      precondition(draft.base(p, target: edge) == nil)
+      draft.show("stale", proxy: p, target: edge)
+      draft.end(p)
+      precondition(p.writes == 1 && !draft.active)
+      draft.show("stale", proxy: p, target: edge)
+      precondition(p.writes == 1)
+    }
+    print("Inline draft ownership, revisions, ignored marks, cancellation and field changes passed")
+  }
+}

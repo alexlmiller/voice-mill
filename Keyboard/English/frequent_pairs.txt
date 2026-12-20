@@ -1,0 +1,430 @@
+adam/arm	of
+ages/ass	all for middle
+also/all	he i i'd i'll i've might she who would you'll
+also/ask	am are be but had has have he he's here i'm i've is it it's see she she's that that's there there's they're think this was we're we've were which while yeah you're you've
+anti/any	an and the
+arms/are	her his my of the their your
+army/any	an his the
+asia/ask	central in of south
+asia/ass	central in of south
+auto/ago	an rookie the
+baby/bag	oh you
+bear/bad	to
+bear/bed	and
+beat/bag	and can i they to you
+beat/bay	and can i they to you
+beat/net	and can i they you
+been/bed	actually all already also always even ever had hadn't has hasn't have haven't having he'd he's i'd i've it's just long never not now only probably really she's that's there's they've we've what's who's yet you've
+best/bed	as at be is it's very what's works
+bird/bit	the
+bits/bus	little
+bits/but	little the
+blah/bag	and blah
+blah/bay	and blah
+blue/bus	and dark in is light of
+blue/bye	a and dark in is light of that the this
+boat/bay	this
+boat/bit	the this
+boat/not	a the this
+body/box	<s> and dead her human of physical
+born/bob	are be been being was were
+born/non	been
+born/nor	are be been being is was were
+both/bit	<s> and are as at be because both but do for from get have in is it's know like of on or see so that them they they're think to uh um we we're were with you
+both/bob	are at be because both but do get have in it's on see them they they're we we're were
+both/hot	<s> at because both but by do from have know see them they think to um we we're you
+both/not	<s> as at be because both by for from get in of on see so that they think to we with you
+boys/bye	the
+burn/but	and to
+busy/bay	so too very was
+busy/but	a very was
+calm/can	to
+calm/com	to
+came/can	all and first just never then
+came/car	actually all also and he i it jesus just never people she then there they we what which who you
+camp/can	the to
+card/cat	credit
+care/cat	child didn't doesn't don't even good health i medical not primary really self take taken takes taking term they to took we you
+cars/cat	these
+cars/far	of these
+chat/car	in live super to
+chat/cut	in live my super
+chat/fat	in live to
+city/cry	capital lake our that this york your
+cost/cat	and it low to total will would
+dark/dad	it's of so very
+dark/far	<s> and of
+data/day	<s> about and for have more of open these uh with
+data/eat	a about big for have more my new of on open our some that the their these this training uh with your
+data/fat	<s> about for have new on open our training uh
+data/sat	<s> a about big for more my new of on open our some the their these this training uh with your
+date/dad	that to
+date/eat	a that the
+date/fat	to
+date/sat	a the to
+days/dad	couple early eight few five for four in last many more of seven several six some ten these those three two within
+days/ray	couple early eight few five for four in last many more my of old seven several six some ten these those three two within
+dead/sea	are be he's i'm is not was were you're
+deal/sea	big can good i new that this we you
+dear/sea	<s> my oh
+debt/set	in of
+deep/see	a how in of so that the too very
+died/red	had he i just people she they who you
+diet/did	a the your
+diet/dot	your
+diet/due	a the
+diet/fit	your
+diet/set	your
+diet/sit	a the your
+done/die	already always are be been being get got had has have haven't having he's i'm i've is it it's job really she's that's they're they've things this was we're we've well were work you're you've
+done/son	actually all almost already always are be been being ever get got had has have haven't having he's i'm i've is it it's job just never not really she's that's they're they've things this was we we're we've well were work you're you've
+down/row	all and are be been bow break breaking breaks bring broke broken brought button calm came come comes coming comment comments cool cut deep down drop everything fall falling fell further get go goes going gone got hands he's head her him hold i'm is it it's jump know laid lay lie link locked look looked looking me move on or passed people pull put right run running sat shot shut sit sitting slow step straight stuff take taken them then these things turn up us walk walking was way we're went were write written wrote you you're
+down/son	all are back be been bow break breaking breaks bring broke broken brought button calm came come comes coming comment comments cool cut deep down drop everything fall falling fell further get go goes going gone got hands he's head him hold i'm is it it's jump know laid lay lie link locked look looked looking move on or passed people pull put right run running sat shot shut sit sitting slow step straight stuff take taken that them then these things this top turn up us walk walking was way we're went were write written wrote you're
+draw/saw	<s> a can the to
+dumb/sub	so
+dumb/sum	so
+dust/due	of the
+duty/dry	heavy
+ears/eat	his my the your
+ears/era	my your
+east/was	and in middle of the
+easy/was	an and are as be is it's not pretty quite so super that's the too very
+face/far	her his let's my their to we you your
+fact/cat	fun in
+fact/far	fun in of
+fair/car	and be is it's not that's
+fair/fat	it's that's
+fair/fit	it's that's
+fair/for	a it's the
+fans/can	the
+fans/ran	the
+fast/gas	as how pretty real really so super to too very
+fear/car	<s> and for i in not of to with
+fear/fat	<s> for i in to
+fear/few	<s> and for i in no not of that to with
+fear/tea	i in no not that to
+feed/few	and to
+feel/few	actually also always and can could didn't do does doesn't don't gonna i it just may me might not people please really should still them they to us we will would you
+feet/few	<s> about and five her his my of our six square their three to two your
+felt/fly	always have he she
+felt/get	have he it
+file/die	<s> that the this
+file/tie	<s>
+find/did	can can't cannot could couldn't didn't do don't go gonna gotta i'll let's may might not should to we'll will would you'll
+find/fix	also always did do may might never people you'll
+find/rid	actually also always and can can't cannot could couldn't did didn't do don't go gonna gotta i i'll just let's may me might never not people should they to we we'll will would you you'll
+fine/die	are be i'm is it's of okay perfectly that's the totally very was we're you're
+fine/fun	i'm okay perfectly totally we're you're
+fine/tie	are be i'm is it's okay perfectly that's totally very was we're you're
+fire/fit	by on with
+five/die	about another are at be by chapter eight every first five for four from get got had have high in is it's know last least like maybe next nine number of on one only over point seven six than the these thirty those thousand three top twenty two uh was with zero
+five/tie	about all another are at be by chapter eight every first five for four from get got had have high in is it's know last least like maybe next nine number on one only or over point seven six than these thirty those thousand three top twenty two uh was with zero
+flag/fly	red
+flag/tag	red
+flat/cat	is
+flat/fly	is
+food/too	a and in my no of on our some the their with your
+foot/too	a his left my on right six square the your
+form/com	a and any in of or some that the they this to
+form/tom	a any in or some the they this
+from/com	across actually advice again also and anything anywhere apart are aside away back benefit benefits bit both break but buy call came change changed choose clear come comes coming comments damage data day days die died different directly distance dollars down drawn email energy escape especially even everything example expect far feedback food forth free freedom from game get getting gift go god goes going gone got guy guys he's hear heard hearing help her here him himself home i'm information input is it it's just know learn learned learning least letter life light line live lot made man me member men message miles minutes missing money more move moved moving much myself name news not now off one only or out over people person power pressure protection question questions quote range read reading received released remember removed report response result results return returned right rose run running safe say see seen separate shot so somebody someone something start started starting story straight students stuff suffering support take taken them themselves then there they're thing things those time today transition turn uh um up us value video view was water way well went were word words work working world year years you you're yourself
+fuel/due	of the
+fund/gun	to
+gain/fan	and to you
+gain/gun	and to you
+game/gas	another ball big end every first football good great his in last next one video whole
+gave/gas	god he i it just she they we which who you
+gear/get	the
+gets/yes	he just she what who
+gets/yet	everybody he she what who
+give/tie	<s> actually also didn't do doesn't don't even i it'll know like may me might never not now okay only or please should so they'll uh won't yeah
+glad/gas	<s> am be i'm really so very was
+glad/god	be i'm really very was
+glad/had	<s> am be i'm so very was
+goal/gap	field my our your
+goes/yes	he just of she what which who
+gone/god	all already are be had has have i've it's just that's they're they've was we've were you've
+good/too	<s> a actually another any as damn his how in many morning my no of oh okay our pretty quite real right so some the uh um very what's with yeah yes your
+gray/try	the
+grow/how	can they to we will
+guns/fun	young
+hair/bar	her long of their
+hair/had	a her his long my of the their your
+hair/hat	long of
+hair/hit	her his long my of the their your
+half/had	a about at first for in is like of other over second than the
+half/hat	about and at first for in is like of one only other over second than
+hand/has	a at by her his in my of on other our right second the their to your
+hang/bag	<s> and just to
+hang/hat	<s> and just to
+hard/has	a are as be is it's little not of pretty so that's the too very was worked working your
+hard/hat	and are as be how is it it's not of pretty really so that's too very was work worked working
+harm/bar	no to
+harm/had	no to
+harm/hat	no to
+hate/had	don't to
+hate/has	don't i they to you
+have/had	can can't cannot could couldn't currently did didn't do does doesn't don't either gonna gotta i'll let's long many may maybe might must necessarily not now rather shall should shouldn't studies then they'll things times to usually we'll why will won't would wouldn't you'd you'll
+have/has	all both can can't cannot children companies could couldn't did didn't do does doesn't don't gonna gotta guys humans i i'd i'll kids let's many may maybe members men might must necessarily not others people rather shall should shouldn't students then they they'd they'll things to we we'd we'll will women won't would wouldn't y'all you you'd you'll
+head/bad	<s> gonna her his its let's our to we
+head/bed	<s> and gonna let's we
+head/has	<s> a gonna her his its let's my our the their to we your
+heat/get	a of the
+heat/hey	a and of the to
+heat/yet	a of the to
+held/bed	and are be being he i is they was were
+held/her	are be being he i is they were
+high/hit	are as at feet for from how in is most my of on pretty so the this too very with
+hits/hot	he
+home/him	a back be came come coming go going her his is it my new our own return stay the their this way went your
+home/how	a back be came come coming from get go going got his my new our own return stay take the their this went your
+home/joe	a back be came come coming get go going her his it my new our own return stay take the their this way went your
+host/got	a co the to your
+host/hat	co to
+host/his	a co the your
+host/hit	co the your
+host/how	a co the to your
+hour/hot	an every half per
+huge/huh	a are huge is the
+item/its	an next the this
+jobs/joe	the their
+john/joy	<s> by first sir uh
+john/non	<s> sir
+keep/lee	always but can can't could don't going gonna gotta help i i'll just keep know let's me not now people please should so they to we we'll will would you
+kept/key	and have he i just she they we you
+kept/let	are be have
+know/low	actually all already also always anybody didn't do doesn't don't even everybody guys i may me might must never not only people probably should them they us wanna we who will won't would wouldn't y'all you you'll
+lady/pay	a old that the this young
+laid/kid	and he
+laid/lie	he
+lake/law	salt
+lake/lie	salt
+land/lab	and of on promised that to
+last/law	<s> about and at did from her here it just last like me one out since so then these to uh um very was will
+last/let	about at for from his last my of our since the their these very was your
+late/law	be so too up was
+late/lay	be in of so the too up was
+lead/lee	a can could of the to will would
+left/led	a bottom from go his i just minutes my nothing one seconds time top we what's you your
+legs/led	his my your
+legs/lee	his my the your
+legs/let	his my the your
+lies/lee	the
+line/pin	blue bottom command finish first front in new on red straight yard
+list/let	a long my our the your
+list/lie	<s> do long my our this your
+load/low	<s>
+long/lot	and as be day feet for had has have his how long not really so take that the this too very was with
+lord/lot	good lord my o oh our said say the you your
+lost/log	are be been get had has have he i i've is she was we we've were you've
+lost/low	been had he i i've just she they we we've you you've
+lots/log	are got have so there's with
+lots/low	<s> there's
+love/log	about absolutely all also always do don't for god's his i i'd in love much not people really self some still their true we we'd who with would
+love/low	<s> about absolutely all also always do don't god's gonna his i i'd just love much my not people self they true we we'd who will would you
+made/max	actually all already also are be been being ever god had has he he's i i've it it's man never not really she they they've was we we've were what which who you you've
+make/mad	<s> actually also always and can can't cannot could couldn't did didn't do does doesn't don't gonna gotta help here i i'll it it'll know let's make may might must never now only or please probably shall should that them then they to uh um us video we we'll who will won't would
+male/mad	<s>
+male/map	<s>
+mark/mad	<s> and question that to
+mary/mad	<s> and
+meat/may	the
+mind/mix	her his human in my never our own their wouldn't your
+more/mrs	a actually add adding also any anything are be became become becomes becoming been being bit bring buy couple create do doing done drink eat even far feel few find five focus four get gets getting give got had has have having he's hear i'm into it it's just know learn learning like little look looks lot made make makes making many maybe more much need needs not nothing once one out pay people probably provide put read say slightly some something spend still take talk that's the them there's they're things think three times two uh um up us use want way we're were what's work worth you're
+most/met	<s> as at because but for his in is its know like most my now on or our second so than that the their think two uh um what where which with your
+most/not	<s> as at be because for his in its most my now on our second so that the their think two what where which with your
+must/met	a it one that there this which
+near/net	anywhere is very
+near/new	anywhere
+need/new	actually also always definitely didn't do doesn't don't even gonna guys i i'll just may might only people probably really still they we we'll who will won't would you you'll
+next/bet	<s> again back be do for go guys here it next now okay on one our out sitting so that their then this uh um until up very what's
+next/met	<s> again back do for go guys here it my next now okay on one our out right sitting so that the their then this uh um until up very what's your
+none/nor	<s> and but is that
+nose/nor	his my the your
+note/joe	a please side take the
+note/now	a take the to
+okay/pay	<s> about again ah anything anyway are around away back bad be before bit but cool correct day doing done down else end everything fine first five foreign four game god good great guys her here hmm huh i'm interesting is it it's know later life like look man mean minutes money more much nice no off oh okay on one out over perfect person place point problem question questions ready right said say saying says second see side sir so something sorry stuff sure that that's there thing things think thinking this though thought three time today together too two um up us video wait was way we're well work works wow yeah year yep yes yet you're yourself zero
+once/ice	<s> at because but every had here i is it know least me now once only so than them then there um up was were you
+over/per	all and are authority back be been bit but came change come coming control cross done down for from game get go goes going gone got had hand has have head here him i'm is it it's jump just left like little look looking me move not now on out over pass pi right rule run see something start stuff switch take taken takes taking that that's them then thing things this took turn um up us victory walk was watch way well went were with
+page/pay	a facebook first front home my next on one same that the this web
+park/pro	national to
+part/pay	a all another any are as be become been being best big chapter every favorite first greater his important in interesting is it's know large last most my next no one other our second small so some take that that's the think third this took was were what worst you're your
+paul/pay	<s> of that what
+poor/pop	my very
+pure/put	a of the
+puts/out	and he
+race/raw	human
+rain/fan	of to
+rain/run	of
+rate/eat	a any growth heart interest tax the
+rate/fat	growth heart interest tax
+rate/raw	any growth heart interest tax
+rate/ray	any growth heart interest tax
+read/tea	actually be can can't could didn't don't gonna haven't he i i'll i've just let's me not they to we will you
+real/tea	are be get here in is it it's just no not on only real so that that's up very was
+rest/red	to
+rice/die	<s> of the
+rice/rid	<s> of the
+rice/tie	<s>
+risk/rid	a and at high of that the to
+road/dad	that this
+road/rid	a that the this
+rome/row	in of to
+rome/tom	in
+roof/too	a the
+room/too	a enough his hotel living more my no of same the trick your
+root/too	<s> a square the
+rule/due	a the this to
+runs/fun	he
+safe/sat	a are feel is it's not stay the
+safe/saw	a are be feel is it it's not stay the
+said/dad	actually all already also always basically be been being bible even god had has have having he i i've is it jesus just lord man never once paul people she somebody someone that then they was we we've well who you you've
+said/did	all be been being even had has have having i've is was we've you've
+sake/saw	the
+sale/sad	for on
+sale/saw	a for on the
+salt/eat	of the
+salt/say	<s> of the
+same/sad	exact same that these those
+same/san	exact same that these this those very
+same/saw	exact same that the these this those very
+sand/dad	of
+sand/end	of
+sand/sam	the
+save/sad	<s> can gonna to will you
+save/saw	<s> can gonna to will
+says/sad	allah also bible god he it jesus lord one paul scripture she somebody someone that verse which who
+says/sat	allah also bible god jesus lord one paul scripture somebody someone this verse
+says/saw	allah bible it one scripture that this verse
+seat/wet	his
+self/set	for in of your
+sell/all	i
+send/and	can gonna i i'll just they to we will would you
+send/see	<s>
+send/sex	<s> can gonna i i'll just please they we will would you
+sets/sea	data it two
+sets/see	data it two
+sets/wet	data two
+shot/dot	get good he i that was
+shot/sit	a get good he one the was
+shot/who	a get good i that the was
+show/she	a actually also can don't gonna i i'll just my not our quickly the they this to tv we we'll will you your
+show/who	a actually also can could didn't doesn't don't gonna i i'll just my not our quickly that the they this to tv we we'll will would your
+show/wow	a actually also and can could didn't doesn't don't gonna i i'll my not our quickly the they to tv we we'll will would your
+sick/six	i'm so
+side/see	a back by dark each east either far flip hand her his left my north one opposite other our right south that the their this west which wrong your
+side/six	back dark each east either far flip hand her his left north opposite right south that their this west which wrong
+sign/sit	a good no the
+sign/son	can to
+sign/sun	and can good to you
+sign/win	no
+sing/sun	and to
+sins/sun	my their
+sins/win	my of our their your
+site/die	on that the this your
+size/die	<s> full in of one same sample the this
+size/sir	a full in one same sample the this
+size/six	<s> full same sample this
+skin/sun	my
+snow/wow	of the
+some/son	<s> about actually add added after again also are as at back be because been bought bring but buy by create definitely did do doing done down eat even find for found from get getting give got grab guys had has have having hear heard here here's him if in into is just know least like lose made make making maybe mean need needs now of off on or out over play playing probably provide put quite read save saw say see seeing seen share show so some spend still take takes taking than that that's them then there there's think though through throw to took try uh um up us use using want was watch well were where while why with without yeah
+song/won	a the this
+sons/won	his the two
+sort/art	a all are as be can have i i'm is it it's just know really same that's these they they're those to uh um was we we're were what you
+sort/set	about as i'm in know like of some that's these those um what
+spin/api	a to
+spin/sun	to
+spot/sit	a good one same sweet the this
+star/sad	all five
+star/sat	a five of the
+star/war	all five
+stay/day	<s> and can can't gonna i i'll just please should so they we will you
+stay/sat	<s> can can't gonna i'll please should so to will
+stay/way	<s> and can can't gonna i i'll just please should so they to we will you
+such/sub	all any as at be been but by do factors from had has have is it's just make no not on that's there's things was with
+sure/are	am be entirely even for i'm it made make making not oh okay pretty quite so sure too was wasn't yeah
+sure/see	<s> am are be entirely exactly for i'm it made make making pretty so sure too was wasn't
+take/tie	<s> actually also always cannot did didn't do doesn't don't even go gotta here i it it'll know like may me might must never not now okay only or people please probably right shall should so take them they'll uh um us who won't yeah
+talk/tap	always can't didn't don't even go i'll me my not people should they this uh we'll would
+tank/ran	a the
+team/ten	football good his my other our tag that their this whole your
+tend/red	i people they we you
+test/tea	can to
+test/yes	a can the to
+text/get	<s> a of the this
+text/yet	<s> a of the to
+than/fan	better closer complicated deeper different differently earlier easier expensive faster further greater harder higher important larger later less longer lower me money more now often older other people powerful rather smaller stronger than time way worse younger
+than/ran	better bigger closer complicated deeper different differently earlier easier expensive faster further greater harder higher important larger later less longer lower me money more now often older other powerful rather smaller stronger than time way worse younger
+that/fat	about above accept access account achieve across act action actions activities activity add added address admit advice afraid after again against ago agree agreed agreement ah ain't air all allow along also although amazing amount analysis animals announced answer answers anybody anyone anything anyway app appears application applications apply appreciate approach area areas argue argument around art article articles ask asked asking assume assuming at attack attention audience avoid aware away bad base basically beat because before beginning behavior behind belief believe believed below benefits besides best bet between beyond bible bill block board book books bought box boy brain break bring bringing bro brought build building buildings business businesses but button buy by call car card cards care carry cars case cases catch cause cells certain challenge challenges chance change changed changes channel chapter character characters check child children choice christ church circumstances city claim claims class classes clean clear clearly click clients close code color colors command comment comments committee communities community companies company compare components concept concern concerned concerns conclusion condition conditions confidence consider considered considering content context continue contract control conversation conversations cool copy correct countries country course cover crazy create created crisis cross culture cut damage data date day days deal death decide decided decision decisions degree demand design details determined development device devices did difference direction discovered discuss discussion disease do document documents does dog doing dollars done door doubt down dream drive drop dude during earlier earth eat economy education effect effects effort either element elements else email energy enjoy enjoyed ensure environment equipment event events everybody everyone everything evidence exactly example examples except excited expect expected expecting experience experiences explain explained extent eyes face fact factor factors facts faith families family fast father fear feature features feel feeling feels felt field fight figure figured file files fill film find finding finish fire fish fix folks follow following follows food for force forces forget forgot form forward found framework friend friends from function functions funny future game games gets gift girl girls give given glad goal goals god government grab grace grateful ground group groups guess guy guys had hand handle happen happened happens happy hate have having head hear heard hearing heart held help her here him himself history hit hitting hold home hope hopefully hoping hours house however idea ideas if image images imagine impact important in include individuals industry information infrastructure inside instance institutions interesting into isn't issue issues item items itself jesus job jobs journey keep keeping key kid kids kill knew know knowing knowledge known knows land language languages later law laws learn learned learning least leave left let letter level levels library life light liked likely line lines link list lives lord lost love lucky machine made maintain make makes making man manage manner map mark market match material materials matter maybe mean meaning means meant measure measures mechanism media meet meeting members men mention mentioned message messages method methods mind miss missed mistake mistakes model models moment money month morning move movement movie movies music myself name names narrative nation nature necessary need needed needs network news night note notes nothing notice noticed now number numbers object objects observed obvious obviously off offer often oh okay on once one ones only onto open opinion opportunities opportunity option options order organization organizations others ourselves out over package page pain paper papers part parts party pass past path patients pattern patterns pay people perhaps period person perspective pick picture pictures piece pieces place places plan plans plant plants platform play played player players playing point points policies policy pop population position possibility possible post power powers practice practices pray prayer press price principle principles probability problem problems process processes product products program programs project projects promise proof properties property proposed prove provide provided pull push put putting question questions quickly quote rate reach read reading reality realize realized reason reasons receive recognize recognized recommend record records region relationship relationships release remember repeat report reported reports request require requires research resources respect response result results right rights risk road role room rule rules run s sad said save saw say saying says scale school schools science screen script scripture section see seeing seem seems seen sees sell send sense series service services set sets share sharing shot show showed showing shown shows side sign signal signs sin since site sites situation situations size skills slide society software solution solutions solve somebody someone something sometimes somewhere son song songs sorry soul sound sources space species spirit spot standard standards state stated statement states step steps stop stories story strange strategy stress structure structures students studies study stuff subject such suggest support suppose sure surprise surprised system systems table take taken takes taking taught teach team teams technique techniques technologies technology tell term terms test tests text than them themselves then theory there there's therefore thing things think thinking thinks those though thought thoughts through throw time times today together told took tool tools topic topics touch towards town training tree trees tried true trust truth try turn type types uh um under underneath understand understanding understood units until up upon us use used uses using value values verse version video videos view vision voice wall want wanted war wasn't watch watching water way ways wear website week weird well what what's whatever where where's whether who's why win wish within without woman women won wonder word words work works world worried wouldn't wow write writing wrong wrote yeah year years yep yes yesterday yet yourself
+that/tag	about above accept access account achieve across act action actions activities activity add added address admit advice afraid after again against ago agree agreed agreement ah ain't all allow along also although amazing amount analysis animals announced answer answers anybody anyone anything anyway app appears application applications apply appreciate approach area areas argue argument around art article articles ask asked asking assume assuming at attack attention audience avoid aware away bad base basically beat because before beginning behavior behind being belief believe believed below benefits besides best bet between beyond bible bill block board book books bought box boy brain break bring bringing bro brought build building buildings business businesses but button buy by call car card cards care carry cars case cases catch cause cells certain challenge challenges chance change changed changes channel chapter character characters check child children choice christ church circumstances city claim claims class classes clean clear clearly click clients close code color colors command comment comments committee communities community companies company compare components concept concern concerned concerns conclusion condition conditions confidence consider considered considering content context continue contract control conversation conversations cool copy correct countries country course cover crazy create created crisis cross culture cut damage data date day days deal death decide decided decision decisions degree demand design details determined development device devices did difference direction discovered discuss discussion disease do document documents does doing dollars done door doubt down dream drive drop dude during earlier earth eat economy education effect effects effort either element elements else email energy enjoy enjoyed enough ensure environment equipment event events everybody everyone everything evidence exactly example examples except excited expect expected expecting experience experiences explain explained extent eyes face fact factor factors facts faith families family fast father fear feature features feel feeling feels felt field fight figure figured file files fill film find finding finish fire fish fix folks follow following follows food for force forces forget forgot form forward found framework friend friends from function functions funny future game games get gets getting gift girl girls give given glad goal goals god got government grab grace grateful ground group groups guess guy guys had hand handle happen happened happens happy hate have having hear heard hearing heart held help her here him himself history hit hitting hold home hope hopefully hoping hours house how however idea ideas if images imagine impact important in include individuals industry information infrastructure inside instance institutions interesting into is isn't issue issues item items itself jesus job jobs journey keep keeping key kid kids kill knew know knowing knowledge known knows land language languages later law laws learn learned learning least leave left let letter level levels library life light like liked likely line lines list lives lord lose lost love lucky machine made maintain make makes making manage manner map mark market match material materials matter maybe me mean meaning means meant measure measures mechanism media meet meeting members men mention mentioned message messages method methods mind miss missed mistake mistakes model models moment money month morning move movement movie movies much music myself names narrative nation nature necessary need needed needs network news nice night not note notes nothing notice noticed now number numbers object objects observed obvious obviously of off offer often oh okay on once one ones only onto open opinion opportunities opportunity option options or order organization organizations others ourselves out over package page pain paper papers part parts party pass past path patients pattern patterns pay people perhaps period person perspective pick picture pictures piece pieces place places plan plans plant plants platform played player players point points policies policy pop population position possibility possible post power powers practice practices pray prayer press principle principles probability problem problems process processes product products program programs project projects promise proof properties property proposed prove provide provided pull push put putting question questions quickly quote rate reach read reading reality realize realized reason reasons receive recognize recognized recommend record records region relationship relationships release remember remove repeat report reported reports request require requires research resources respect response result results right rights risk road role room rule rules run s sad said save saw say saying says scale school schools science screen scripture section see seeing seem seems seen sees sell send sense series service services set sets share sharing shot show showed showing shown shows side sign signal signs sin since site sites situation situations size skills slide so society software solution solutions solve somebody someone something sometimes somewhere son song songs sorry soul sound sources space species spirit spot standard standards state stated statement states step steps stop store stories story strange strategy stress structure structures students studies study stuff subject such suggest support suppose sure surprise surprised system systems table take taken takes taking taught teach team teams technique techniques technologies technology tell term terms test tests text than them themselves then theory there there's therefore thing things think thinking thinks those though thought thoughts through throw time times today together told too took tool tools topic topics touch towards town training tree trees tried true trust truth try turn type types uh um under underneath understand understanding understood units until up upon us use used uses using value values verse version video videos view vision voice wall want wanted war was wasn't watch watching water way ways wear website week weird well what what's whatever where where's whether who's why win wish with within without woman women won wonder word words work works worried wouldn't wow write writing wrong wrote yeah year years yep yes yesterday yet yourself
+that/thy	about above accept access account achieve across act action actions activities activity add added address admit advice afraid after again ago agree agreed agreement ah ain't air allow along also although amazing amount analysis animals announced answer answers anybody anyone anything anyway app appears application applications apply appreciate approach area areas argue argument around art article articles ask asked asking assume assuming attack attention audience avoid aware bad base basically beat because beginning behavior behind being belief believe believed below benefits besides best bet between beyond bible bill block board body book books bought box boy brain break bring bringing bro brought build building buildings business businesses but button buy call car card cards care carry cars case cases catch cause cells certain challenge challenges chance change changed changes channel chapter character characters check child children choice christ church circumstances city claim claims class classes clean clear clearly click clients close code color colors command comment comments committee communities community companies company compare components concept concern concerned concerns conclusion condition conditions confidence consider considered considering content context continue contract control conversation conversations cool copy correct countries country course cover crazy create created crisis cross culture cut damage data date day days deal death decide decided decision decisions degree demand design details determined development device devices did difference direction discovered discuss discussion disease do document documents does dog doing dollars done door doubt down dream drive drop dude during earlier earth eat economy education effect effects effort either element elements else email energy enjoy enjoyed enough ensure environment equipment event events everybody everyone everything evidence exactly example examples except excited expect expected expecting experience experiences explain explained extent eyes face fact factor factors facts faith families family fast father fear feature features feel feeling feels felt field fight figure figured file files fill film find finding finish fire fish fix folks follow following follows food force forces forget forgot form forward found framework friend friends function functions funny future game games get gets getting gift girl girls give given glad goal goals god got government grab grace grateful ground group groups guess guy guys had hand handle happen happened happens happy hate have having head hearing heart held help her here himself history hit hitting home hope hopefully hoping hours house how however idea ideas image images imagine impact important include individuals industry information infrastructure inside instance institutions interesting isn't issue issues item items itself jesus job jobs journey keeping key kid kids kill knew knowing knowledge known knows land language languages later law laws learn learned learning least leave left letter level levels library life light like liked likely line lines link list lives lose lost lucky machine made maintain makes making man manage manner map mark market match material materials matter maybe mean meaning means meant measure measures mechanism media meet meeting members men mention mentioned message messages method methods mind miss missed mistake mistakes model models moment money month morning move movement movie movies much music myself names narrative nation nature necessary need needed needs network news nice night note notes nothing notice noticed now number numbers object objects observed obvious obviously off offer often oh okay once one ones only onto open opinion opportunities opportunity option options or order organization organizations others ourselves out over package page pain paper papers part parts party pass past path patients pattern patterns pay people perhaps period person perspective pick picture pictures piece pieces place places plan plans plant plants platform play played player players playing point points policies policy pop population position possibility possible post power powers practice practices pray prayer press price principle principles probability problem problems process processes product products program programs project projects promise proof properties property proposed prove provide provided pull push put putting question questions quickly quote rate reach read reading reality realize realized reason reasons recognize recognized recommend record records region relationship relationships release remember remove repeat report reported reports request require requires research resources respect response result results right rights risk road role room rule rules run s sad saw say saying scale school schools science screen script scripture section see seeing seem seems seen sees sell send sense series service services sets share sharing shot show showed showing shown shows side sign signal signs sin since site sites situation situations size skills slide so society software solution solutions solve somebody someone something sometimes somewhere son song songs sorry soul sound sources space species spirit spot standard standards state stated statement states step steps stop store stories story strange strategy stress structure structures students studies study stuff subject such suggest support suppose sure surprise surprised system systems table taken takes taking taught teach team teams technique techniques technologies technology tell term terms test tests text than them themselves then theory there there's therefore thing things think thinking thinks those though thought thoughts throw time times today together told too took tool tools topic topics touch towards town training tree trees tried true trust try turn type types uh um under underneath understand understanding understood units until us use used uses using value values verse version video videos view vision voice wall want wanted war was wasn't watch watching water way ways wear website week weird well what what's whatever where where's whether who's why win wish without woman women won wonder word words work works world worried wouldn't wow write writing wrong wrote yeah year years yep yes yesterday yet yourself
+they/try	after ago all although anything are aren't around as away back because before believe case children company country course day days doing done down else end enough everything example fact game god guess had here home hope hopefully house how however if information instead it knew later life man mean means men moment money much night no nothing obviously off oh once ones otherwise out person place point power problem reason remember right s said say saying says school see side since something sometimes stuff sure system team than that themselves there therefore they're thing things think though thought till time times today together too unless until up water way were what whatever when whenever where wherever whether which while whom why wish words work world year years yes yet
+thin/ton	the very
+this/the	back bad better bro coming cool dude else everybody everyone figure foreign game go good gosh guy guys happen happened hello here hey hi home hope house important interesting level life line listen live look lord man name nice no oh okay one person point problem question recording right screen side stuff thing thinking this true try video wait want wanted water week work wow yeah yo yourself
+this/tie	<s> about above accept achieve across actually add address after again against ago ah all allow along also although answer anyway apply appreciate approach area around as ask asked at away back bad basically beat because before behind believe below better between beyond book bought break bring bringing bro brought build building built but buy by call called case change check choose clean clear click close coming compare complete consider continue control cool copy course cover create created creating cut day did discuss do doing done down drop dude during earlier eat else end enjoy enjoyed everybody everyone exactly example expect experience explain face fact far feel feeling fight figure fill find finish fix follow following for foreign forget found from game gave get getting give given giving go god good gosh got grab guess guy guys had hand handle happen happened has hate have having hear heard hearing hello help here here's hey hi him hit hold home hope hopefully house how however if imagine implement important in inside interesting into is isn't keep kill knew know knows later learn learned least leave left let level life like liked line listen live look lord lose love made make makes making man maybe me mean means mention mentioned mind miss moment move name need nice no notice now obviously off oh okay on once one onto open out over pass past person pick place play played playing point pop practice present problem process pull push put putting question read reading realize reason recognize recommend record recording regarding remember remove repeat right run running s said save saw say saying says screen see seeing seen select sell send set share sharing show side since so solve sometimes sorry start started stop study stuff support sure system take taking tell test than them there's therefore thing think thinking though thought through throughout throw time times today together told took towards tried true try turn uh um under understand unfortunately until up upon us use used using video view wait want wanted was watch watching water wear wearing week well what what's whatever when where whether while who's why win with within without work world wow wrap write writing wrote yeah year years yes yet yo yourself
+thou/thy	<s> art
+thus/thy	<s>
+time/tom	a all another any best big certain different difficult each eastern enough entire every extra first free full given good great had hard have her his in it's last less limited little long more morning much my next night no one only other our over own part particular perfect present real same second short single some space spend spending take takes the their third this through time whole winter years your
+tiny/ton	little the
+tips/tie	some
+tips/top	some
+told/too	and god i i've we who
+told/top	already and are be been being god had has have he i i've is just never she they was we we're were who you
+tone/tie	skin
+tone/tom	skin the
+took/top	actually and he i it just she they we which who you
+town/row	in into of small to
+town/ten	small this
+town/tom	a in into small the this
+true/try	are be come is it it's of that that's the very was your
+turn/fun	<s> can could don't gonna i i'll in let's me my next then they this to u we will would you your
+turn/gun	<s> and can could don't gonna i i'll in just let's me next not then they to u we will would you
+turn/run	in my u your
+turn/ten	can could don't gonna i i'll just let's my not then they this u we will would you your
+type/the	a another any can certain data different one other same some the these this those you
+unit/hit	the this
+view/via	a my of our the to world your
+vote/got	a and the to
+wait/eat	but here it like minute no now oh okay on so uh wait yeah
+wait/sat	<s> but can can't cannot don't gonna here i'll let's like me minute no not now oh okay on so to uh wait yeah
+wait/war	<s> and but can can't cannot don't gonna here i i'll it just let's like me minute not now oh okay on so uh wait we yeah you
+wait/way	<s> and but can can't cannot don't gonna here i i'll it just let's like me minute not now oh okay on so to uh wait we yeah you
+wake/war	<s> i you
+wake/was	<s> the to you
+want/eat	definitely guys she y'all you'd
+want/san	actually also always definitely did didn't do doesn't don't even ever gonna guys i just may might never not only people probably really she still they we who will would wouldn't y'all you you'd you'll
+want/sat	also definitely did didn't do doesn't don't even gonna guys may might not only probably really will would wouldn't y'all you'd you'll
+want/war	actually also always definitely did didn't do doesn't don't even ever gonna guys i just may might never not only people probably really she still they we who will would wouldn't y'all you you'd you'll
+want/way	actually also always definitely did didn't do doesn't don't even ever gonna guys i just may might never not people probably really she still they we who will would wouldn't y'all you you'd you'll
+warm/sam	a the
+wave/was	a the
+weak/sea	very
+wear/sea	can don't i you
+wear/wet	can don't i you
+well/all	as extremely fairly going how might more most pretty quite something very
+went/web	actually all have he i it just never she then they we what who you
+were/wet	both children eyes guys he i jews kids men others parents people she students that there these they things those two us we what where which who why women words you
+what/eat	about after again against ah anyway are around ask asked asking at away back basically because before believe below between beyond bro but by care case change choose clear consider course day decide define describe determine does doing done down dude else essentially exactly example explain feel find for forget forgot from game get getting god good got guess guys happened hear heard her here here's hey how huh idea imagine in into is isn't it it's knew know knowing knows learn life like look love man matter maybe mean means mind much no notice now of off office oh okay on out over point question read realize remember right said saw say saying says see seeing seen share show so something sorry sure tell than that that's there thing think thinking though thought through time times today together too uh um understand understanding understood up upon us use wait was watch way well what what's whoa why with wonder wondering work world wow yeah years yes yet yo yourself
+what/sat	<s> about after again against ah also anyway are around ask asked asking at away back basically because before believe below between beyond bro but by care case change choose clear consider course day decide define describe determine did do does doing done down dude else essentially exactly example explain feel find for forget forgot from game get getting go god good got guess guys happened hear heard her here here's hey him how huh idea imagine in into is isn't it's knew know knowing knows learn life like look love matter maybe me mean means mind much no not notice now of off office oh okay on only or out over point probably question read realize really remember right said saw say saying says see seeing seen share show so something sorry sure take tell than that's them there thing think thinking though thought through time times to today together too uh um understand understanding understood up upon us use usually wait watch way well what what's whoa why with wonder wondering work world wow yeah years yes yet yo yourself
+what/war	<s> actually after again ah also and anyway are around ask asked asking away back basically because before believe below between beyond bro but care case change choose clear consider course decide define describe determine did do does doing done down dude else essentially exactly example explain feel find forget forgot game get getting go god good got guess guys happened hear heard her here here's hey him how huh idea imagine is isn't it it's just knew know knowing knows learn life like look love man matter maybe me mean means mind much not notice now off office oh okay on only or out over people point probably question read realize really remember right said saw say saying says see seeing seen share show so something sorry sure take tell than that's them then there thing think thinking though thought through time times today together too uh um understand understanding understood up upon us use usually wait was watch way well what what's whoa why with wonder wondering work wow yeah yes yet yo you yourself
+what/way	<s> about actually after again against ah also and anyway are around ask asked asking at away back basically because before believe below between beyond bro but care case change choose consider course day decide define describe determine did do does doing done down dude else essentially exactly example explain feel find for forget forgot from game get getting go god got guess guys happened hear heard here here's hey him how huh idea imagine in into is isn't it just knew know knowing knows learn life like look love man matter maybe me mean means mind much not notice now of off office oh okay on or out over people point probably question read realize really remember said saw say saying says see seeing seen share show so something sorry sure take tell than that's them then there thing think thinking though thought through time times to today together too uh um understand understanding understood up upon us use usually wait was watch well what what's whoa why with wonder wondering work world wow yeah years yes yet yo you yourself
+what/why	after against are at back before believe below between beyond by change choose consider decide define do does essentially feel find from getting got hear heard how in isn't just look love means notice office only over read really saw seeing seen share something take tell than through times to upon use usually was watch what's with
+when/she	about actually also around better careful come do doing especially even exactly example feel for from game guys happen happens important interesting look lot more often on one only particularly people problem that's this understand use usually you you're
+when/web	<s> actually again ago also around away back basically because before better but careful case come course day days did do doing done down especially even exactly example fact feel first game god good guys happen happened happens her here him home house however important interesting is it know later life look lot love man maybe me mean means mind moment more morning much night now off often okay old one only out particularly people place point problem question remember right s said say saying says see since so something sometimes sure than that's them then there thing things think though time times today together too um understand until up us usually was way week well when where why work world yeah year years yes yet you you're
+whom/won	by for from in of those to with
+wild/aid	a
+will/all	also god's government he his how i long never nobody or person she somebody someone those what who
+wind/and	of the
+wind/end	and of
+wind/won	of the
+wine/won	of the
+wing/won	left right the
+wire/are	a the
+with/sit	again ago agree agreed agreement ahead alone along also am angry anything area argue around associated association attack away back battle be bear bed been before began begin beginning begins being bit board body book born box brought built business busy but call came car careful case change chat check children city close closely combination comes comfortable coming common communicate communication community company compared concerned conflict confused connect connected connection consistent contact content continue contract conversation conversations cool countries country course covered data date day days deal dealing did dinner directly discuss discussion do doing done each end ended ends engage engaged enough especially everything example experience experiences experiment face familiar family field fight fighting filled fine finish finished forth forward friends fun game games girl god goes going gone good ground guy had hand hands happen happened happening happens happy head heart help helps her here himself history hit home honest house identified identify in individuals information interview involved issue issues itself job journey left level life line linked live lived living lot love luck made man match matter maybe meet meeting men mess met mind mixed model moment money more morning much myself night obviously off okay on one ones only open ourselves out over part particularly partner patient patients peace person phone place play played playing point possible practice pray present presented problem problems process project provided question relations relationship relationships right roll room run running s said same saw say school see seen set sex share shared sharing show side sitting situation sleep so somebody someone something sometimes space speak speaking spoke stand start started starting starts state states stay staying stick stop story struggle struggling stuck students stuff success system table talk talked talking team terms themselves there thing things this those though through time times today together touch trade treated trouble uh um union up upset use used video walk walking war was water way week well went with woman women word words work worked working works world wrong year years yourself
+wrap/era	a to
+yeah/tea	about absolutely actually again ago ah amazing anything anyway around away awesome back bad because before better bit bro but cool correct course crazy day did different do doing done down dude else enough everything exactly fine first foreign fun game go god got great guess guy guys happen hell here hey him hmm home house huh interesting it just know life lot man maybe me mean money much name nice no now off oh okay on one out over people person place please point probably problem question ready really right said say saying says see sense show side so something sorry stuff sure that that's them then there thing things think though three time today together too true two uh um up us way week well what whatever work world wow yeah year years yep yes yet you
+yeah/yes	different got just lot or over that's what
+year/tea	all another each every first five following four last new next one past per same school second six th that third three two whole
+year/yes	a after all another each every following last new next of per same the third whole
+year/yet	a after all another each every first five following four last new next of past per same second six th the third three two whole
+zone/son	comfort end red time

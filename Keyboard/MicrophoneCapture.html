@@ -1,0 +1,132 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'">
+<script>
+const post = (message) => webkit.messageHandlers.capture.postMessage(message);
+
+let currentID = null;
+let context = null;
+let stream = null;
+let source = null;
+let processor = null;
+// A call ringing or in progress hands the microphone over muted, and nothing can be recorded.
+const microphoneBusy = new Error('microphone busy');
+
+function base64(bytes) {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function cancelCapture() {
+  currentID = null;
+  return release();
+}
+
+function release() {
+  if (processor) { processor.onaudioprocess = null; processor.disconnect(); }
+  if (source) { source.disconnect(); }
+  if (stream) { stream.getTracks().forEach((track) => track.stop()); }
+  const closing = context;
+  context = null; stream = null; source = null; processor = null;
+  return closing ? closing.close() : Promise.resolve();
+}
+
+// A call or another app taking the phone's audio mutes the microphone track and interrupts
+// the audio context. The capture ends there; what was recorded up to then is kept.
+async function endInterruptedCapture(id) {
+  if (!stream || currentID !== id) { return; }
+  await cancelCapture();
+  post({ type: 'interrupted', id });
+}
+
+// Opens the preferred microphone, required rather than preferred because WebKit does not always
+// honor a preference. A microphone that is not there is passed over for the one WebKit picks.
+async function openMicrophone(preferredMicrophoneID, id) {
+  const audio = { channelCount: 1, echoCancellation: true };
+  if (!preferredMicrophoneID) { return navigator.mediaDevices.getUserMedia({ audio }); }
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: { ...audio, deviceId: { exact: preferredMicrophoneID } }
+    });
+  } catch (error) {
+    if (currentID !== id || error.name !== 'OverconstrainedError') { throw error; }
+    return navigator.mediaDevices.getUserMedia({ audio });
+  }
+}
+
+async function startCapture(preferredMicrophoneID, id, shortPackets = false) {
+  currentID = id;
+  try {
+    await release();
+    if (currentID !== id) { return; }
+    const requestedAt = performance.now();
+    const opened = await openMicrophone(preferredMicrophoneID, id);
+    const openedAt = performance.now();
+    if (currentID !== id) {
+      for (const track of opened.getTracks()) { track.stop(); }
+      return;
+    }
+    stream = opened;
+    const track = stream.getAudioTracks()[0];
+    if (track.muted) { throw microphoneBusy; }
+    context = new AudioContext();
+    await context.resume();
+    if (currentID !== id) { return; }
+    const sampleRate = context.sampleRate;
+    source = context.createMediaStreamSource(stream);
+    // Only a Speak comparison can opt in to smaller packets. Keep the
+    // existing size on hosts that reject the experimental one.
+    if (shortPackets) {
+      try { processor = context.createScriptProcessor(1024, 1, 1); }
+      catch { processor = context.createScriptProcessor(2048, 1, 1); }
+    } else {
+      processor = context.createScriptProcessor(2048, 1, 1);
+    }
+    processor.onaudioprocess = (event) => {
+      if (currentID !== id) { return; }
+      const samples = event.inputBuffer.getChannelData(0);
+      post({
+        type: 'audio', id,
+        sampleRate,
+        samples: base64(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength))
+      });
+    };
+    const startedContext = context;
+    track.onended = () => {
+      if (currentID !== id) { return; }
+      cancelCapture();
+      post({ type: 'failed', id });
+    };
+    track.onmute = () => endInterruptedCapture(id);
+    startedContext.onstatechange = () => {
+      if (startedContext.state === 'interrupted') { endInterruptedCapture(id); }
+    };
+    source.connect(processor);
+    processor.connect(context.destination);
+    post({
+      type: 'started', id, sampleRate, frames: processor.bufferSize,
+      openMS: Math.round(openedAt - requestedAt),
+      setupMS: Math.round(performance.now() - openedAt)
+    });
+
+  } catch (error) {
+    if (currentID !== id) { return; }
+    await cancelCapture();
+    post({ id, type: error === microphoneBusy ? 'busy' : 'failed' });
+  }
+}
+
+async function stopCapture() {
+  const id = currentID;
+  // release() disconnects the graph and stops the tracks synchronously.
+  // Closing the audio context is housekeeping, not part of the last buffer.
+  const closing = cancelCapture();
+  post({ type: 'stopped', id });
+  await closing.catch(() => {});
+}
+
+post({ type: 'ready' });
+</script>

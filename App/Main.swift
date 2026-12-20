@@ -1,0 +1,568 @@
+import AVFoundation
+import SwiftUI
+
+@main
+struct VoiceMill: App {
+  var body: some Scene {
+    WindowGroup {
+      Dashboard()
+        .tint(
+          Color(
+            uiColor: .init(dynamicProvider: {
+              $0.userInterfaceStyle == .dark
+                ? .systemMint : UIColor(red: 0.00, green: 0.42, blue: 0.38, alpha: 1)
+            })))
+    }
+  }
+}
+
+struct Dashboard: View {
+  @Environment(\.scenePhase) private var phase
+  @State private var prefs = Preferences()
+  @State private var stats = Metrics()
+  @State private var mic = false
+  @State private var backupReady = false
+  @State private var installing = false
+  @State private var downloadIssue = false
+  @State private var scratch = ""
+  @State private var tab = 0
+  @State private var problem = false
+  @State private var reportIssue = false
+  @State private var reset = false
+  @State private var loaded = false
+  @State private var editing: Rule?
+  @State private var learned = PersonalWords()
+  @FocusState private var typing: Bool
+  #if DEBUG
+    @State private var probe = SpeechClient()
+    @State private var probeResult = ""
+  #endif
+
+  var body: some View {
+    TabView(selection: $tab) {
+      Tab("Dictate", systemImage: "waveform", value: 0) { home }
+      Tab("Feedback", systemImage: "chart.bar", value: 1) { feedback }
+      Tab("Test", systemImage: "scope", value: 3) { PracticeView(prefs: $prefs) }
+      Tab("Dictionary", systemImage: "character.book.closed", value: 2) { dictionary }
+    }
+    .onAppear {
+      refresh()
+      if loaded, prefs.layoutBias?.isEmpty == false,
+        let history = Vault.read(PracticeRound.historyKey, initial: PracticeBook())
+      {
+        var updated = prefs
+        history.refreshEnabledPatterns(in: &updated)
+        if updated != prefs { prefs = updated }
+      }
+    }
+    .task { backupReady = await LocalSpeech.installed() }
+    .onChange(of: prefs) { save() }
+    .onChange(of: phase) { if phase == .active { refresh() } }
+    .onChange(of: tab) { refresh() }
+    .onChange(of: typing) {
+      if !typing {
+        scratch = ""
+        refresh()
+      }
+    }
+    .alert("Local storage is unavailable", isPresented: $problem) { Button("Retry") { refresh() } }
+    #if DEBUG
+      .task { if CommandLine.arguments.contains("--sample") { sample() } }
+        #if targetEnvironment(simulator)
+          .task {
+            if CommandLine.arguments.contains("--report-probe") {
+              await ExportVoiceMillFeedback.probe()
+            }
+            if CommandLine.arguments.contains("--live-probe") { try? await LiveProbe.run(probe) }
+            if CommandLine.arguments.contains("--timed-probe") { try? await SpeedProbe.run(probe) }
+          }
+        #endif
+    #endif
+  }
+  func refresh() {
+    mic = AVAudioApplication.shared.recordPermission == .granted
+    guard let options = Vault.read(Vault.settings, initial: Preferences()),
+      let learned = Vault.read(Vault.learned, initial: PersonalWords()),
+      let stats = Vault.read(Vault.stats, initial: Metrics())
+    else {
+      problem = true
+      return
+    }
+    reportIssue = Vault.read("reportError.v1", initial: false) ?? true
+    self.prefs = options
+    self.learned = learned
+    self.stats = stats
+    loaded = true
+  }
+  func save() {
+    guard loaded else { return }
+    if !prefs.tracking && prefs.reporting == true {
+      setReports(false)
+      return
+    }
+    if !Vault.save(Vault.settings, prefs) { problem = true }
+  }
+  // Foreground refreshes and background App Intent launches must never
+  // change consent or reset a pending export.
+  func setReports(_ on: Bool) {
+    guard loaded else { return }
+    var next = prefs
+    if on { next.tracking = true }
+    next.reporting = on
+    do {
+      try ReportStore.configure(enabled: on)
+      guard Vault.save(Vault.settings, next) else {
+        try ReportStore.configure(enabled: false)
+        throw ReportError.unavailable
+      }
+      prefs = next
+      if !on {
+        reportIssue = false
+        Vault.save("reportError.v1", false)
+      }
+    } catch { problem = true }
+  }
+  func forget(_ offsets: IndexSet) {
+    var changed = learned
+    changed.entries.remove(atOffsets: offsets)
+    if Vault.save(Vault.learned, changed) { learned = changed } else { problem = true }
+  }
+  func settings() {
+    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+  }
+
+  var home: some View {
+    NavigationStack {
+      List {
+        if !typing {
+          Section {
+            HStack(spacing: 15) {
+              Image(systemName: "waveform.circle.fill").font(.system(size: 48)).foregroundStyle(
+                .tint)
+              VStack(alignment: .leading, spacing: 4) {
+                Text("On-device dictation").font(.headline)
+                Text(
+                  prefs.appleOnly == true ? "Apple preferred · Offline" : "Parakeet v3 · Offline"
+                ).font(
+                  .subheadline
+                ).foregroundStyle(.secondary)
+              }
+            }.padding(.vertical, 6)
+            Button {
+              if AVAudioApplication.shared.recordPermission == .undetermined {
+                AVAudioApplication.requestRecordPermission { _ in
+                  DispatchQueue.main.async { refresh() }
+                }
+              } else {
+                settings()
+              }
+            } label: {
+              Label(
+                mic ? "Microphone enabled" : "Allow microphone",
+                systemImage: mic ? "checkmark.circle.fill" : "mic")
+            }
+            Button {
+              settings()
+            } label: {
+              Label("Enable keyboard & Full Access", systemImage: "keyboard")
+            }
+          }
+          Section {
+            Picker("Live preview", selection: $prefs.livePreview) {
+              Text("Off").tag(PreviewMode?.none)
+              ForEach(PreviewMode.allCases, id: \.self) { mode in
+                Text(mode.title).tag(Optional(mode))
+              }
+            }.pickerStyle(.segmented)
+          } header: {
+            Text("Live preview")
+          } footer: {
+            if prefs.livePreview != nil {
+              Text(
+                "Drafts appear in the current app before you stop. The final transcript uses the full recording."
+              )
+            }
+          }
+        }
+        Section {
+          TextField("Try a short message", text: $scratch, axis: .vertical)
+            .lineLimit(2...5).focused($typing).privacySensitive()
+          #if DEBUG
+            if !probeResult.isEmpty { Text(probeResult).font(.footnote) }
+          #endif
+        } header: {
+          Text("Try the keyboard")
+        } footer: {
+          if !typing {
+            Text(
+              "Tap the mic to start and stop, or hold to talk and release to insert. Slide left from Delete to preview words, then release to erase."
+            )
+          }
+        }
+        if !typing {
+          Section {
+            Toggle(
+              "Autocorrect",
+              isOn: Binding(get: { prefs.autoFix ?? true }, set: { prefs.autoFix = $0 }))
+            Toggle(
+              "Key haptics",
+              isOn: Binding(get: { prefs.haptics ?? true }, set: { prefs.haptics = $0 }))
+            NavigationLink("Typing shortcuts") { typingOptions }
+            Toggle("Pause playback during dictation", isOn: $prefs.interruptPlayback)
+            Toggle("Track corrections locally", isOn: $prefs.tracking)
+          }
+          Section("On-device speech") {
+            if backupReady {
+              Toggle(
+                "Prefer Apple offline",
+                isOn: Binding(get: { prefs.appleOnly ?? false }, set: { prefs.appleOnly = $0 }))
+              if prefs.appleOnly != true {
+                Label("Apple model installed", systemImage: "checkmark.circle")
+              }
+            } else {
+              Button(installing ? "Downloading…" : "Install Apple offline backup") {
+                installing = true
+                Task {
+                  defer { installing = false }
+                  do { try await LocalSpeech.install() } catch { downloadIssue = true }
+                  backupReady = await LocalSpeech.installed()
+                  downloadIssue = !backupReady
+                }
+              }.disabled(installing)
+              if downloadIssue {
+                Text("Apple’s English speech model is unavailable.").font(.footnote)
+              }
+              if prefs.appleOnly == true { Button("Use Parakeet") { prefs.appleOnly = false } }
+            }
+            if let status = stats.lastSpeech { LabeledContent("Last dictation", value: status) }
+            NavigationLink("Privacy & credits") { privacy }
+          }
+        }
+      }
+      .navigationTitle("Voice Mill")
+      .scrollDismissesKeyboard(.immediately)
+      .toolbar {
+        if typing {
+          ToolbarItem(placement: .confirmationAction) { Button("Done") { typing = false } }
+        }
+      }
+    }
+  }
+  func option(_ name: String, _ key: WritableKeyPath<Preferences, Bool?>) -> some View {
+    Toggle(
+      name, isOn: Binding(get: { prefs[keyPath: key] ?? true }, set: { prefs[keyPath: key] = $0 }))
+  }
+  var typingOptions: some View {
+    List {
+      Section {
+        option("Use next word for corrections", \.reviewNext)
+          .disabled(prefs.autoFix == false)
+        option("Auto-capitalization", \.autoCap)
+        option("Double-space period", \.period)
+        option("Word and emoji suggestions", \.suggestions)
+        option("Smart quotes and dashes", \.smart)
+        option("iOS text replacements", \.replacements)
+      }
+      Picker(
+        "One-handed layout", selection: Binding(get: { prefs.hand ?? 0 }, set: { prefs.hand = $0 })
+      ) {
+        Text("Left").tag(-1)
+        Text("Full").tag(0)
+        Text("Right").tag(1)
+      }.pickerStyle(.segmented)
+    }.navigationTitle("Typing shortcuts")
+  }
+  var privacy: some View {
+    List {
+      Section("Full Access") {
+        Text(
+          "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. If Apple is preferred, Parakeet also starts after half a second or on failure. The first successful result wins. For Parakeet, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server. The optional model download contacts Apple."
+        )
+        Text(
+          "Audio starts on mic press and stops on release outside, cancellation, dismissal or stop. The limit is one minute. Playback resumption depends on iOS and the player."
+        )
+      }
+      Section("Local feedback") {
+        Text(
+          "After insertion, a 30-second window compares edits made on this keyboard in the same field. The text stays in memory. Only counts, ratings, timing samples and a status code are retained. The report excludes text and learned words."
+        )
+        Text(
+          "With learning on, suggestions also use up to 64 accepted words and their counts. Remove them in Dictionary. Learning saves no swipe paths or sentences. Keychain data can survive app removal. Dictionary entries stay on this iPhone. Optional encrypted reports share statistics with your Mac through Shortcuts. The Feedback tab can clear the counters. The tryout field clears on dismissal."
+        )
+        Text(
+          "Encrypted reports contain counts, ratings, timing samples, speech engine and build numbers for up to 16 days. The configured Mac holds the decryption key. Shortcuts can read only encrypted reports after first unlock. Turning reports off clears the report history here. The last file in iCloud Drive remains until you delete it."
+        )
+        Text(
+          "The destination app controls storage of the text you insert. With live preview on, it can see and store drafts even if you cancel. Voice Mill keeps drafts in memory only. When tracking is on, the most recent preview choice and time to first draft stay in local feedback."
+        )
+      }
+      Section("Calibration") {
+        Text(
+          "Test keeps 32 results on this iPhone, including practice text, original taps or speech results, timing and accuracy. Each layout separately keeps key mix-up counts for up to 32 samples. Only manual sharing includes test data. Clear calibration removes test history and resets all layouts."
+        )
+      }
+      Section("Credits") {
+        Text(
+          (try? String(
+            contentsOf: Bundle.main.url(forResource: "Notices", withExtension: "txt")!,
+            encoding: .utf8)) ?? ""
+        ).font(.footnote)
+      }
+    }.navigationTitle("Privacy & credits").navigationBarTitleDisplayMode(.inline)
+  }
+
+  var feedback: some View {
+    NavigationStack {
+      List {
+        Section {
+          Toggle(
+            isOn: Binding(
+              get: { prefs.reporting == true && prefs.tracking },
+              set: { setReports($0) })
+          ) { Label("Encrypted reports", systemImage: "lock.doc") }
+          .disabled(ReviewRecipient.base64.isEmpty)
+          if ReviewRecipient.base64.isEmpty {
+            Text("Encrypted reports require a recipient configured at build time.")
+          }
+          if prefs.reporting == true {
+            LabeledContent("Recipient", value: "Configured Mac")
+            if reportIssue {
+              Label("Report history may be incomplete", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+            }
+          }
+        } footer: {
+          Text(
+            "Shortcuts can export up to 16 days of counts and timings. No audio, text or dictionary entries. Enabling reports also enables local tracking."
+          )
+        }
+        Section {
+          HStack {
+            VStack(alignment: .leading, spacing: 5) {
+              Text("\(stats.observed) of \(stats.inserts)").font(.title.bold()).monospacedDigit()
+              Text("Verified insertions").foregroundStyle(.secondary)
+            }
+            Spacer()
+            ProgressView(value: Double(stats.observed), total: Double(max(1, stats.inserts)))
+              .progressViewStyle(.circular).accessibilityLabel("Coverage")
+          }.padding(.vertical, 4)
+          row("Mic taps", stats.attempts)
+          row("Failed", stats.result(.failed))
+          row("Discarded", stats.result(.discarded))
+          row("Unknown or pending", stats.unknown)
+        }
+        Section {
+          row("Unchanged", stats.result(.unchanged))
+          row("Case or punctuation", stats.result(.surfaceEdit))
+          row("Wording changed", stats.result(.wordEdit))
+          row("Word edits", stats.counts.wordEdits)
+          row("Original words", stats.counts.observableWords)
+        } header: {
+          Text("Verified edits")
+        } footer: {
+          Text(
+            "Edits can include intentional revisions. Missing context and switches stay unknown. These counts measure editing effort."
+          )
+        }
+        Section("Ratings") {
+          ForEach(FeedbackMeter.Review.allCases, id: \.rawValue) { r in
+            row(r.label, stats.counts.reviews[r.rawValue] ?? 0)
+          }
+        }
+        if let t = stats.timing {
+          Section {
+            if let mode = t.preview {
+              LabeledContent(
+                "First draft · " + mode.title,
+                value: t.firstDraftMS.map { "\($0) ms" } ?? "No draft")
+            }
+            LabeledContent("Stop to insert", value: "\(t.total) ms").bold()
+            LabeledContent("Finish capture", value: "\(t.capture) ms")
+            LabeledContent("Wait for speech", value: "\(t.recognition) ms")
+            LabeledContent("Format and insert", value: "\(t.insertion) ms")
+            if let ms = t.inference { LabeledContent("Model time", value: "\(ms) ms") }
+          } header: {
+            Text("Last insertion · " + t.route)
+          } footer: {
+            Text(
+              t.early
+                ? "The model started before Stop. Its time overlaps recording."
+                : "Model time is included in the wait for speech. Retry starts a new timer.")
+          }
+        }
+        Section("Median / 95th percentile · Last 100") {
+          LabeledContent("Tap to audio", value: Metrics.latency(stats.start))
+          LabeledContent("Stop to insert", value: Metrics.latency(stats.finish))
+        }
+        Section {
+          ShareLink(item: stats.report) {
+            Label("Share counts & times", systemImage: "square.and.arrow.up")
+          }
+          Button("Clear feedback", role: .destructive) { reset = true }
+        }
+      }.navigationTitle("Feedback")
+        .refreshable { refresh() }
+        .confirmationDialog("Clear feedback?", isPresented: $reset) {
+          Button("Clear counts and times", role: .destructive) {
+            do {
+              try ReportStore.configure(
+                enabled: prefs.reporting == true && prefs.tracking, reset: true)
+              if !Vault.save(Vault.stats, Metrics()) || !Vault.save("reportError.v1", false) {
+                problem = true
+              }
+            } catch { problem = true }
+            refresh()
+          }
+        }
+    }
+  }
+  func row(_ name: String, _ number: Int) -> some View {
+    LabeledContent(name, value: String(number)).monospacedDigit()
+  }
+
+  var dictionary: some View {
+    NavigationStack {
+      List {
+        Section {
+          ForEach(prefs.rules) { rule in
+            Button {
+              editing = rule
+            } label: {
+              HStack {
+                VStack(alignment: .leading) {
+                  Text(rule.heard).foregroundStyle(.primary)
+                  if let alias = rule.pronunciation {
+                    Text(alias).font(.caption).foregroundStyle(.secondary)
+                  }
+                }
+                Spacer()
+                Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
+                Text(rule.intended).bold()
+              }
+            }
+          }.onDelete { prefs.rules.remove(atOffsets: $0) }
+          if !prefs.rules.contains(where: { $0.heard.lowercased() == "julian on" }) {
+            Button("Try “Julian on” → “Julia on”") {
+              editing = Rule(heard: "Julian on", intended: "Julia on", pronunciation: "Jew lee uh on")
+            }
+          }
+        } footer: {
+          Text(
+            "Exact phrases take priority. Add a sound-alike to match similar spellings. Voice Mill also gives the preferred phrases to Apple’s on-device recognizer."
+          )
+        }
+        Section {
+          option("Learn accepted words", \.learning)
+          ForEach(learned.entries) { item in
+            LabeledContent(item.word, value: "\(item.uses)").privacySensitive()
+          }.onDelete(perform: forget)
+          if !learned.entries.isEmpty {
+            Button("Forget all learned words", role: .destructive) {
+              forget(IndexSet(integersIn: learned.entries.indices))
+            }
+          }
+        } header: {
+          Text("Personal suggestions")
+        } footer: {
+          Text(
+            "Keeps up to 64 chosen suggestions, accepted autocorrections and single-word dictation edits you mark Good or Name. Switching off pauses learning and hides them from predictions. Swipe left to forget a word."
+          )
+        }
+      }
+      .navigationTitle("Dictionary")
+      .toolbar {
+        Button("Add replacement", systemImage: "plus") {
+          editing = Rule(heard: "", intended: "")
+        }
+      }
+      .sheet(item: $editing) { rule in
+        ReplacementEditor(rule: rule) { replacement in
+          prefs.rules.removeAll {
+            $0.id == rule.id || $0.heard.caseInsensitiveCompare(replacement.heard) == .orderedSame
+          }
+          prefs.rules.append(replacement)
+        }.presentationDetents([.medium, .large])
+      }
+    }
+  }
+  #if DEBUG
+    private func sample() {
+      let url = URL.documentsDirectory.appendingPathComponent("sample.wav")
+      guard let file = try? AVAudioFile(forReading: url),
+        let buffer = AVAudioPCMBuffer(
+          pcmFormat: file.processingFormat, frameCapacity: UInt32(file.length)),
+        (try? file.read(into: buffer)) != nil
+      else {
+        probeResult = "Sample missing"
+        return
+      }
+      let data = Data(bytes: buffer.floatChannelData![0], count: Int(buffer.frameLength) * 4)
+      probeResult = "Loading model"
+      probe.prepare()
+      probe.begin { result in
+        probeResult = result.text ?? result.route
+        try? probeResult.write(
+          to: URL.documentsDirectory.appendingPathComponent("probe.txt"), atomically: true,
+          encoding: .utf8)
+      }
+      for i in stride(from: 0, to: data.count, by: 8192) {
+        probe.append(
+          data.subdata(in: i..<min(i + 8192, data.count)), file.processingFormat.sampleRate)
+      }
+      probe.finish()
+    }
+  #endif
+}
+
+private struct ReplacementEditor: View {
+  @Environment(\.dismiss) private var dismiss
+  @State var rule: Rule
+  let save: (Rule) -> Void
+
+  private var prepared: Rule? {
+    var next = rule
+    next.heard = rule.heard.trimmingCharacters(in: .whitespacesAndNewlines)
+    next.intended = rule.intended.trimmingCharacters(in: .whitespacesAndNewlines)
+    let alias = (rule.pronunciation ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard [next.heard, next.intended].allSatisfy({ (1...80).contains($0.count) }),
+      alias.isEmpty
+        || (alias.count <= 48 && alias.filter(\.isLetter).count >= 4
+          && alias.split(separator: " ").count <= 4
+          && alias.allSatisfy({ $0 == " " || $0.isASCII && $0.isLetter }))
+    else { return nil }
+    next.pronunciation = alias.isEmpty ? nil : alias
+    return next
+  }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section("Heard") { TextField("voice mill", text: $rule.heard) }
+        Section("Use instead") { TextField("Voice Mill", text: $rule.intended) }
+        Section {
+          TextField(
+            "Jew lee",
+            text: Binding(get: { rule.pronunciation ?? "" }, set: { rule.pronunciation = $0 }))
+        } header: {
+          Text("Sounds like · Optional")
+        } footer: {
+          Text(
+            "Use at least four English letters and up to four words. Similar sounds such as “ee” and “ie” can match. Include context to avoid changing another name."
+          )
+        }
+      }.autocorrectionDisabled().textInputAutocapitalization(.never)
+        .navigationTitle("Replacement").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Save") {
+              if let prepared {
+                save(prepared)
+                dismiss()
+              }
+            }.disabled(prepared == nil)
+          }
+        }
+    }
+  }
+}

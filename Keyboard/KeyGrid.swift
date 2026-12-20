@@ -1,0 +1,77 @@
+import CoreGraphics
+
+/// Measurements in points. The system supplies the outside bezel, including
+/// the home-indicator area. Center the rows on the display inside that bezel.
+struct KeyGrid {
+  let span: CGFloat
+  let pitch: CGFloat
+  let control: CGFloat
+  let gap: CGFloat
+  let rowPitch: CGFloat
+  let rowGap: CGFloat
+  let bar: CGFloat
+  let height: CGFloat
+  private let faceOffset: CGFloat
+  var margin: CGFloat { (span - 10 * pitch) / 2 }
+
+  init(
+    layout: TypingLayout, displayWidth: CGFloat, available: CGFloat, toolbar: Bool,
+    height: CGFloat? = nil
+  ) {
+    // The host adds different amounts of padding below the extension on
+    // each display. Measure the baseline from the bottom of its window.
+    let inset: CGFloat
+    let rows: CGFloat
+    let spacing: CGFloat
+    let lastInset: CGFloat
+    let tools: CGFloat
+    switch layout {
+    case .outerPortrait:
+      (inset, rows, spacing, lastInset, tools) = (15.5, 228, 11, 7, 39)
+    case .outerLandscape:
+      (inset, rows, spacing, lastInset, tools) = (76.5, 169, 9, 4, 33)
+    case .innerPortrait:
+      (inset, rows, spacing, lastInset, tools) = (13.5, 239, 14, 3, 39)
+    case .innerLandscape:
+      (inset, rows, spacing, lastInset, tools) = (80, 207, 13, 4, 37)
+    }
+    span = max(1, available)
+    pitch = min(span, max(320, displayWidth - 2 * inset)) / 10
+    control = pitch * (layout == .innerPortrait || layout == .innerLandscape ? 0.935 : 1)
+    gap = min(10, (pitch * 0.138).rounded(), pitch / 4)
+    let preferred = rows + (toolbar ? tools : 0)
+    let actual = max(0, height ?? preferred)
+    let scale = min(1, actual / preferred)
+    self.height = actual
+    bar = toolbar ? tools * scale : 0
+    // Keep the same row pitch with and without suggestions. The host
+    // can also supply a taller window when the Duo is partially folded.
+    let extra = layout == .outerPortrait ? 4 * scale : 0
+    rowPitch = (actual - bar - extra) / 4
+    rowGap = spacing * scale
+    faceOffset = rowGap - lastInset * scale + extra
+  }
+
+  /// Place faces inside contiguous targets. Home-row end keys own the
+  /// half-key margins. Shift and Delete keep their full 1.5-key targets.
+  func frames(row: Int, units: [CGFloat], space: Int? = nil) -> [(slot: CGRect, face: CGRect)] {
+    let step = space == nil ? pitch : control
+    let slack = 10 * pitch - units.reduce(0, +) * step
+    var x = margin + (space == nil ? slack / 2 : 0)
+    let y = bar + CGFloat(row) * rowPitch
+    return units.enumerated().map { index, count in
+      let width = count * step + (index == space ? slack : 0)
+      let first = index == 0
+      let last = index == units.count - 1
+      let left = first ? 0 : x
+      let right = last ? span : x + width
+      let slot = CGRect(x: left, y: y, width: right - left,
+                        height: row == 3 ? height - y : rowPitch)
+      let trim = row == 2 && (first || last) ? pitch * 0.2 : 0
+      let face = CGRect(x: x + gap / 2 + (last ? trim : 0), y: y + faceOffset,
+                        width: width - gap - trim, height: rowPitch - rowGap)
+      x += width
+      return (slot, face)
+    }
+  }
+}

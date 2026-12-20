@@ -1,0 +1,233 @@
+import AVFoundation
+
+struct SpeechResult: Sendable {
+  let text: String?
+  // Fixed codes only. No device errors or transcript content go into diagnostics.
+  let route: String
+  var inferenceMS: Int?
+  var overlapped = false
+}
+
+@MainActor
+final class SpeechClient {
+  typealias Completion = @MainActor (SpeechResult) -> Void
+  private let link = SpeechLink()
+  private var buffer: VoiceBuffer?
+  private var completion: Completion?
+  private var generation = UUID()
+  private var backup: Task<Void, Never>?
+  private var preferApple = false
+  private var pending: Data?
+  private var hints = [String]()
+  private var earlyID: UUID?
+  private var earlySignal = 0
+  private var passes = 0
+  private var candidate: SpeechResult?
+  private var deadline: Task<Void, Never>?
+  private var primaryStarted = false
+  private var primaryFailure: String?
+  private var backupFailure: String?
+  var canRetry: Bool { pending != nil }
+  var hasAudio: Bool { buffer?.hasAudio == true }
+  var silentStartExpired: Bool { buffer?.silentStartExpired == true }
+
+  func prepare() { link.warm() }
+  func begin(preferApple: Bool = false, hints: [String] = [], _ callback: @escaping Completion) {
+    cancel()
+    buffer = VoiceBuffer()
+    self.preferApple = preferApple
+    self.hints = hints
+    completion = callback
+  }
+  private var preview: LivePreview?
+  func preview(_ mode: LivePreview.Mode, deliver: @escaping LivePreview.Deliver) {
+    guard buffer != nil, earlyID == nil else { return }
+    preview?.cancel()
+    preview = LivePreview(mode: mode, link: link, hints: hints, deliver: deliver)
+  }
+  private func stopPreview() {
+    preview?.cancel()
+    preview = nil
+  }
+  func append(_ data: Data, _ hz: Double) {
+    guard let buffer else { return }
+    buffer.append(data, rate: hz)
+    guard buffer.hasAudio else { return }
+    if let preview {
+      if let audio = buffer.previewBytes { preview.append(audio, signal: buffer.lastSignal) }
+      return
+    }
+    invalidateIfResumed(buffer)
+    #if DEBUG && targetEnvironment(simulator) && VOICE_MILL_UNAVAILABLE
+      return
+    #else
+      // A pause can hide some decoding time. Keep recording while the audio
+      // unit works. No result leaves this object until finish() verifies the tail.
+      guard !preferApple, earlyID == nil, passes < 2, let audio = buffer.earlySample else { return }
+      passes += 1
+      let token = UUID()
+      earlyID = token
+      earlySignal = buffer.lastSignal
+      link.decode(audio) { [weak self] result in
+        guard let self, self.earlyID == token else { return }
+        self.candidate = result
+        if let pcm = self.pending { self.useCandidate(pcm) }
+      }
+    #endif
+  }
+  private func invalidateIfResumed(_ buffer: VoiceBuffer) {
+    if earlyID != nil && earlySignal != buffer.lastSignal {
+      earlyID = nil
+      candidate = nil
+      link.abandon()
+    }
+  }
+  private func useCandidate(_ pcm: Data) {
+    guard let result = candidate else { return }
+    earlyID = nil
+    candidate = nil
+    if let text = result.text, !text.isEmpty {
+      finish(text, result.route, ms: result.inferenceMS, early: true)
+    } else if result.text == nil {
+      primaryStarted = true
+      primaryFailure = result.route
+      if let backupFailure {
+        finish(nil, result.route + " · " + backupFailure)
+      } else if backup == nil {
+        apple(pcm, id: generation)
+      }
+    } else {
+      transcribe(pcm)
+    }
+  }
+  func cancel() {
+    stopPreview()
+    generation = UUID()
+    earlyID = nil
+    candidate = nil
+    passes = 0
+    deadline?.cancel()
+    deadline = nil
+    primaryStarted = false
+    primaryFailure = nil
+    backupFailure = nil
+    pending = nil
+    buffer = nil
+    completion = nil
+    backup?.cancel()
+    backup = nil
+    link.abandon()
+  }
+  func finish(measure: ((VoiceBuffer.Margins) -> Void)? = nil) {
+    guard let recording = buffer else { return }
+    stopPreview()
+    buffer = nil
+    guard let pcm = recording.finish() else {
+      finish(nil, "conversion")
+      return
+    }
+    guard recording.hasAudio, pcm.count >= 16000 * 4 / 10 else {
+      finish("", "no audio")
+      return
+    }
+    if let measure { measure(VoiceBuffer.Margins(pcm)) }
+    pending = pcm
+    // If a short clip is stuck loading Core ML, give an installed system
+    // model a chance without canceling or starting a second Parakeet load.
+    if !preferApple, pcm.count < 14 * 64000 {
+      let id = generation
+      deadline = Task { [weak self] in
+        try? await Task.sleep(for: .seconds(1.25))
+        guard !Task.isCancelled, let self, self.generation == id, self.backup == nil else { return }
+        self.apple(pcm, id: id)
+      }
+    }
+    invalidateIfResumed(recording)
+    if earlyID != nil { useCandidate(pcm) } else { transcribe(pcm) }
+  }
+
+  func suspendForRetry() {
+    let audio = pending
+    cancel()
+    pending = audio
+  }
+
+  func retry(_ callback: @escaping Completion) {
+    guard let pcm = pending else { return }
+    cancel()
+    pending = pcm
+    completion = callback
+    preferApple = false
+    transcribe(pcm, retry: true)
+  }
+
+  private func transcribe(_ pcm: Data, retry: Bool = false) {
+    let id = generation
+    #if DEBUG && targetEnvironment(simulator) && VOICE_MILL_UNAVAILABLE
+      if !retry {
+        finish(nil, "discovery · no backup")
+        return
+      }
+    #endif
+    if preferApple {
+      apple(pcm, id: id)
+      // Don't let a slow or unavailable Apple extension stall an entire clip.
+      deadline = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(500))
+        guard !Task.isCancelled, self?.generation == id else { return }
+        self?.parakeet(pcm, id: id)
+      }
+    } else {
+      parakeet(pcm, id: id)
+    }
+  }
+
+  private func parakeet(_ audio: Data, id: UUID) {
+    guard !primaryStarted else { return }
+    primaryStarted = true
+    link.decode(audio) { [weak self] result in
+      guard let self, self.generation == id else { return }
+      let route = self.backupFailure.map { result.route + " · " + $0 } ?? result.route
+      if let text = result.text, !text.isEmpty {
+        self.finish(text, route, ms: result.inferenceMS)
+      } else {
+        self.primaryFailure = result.text == nil ? result.route : "no words"
+        if let reason = self.backupFailure {
+          self.finish(nil, (self.primaryFailure ?? result.route) + " · " + reason)
+        } else if self.backup == nil {
+          self.apple(audio, id: id)
+        }
+      }
+    }
+  }
+  private func apple(_ audio: Data, id: UUID) {
+    backup = Task { [weak self, hints] in
+      let reason: String
+      do {
+        let (text, name) = try await LocalSpeech.transcribe(audio, hints: hints)
+        guard !Task.isCancelled, let self, self.generation == id else { return }
+        if !text.isEmpty {
+          self.finish(text, self.primaryFailure.map { name + " · " + $0 } ?? name)
+          return
+        }
+        reason = "no words"
+      } catch LocalSpeech.Failure.notInstalled { reason = "Apple unavailable" } catch {
+        reason = "Apple failed"
+      }
+      guard !Task.isCancelled, let self, self.generation == id else { return }
+      self.backupFailure = reason
+      if let previous = self.primaryFailure {
+        self.finish(nil, previous + " · " + reason)
+      } else if self.preferApple {
+        self.parakeet(audio, id: id)
+      }
+    }
+  }
+  private func finish(_ text: String?, _ route: String, ms: Int? = nil, early: Bool = false) {
+    let callback = completion
+    let retained = text == nil ? pending : nil
+    cancel()
+    pending = retained
+    callback?(SpeechResult(text: text, route: route, inferenceMS: ms, overlapped: early))
+  }
+}

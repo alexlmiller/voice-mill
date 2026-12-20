@@ -1,0 +1,44 @@
+"""Verify the exact files shipped to the device, or restore the pinned model locally."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+from zipfile import ZipFile
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--fetch", action="store_true")
+parser.add_argument("--ipa", type=Path)
+args = parser.parse_args()
+manifest = json.loads(Path("Tools/model.json").read_text())
+base = Path(".build/models/parakeet")
+source = "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/" + manifest["revision"]
+prefix = "Payload/VoiceMill.app/PlugIns/VoiceMillSpeech.appex/parakeet/"
+archive = ZipFile(args.ipa) if args.ipa else None
+
+def digest(stream):
+    hash = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024*1024),b""):
+        hash.update(chunk)
+    return hash.hexdigest()
+
+for name, sha in manifest["files"].items():
+    file = base / name
+    if not archive and args.fetch and not file.exists():
+        file.parent.mkdir(parents=True, exist_ok=True)
+        pending = file.with_suffix(".partial")
+        subprocess.run(["curl","--proto","=https","--retry","2","-fsSL",source+"/"+name+"?download=true","-o",str(pending)],check=True)
+        with pending.open("rb") as stream:
+            if digest(stream) != sha:
+                raise SystemExit(f"Bad download: {name}")
+        pending.replace(file)
+    with (archive.open(prefix+name) if archive else file.open("rb")) as stream:
+        if digest(stream) != sha:
+            raise SystemExit(f"Unexpected digest: {name}")
+if archive:
+    names = {n[len(prefix):] for n in archive.namelist() if n.startswith(prefix) and not n.endswith("/")}
+else:
+    names = {str(p.relative_to(base)) for p in base.rglob("*") if p.is_file()}
+if names != set(manifest["files"]):
+    raise SystemExit("Model file set differs from manifest")
+print("Verified",len(names),"Parakeet files",args.ipa or base)
