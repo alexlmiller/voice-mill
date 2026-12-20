@@ -1,6 +1,10 @@
 # Voice Mill
 
-US English keyboard and on-device dictation for iPhone (iOS 26+). This source snapshot is based on build 36. It omits the original Git history, signing settings, Mac report recipient, local measurements, and installers. The example names are sample data.
+US English keyboard and on-device dictation for iPhone (iOS 26+). This private repository receives sanitized updates from the development project.
+
+Please use a separate branch for contributions. Direct changes to main pause automatic updates. Keep signing settings, report keys and personal test data out of commits.
+
+The shared copy omits the original Git history, signing settings, Mac report recipient, local measurements, and installers. The example names are sample data.
 
 ## Quick start
 
