@@ -336,7 +336,7 @@ final class SwipeWordDecoder: @unchecked Sendable {
             guard let lastNear = ranked.lastIndex(where: { lift.nearKeys.contains($0.lastKey) }) else { continue }
             let passed = ranked[..<lastNear].filter { lift.farKeys.contains($0.lastKey) }
             guard passed.isEmpty == false else { continue }
-            let order = ranked[...lastNear].filter { lift.farKeys.contains($0.lastKey) == false } + passed + ranked[(lastNear + 1)...]
+            let order = ranked[...lastNear].filter { lift.farKeys.contains($0.lastKey) == false } + passed + Array(ranked[(lastNear + 1)...])
             var previous = Double.infinity
             for (entry, sortedPlace) in zip(order, ranked.map(\.best)) {
                 // Equal scores would leave the order to the final sort; each place is below the last.

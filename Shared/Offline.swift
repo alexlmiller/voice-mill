@@ -1,7 +1,10 @@
 import AVFoundation
 import Speech
 
-enum LocalSpeech {
+#if compiler(>=6.2)
+@available(iOS 26, *)
+
+enum ModernLocalSpeech {
   enum Failure: Error { case notInstalled, conversion, unavailable }
   static func module() -> SpeechTranscriber {
     SpeechTranscriber(locale: Locale(identifier: "en-US"), preset: .transcription)
@@ -114,5 +117,38 @@ enum LocalSpeech {
       text += String(result.text.characters)
     }
     return text.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+}
+
+#endif
+
+enum LocalSpeech {
+  enum Failure: Error { case notInstalled }
+  static var supported: Bool {
+    #if compiler(>=6.2)
+    if #available(iOS 26, *) { return true }
+    #endif
+    return false
+  }
+  static func installed() async -> Bool {
+    #if compiler(>=6.2)
+    if #available(iOS 26, *) { return await ModernLocalSpeech.installed() }
+    #endif
+    return false
+  }
+  static func install() async throws {
+    #if compiler(>=6.2)
+    if #available(iOS 26, *) { return try await ModernLocalSpeech.install() }
+    #endif
+    throw Failure.notInstalled
+  }
+  static func transcribe(_ pcm: Data, hints: [String]) async throws -> (String, String) {
+    #if compiler(>=6.2)
+    if #available(iOS 26, *) {
+      do { return try await ModernLocalSpeech.transcribe(pcm, hints: hints) }
+      catch ModernLocalSpeech.Failure.notInstalled { throw Failure.notInstalled }
+    }
+    #endif
+    throw Failure.notInstalled
   }
 }

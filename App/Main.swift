@@ -147,7 +147,7 @@ struct Dashboard: View {
               VStack(alignment: .leading, spacing: 4) {
                 Text("On-device dictation").font(.headline)
                 Text(
-                  prefs.appleOnly == true ? "Apple preferred · Offline" : "Parakeet v3 · Offline"
+                  prefs.livePreview == .nemotron ? "Nemotron 3.5 · Offline" : LocalSpeech.supported && prefs.appleOnly == true ? "Apple preferred · Offline" : "Parakeet v3 · Offline"
                 ).font(
                   .subheadline
                 ).foregroundStyle(.secondary)
@@ -173,16 +173,20 @@ struct Dashboard: View {
             }
           }
           Section {
+            Toggle("Lowercase dictation", isOn: Binding(
+              get: { prefs.lowercaseDictation ?? false }, set: { prefs.lowercaseDictation = $0 }))
             Picker("Live preview", selection: $prefs.livePreview) {
               Text("Off").tag(PreviewMode?.none)
-              ForEach(PreviewMode.allCases, id: \.self) { mode in
+              ForEach(PreviewMode.allCases.filter { LocalSpeech.supported || $0 != .apple }, id: \.self) { mode in
                 Text(mode.title).tag(Optional(mode))
               }
             }.pickerStyle(.segmented)
           } header: {
-            Text("Live preview")
+            Text("Dictation output")
           } footer: {
-            if prefs.livePreview != nil {
+            if prefs.livePreview == .nemotron {
+              Text("Nemotron streams speech in 160 ms chunks and finishes the transcript when you stop. The receiving app may retain drafts. Parakeet handles recovery.")
+            } else if prefs.livePreview != nil {
               Text(
                 "Drafts appear in the current app before you stop. The final transcript uses the full recording."
               )
@@ -217,7 +221,11 @@ struct Dashboard: View {
             Toggle("Track corrections locally", isOn: $prefs.tracking)
           }
           Section("On-device speech") {
-            if backupReady {
+            if prefs.livePreview == .nemotron {
+              Text("Nemotron 3.5 · Parakeet backup")
+            } else if !LocalSpeech.supported {
+              Text("Parakeet v3 · Offline")
+            } else if backupReady {
               Toggle(
                 "Prefer Apple offline",
                 isOn: Binding(get: { prefs.appleOnly ?? false }, set: { prefs.appleOnly = $0 }))
@@ -281,7 +289,8 @@ struct Dashboard: View {
     List {
       Section("Full Access") {
         Text(
-          "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. If Apple is preferred, Parakeet also starts after half a second or on failure. The first successful result wins. For Parakeet, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server. The optional model download contacts Apple."
+          LocalSpeech.supported ? "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. If Apple is preferred, Parakeet also starts after half a second or on failure. The first successful result wins. For Parakeet, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server. The optional model download contacts Apple."
+          : "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for offline recognition. Failed recordings stay in memory for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server."
         )
         Text(
           "Audio starts on mic press and stops on release outside, cancellation, dismissal or stop. The limit is one minute. Playback resumption depends on iOS and the player."
@@ -450,7 +459,7 @@ struct Dashboard: View {
           }.onDelete { prefs.rules.remove(atOffsets: $0) }
         } footer: {
           Text(
-            "Exact phrases take priority. Add a sound-alike to match similar spellings. Voice Mill also gives the preferred phrases to Apple’s on-device recognizer."
+            "Exact phrases take priority. Add a sound-alike to match similar spellings. When available, Apple’s on-device recognizer also receives the preferred phrases."
           )
         }
         Section {

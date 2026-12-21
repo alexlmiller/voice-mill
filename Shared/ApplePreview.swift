@@ -1,9 +1,12 @@
 import AVFoundation
 import Speech
 
+#if compiler(>=6.2)
+@available(iOS 26, *)
+
 // Only installed on-device assets. Feed incremental PCM with a continuous
 // resampler and bound any backlog while assets are being prepared.
-@MainActor final class ApplePreview {
+@MainActor final class ModernApplePreview {
   typealias Deliver = @MainActor @Sendable (String, String) -> Void
   private let input = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingOldest(128))
   private var task: Task<Void, Never>?
@@ -13,7 +16,7 @@ import Speech
       let locale = Locale(identifier: "en-US")
       var moduleName = "SpeechTranscriber"
       do {
-        if await LocalSpeech.installed() {
+        if await ModernLocalSpeech.installed() {
           let module = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
           try await Self.run(module, hints: hints, stream: stream) {
             var committed = ""
@@ -79,7 +82,7 @@ import Speech
       let format = best
     #endif
     guard let format, let converter = AVAudioConverter(from: VoiceBuffer.format, to: format)
-    else { throw LocalSpeech.Failure.conversion }
+    else { throw ModernLocalSpeech.Failure.conversion }
     let analyzer = SpeechAnalyzer(modules: [module])
     if !hints.isEmpty {
       let context = AnalysisContext()
@@ -100,7 +103,7 @@ import Speech
               pcmFormat: format,
               frameCapacity: AVAudioFrameCount(ceil(Double(frames) * format.sampleRate / 16000))
                 + 512)
-          else { throw LocalSpeech.Failure.conversion }
+          else { throw ModernLocalSpeech.Failure.conversion }
           pcm.frameLength = frames
           bytes.copyBytes(
             to: UnsafeMutableRawBufferPointer(start: pcm.floatChannelData![0], count: bytes.count)
@@ -116,11 +119,11 @@ import Speech
             flag.pointee = .haveData
             return next
           }
-          guard status != .error else { throw LocalSpeech.Failure.conversion }
+          guard status != .error else { throw ModernLocalSpeech.Failure.conversion }
           if out.frameLength > 0,
             case .dropped = buffers.continuation.yield(AnalyzerInput(buffer: out))
           {
-            throw LocalSpeech.Failure.unavailable
+            throw ModernLocalSpeech.Failure.unavailable
           }
         }
         buffers.continuation.finish()
@@ -136,4 +139,22 @@ import Speech
       Task { await analyzer.cancelAndFinishNow() }
     }
   }
+}
+
+#endif
+
+@MainActor final class ApplePreview {
+  private var feed: ((Data) -> Void)?
+  private var stop: (() -> Void)?
+  init(hints: [String], deliver: @escaping @MainActor @Sendable (String, String) -> Void) {
+    #if compiler(>=6.2)
+    if #available(iOS 26, *) {
+      let preview = ModernApplePreview(hints: hints, deliver: deliver)
+      feed = { preview.push($0) }
+      stop = { preview.cancel() }
+    }
+    #endif
+  }
+  func push(_ bytes: Data) { feed?(bytes) }
+  func cancel() { stop?() }
 }

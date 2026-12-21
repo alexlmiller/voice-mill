@@ -2,8 +2,8 @@ import Foundation
 import Security
 
 enum PreviewMode: String, Codable, CaseIterable {
-  case parakeet, apple
-  var title: String { self == .apple ? "Apple" : "Parakeet" }
+  case nemotron, parakeet, apple
+  var title: String { self == .nemotron ? "Nemotron" : self == .apple ? "Apple" : "Parakeet" }
 }
 
 struct Preferences: Codable, Equatable {
@@ -27,6 +27,11 @@ struct Preferences: Codable, Equatable {
   var keyBias: [String]?
   var layoutBias: [String: [String]]?
   var haptics: Bool?
+  var lowercaseDictation: Bool?
+
+  func dictationOutput(_ text: String) -> String {
+    lowercaseDictation == true ? text.lowercased() : text
+  }
   var appleOnly: Bool?
   // nil preserves Stop-only behavior on upgrade.
   var livePreview: PreviewMode?

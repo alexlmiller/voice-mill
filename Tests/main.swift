@@ -3,6 +3,17 @@ import Foundation
 func check(_ passed: Bool, _ message: String) {
   if !passed { fatalError(message) }
 }
+do {
+  var settings = Preferences()
+  let original = "Call Élodie at 5.\nNASA!"
+  check(settings.dictationOutput(original) == original, "original casing by default")
+  settings.lowercaseDictation = true
+  check(settings.dictationOutput(original) == "call élodie at 5.\nnasa!", "lowercase drafts")
+  let cleaned = Cleanup.apply("voice mill", rules: settings.rules)
+  check(settings.dictationOutput(cleaned) == cleaned.lowercased(), "lowercase after replacements")
+  settings.lowercaseDictation = false
+  check(settings.dictationOutput(original) == original, "restore original casing")
+}
 let id = UUID()
 let other = UUID()
 func testSpan() {

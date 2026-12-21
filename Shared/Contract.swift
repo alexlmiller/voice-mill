@@ -3,7 +3,7 @@ import Foundation
 
 /// The message contract between the keyboard and the Transcription AU extension it hosts.
 /// The component codes repeat the ones in the extension's Info.plist, which cannot read code.
-nonisolated enum TranscriptionAUContract {
+enum TranscriptionAUContract {
     static let messageChannelName = "org.example.voicemill.transcription-au"
 
     static var componentDescription: AudioComponentDescription {

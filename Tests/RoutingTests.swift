@@ -32,9 +32,12 @@ import AVFoundation
 
 @MainActor final class SpeechLink {
   static var requests = [(Int, SpeechClient.Completion)]()
-  func warm() {}
+  func warm(nemotron: Bool = false) {}
   func abandon() {}
-  func decode(_ pcm: Data, callback: @escaping SpeechClient.Completion) {
+  static var chunks = [(Int, Int, Bool)]()
+  func discard(_ id: String) {}
+  func decode(_ pcm: Data, stream: String? = nil, offset: Int = 0, final: Bool = false, callback: @escaping SpeechClient.Completion) {
+    if stream != nil { Self.chunks.append((offset, pcm.count, final)) }
     Self.requests.append((pcm.count, callback))
   }
   static func next(_ text: String?) {
@@ -210,6 +213,33 @@ import AVFoundation
     precondition(SpeechLink.requests.first?.0 == 120000)
     SpeechLink.next("Recovered")
     precondition(values.last == "Recovered")
+    c.begin(done)
+    c.preview(.nemotron, deliver: preview)
+    speak()
+    precondition(SpeechLink.requests.count == 1)
+    SpeechLink.next("The")
+    precondition(drafts.last == "The")
+    speak()
+    c.finish()
+    SpeechLink.next("The fox")
+    precondition(drafts.last == "The")
+    SpeechLink.next("The fox.")
+    precondition(values.last == "The fox.")
+    var sent = 0
+    for (offset, length, _) in SpeechLink.chunks {
+      precondition(offset == sent)
+      sent += length
+    }
+    precondition(sent == 80000 && SpeechLink.chunks.last?.2 == true)
+    c.begin(done)
+    c.preview(.nemotron, deliver: preview)
+    speak()
+    c.finish()
+    SpeechLink.next(nil)
+    precondition(SpeechLink.requests.first?.0 == 40000)
+    SpeechLink.next("Fallback")
+    precondition(values.last == "Fallback")
+    print("Nemotron incremental audio, stop during inference and recovery passed")
     print(
       "Both previews, Off, preference independence, full audio, failures and stale drafts passed")
     print(

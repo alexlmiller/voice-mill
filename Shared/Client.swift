@@ -31,7 +31,7 @@ final class SpeechClient {
   var hasAudio: Bool { buffer?.hasAudio == true }
   var silentStartExpired: Bool { buffer?.silentStartExpired == true }
 
-  func prepare() { link.warm() }
+  func prepare(nemotron: Bool = false) { link.warm(nemotron: nemotron) }
   func begin(preferApple: Bool = false, hints: [String] = [], _ callback: @escaping Completion) {
     cancel()
     buffer = VoiceBuffer()
@@ -39,10 +39,59 @@ final class SpeechClient {
     self.hints = hints
     completion = callback
   }
+  // One request in flight. New audio accumulates in VoiceBuffer while Core ML is busy.
+  private var streamID: String?
+  private var streamOffset = 0
+  private var streaming = false
+  private var draft: LivePreview.Deliver?
+  private var lastDraft = ""
+
+  private func pumpStream() {
+    guard let id = streamID, !streaming, let pcm = pending ?? buffer?.previewBytes else { return }
+    let final = pending != nil
+    guard final || pcm.count - streamOffset >= 10240 else { return }
+    let start = streamOffset
+    streamOffset = pcm.count
+    streaming = true
+    link.decode(pcm.subdata(in: start..<pcm.count), stream: id, offset: start, final: final) {
+      [weak self] result in
+      guard let self, self.streamID == id else { return }
+      self.streaming = false
+      guard let text = result.text, !final || !text.isEmpty else {
+        self.draft?("", "Nemotron unavailable")
+        self.endStream()
+        if let audio = self.pending { self.transcribe(audio) }
+        return
+      }
+      if final {
+        self.finish(text, result.route, ms: result.inferenceMS)
+      } else {
+        if self.pending == nil, !text.isEmpty, text != self.lastDraft {
+          self.lastDraft = text
+          self.draft?(text, result.route)
+        }
+        self.pumpStream()
+      }
+    }
+  }
+
+  private func endStream() {
+    if let streamID { link.discard(streamID) }
+    streamID = nil
+    streaming = false
+    streamOffset = 0
+    lastDraft = ""
+    draft = nil
+  }
   private var preview: LivePreview?
   func preview(_ mode: LivePreview.Mode, deliver: @escaping LivePreview.Deliver) {
     guard buffer != nil, earlyID == nil else { return }
     preview?.cancel()
+    if mode == .nemotron {
+      streamID = UUID().uuidString
+      draft = deliver
+      return
+    }
     preview = LivePreview(mode: mode, link: link, hints: hints, deliver: deliver)
   }
   private func stopPreview() {
@@ -53,6 +102,7 @@ final class SpeechClient {
     guard let buffer else { return }
     buffer.append(data, rate: hz)
     guard buffer.hasAudio else { return }
+    if streamID != nil { pumpStream(); return }
     if let preview {
       if let audio = buffer.previewBytes { preview.append(audio, signal: buffer.lastSignal) }
       return
@@ -101,6 +151,7 @@ final class SpeechClient {
     }
   }
   func cancel() {
+    endStream()
     stopPreview()
     generation = UUID()
     earlyID = nil
@@ -132,6 +183,7 @@ final class SpeechClient {
     }
     if let measure { measure(VoiceBuffer.Margins(pcm)) }
     pending = pcm
+    if streamID != nil { pumpStream(); return }
     // If a short clip is stuck loading Core ML, give an installed system
     // model a chance without canceling or starting a second Parakeet load.
     if !preferApple, pcm.count < 14 * 64000 {

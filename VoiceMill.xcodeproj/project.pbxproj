@@ -323,6 +323,17 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>25F2B916877A8789AC08437A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>folder</string>
+			<key>path</key>
+			<string>.build/models/nemotron</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>2634A47CD9073BE98F5A9A84</key>
 		<dict>
 			<key>isa</key>
@@ -423,6 +434,13 @@
 			<key>targetProxy</key>
 			<string>9313345E3CF51CB13B815D99</string>
 		</dict>
+		<key>2FBB1B5194697318C718B046</key>
+		<dict>
+			<key>fileRef</key>
+			<string>CD9693FF27745B11C1262302</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>302961ACB7855E66D4BFB71A</key>
 		<dict>
 			<key>fileRef</key>
@@ -436,6 +454,17 @@
 			<string>DCEA6DA6E09C2C45B7911412</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>324291835D045120F1F7C419</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemoVocabulary.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>3306DF802FEA29F426B9B431</key>
 		<dict>
@@ -623,6 +652,17 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>416ADA27F72CED2A35BFD7BA</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemoRecognizer.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>441FEAC12A2A4041705B5485</key>
 		<dict>
 			<key>explicitFileType</key>
@@ -644,6 +684,17 @@
 			<string>sourcecode.swift</string>
 			<key>path</key>
 			<string>Vendor/Parakeet/ParakeetFloat16Storage.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>459DAFE082D6583DFF0F063E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemoTDTDecoder.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
@@ -705,11 +756,23 @@
 			<key>files</key>
 			<array>
 				<string>19D83FEF639F9613404D3787</string>
+				<string>EB2D186E1EA6EA6C8FE8F29B</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<string>0</string>
+		</dict>
+		<key>4FB1C06076D47214FAB20921</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemotronRecognizer.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>50E2C4FDD5FA4B4932A239FA</key>
 		<dict>
@@ -750,6 +813,7 @@
 			<key>files</key>
 			<array>
 				<string>F28D67AE5A15B51A36FD26AF</string>
+				<string>95A91276CE4D7001F0ED4E39</string>
 				<string>77115AD58E87602250CCC755</string>
 				<string>6E2C86BB75B15B1D89EE158B</string>
 				<string>D84C07F12F425C66505ED7D9</string>
@@ -767,6 +831,16 @@
 				<string>EE8C6D9D046E52A1117AD22D</string>
 				<string>F69373ADEEF931EF034EC807</string>
 				<string>EDD819A07F66C6A8599562DC</string>
+				<string>2FBB1B5194697318C718B046</string>
+				<string>F4F9E9EDC911A836DF18BD46</string>
+				<string>6856E7E9A27053A8954B571E</string>
+				<string>EBC235F0F055EA25132B9730</string>
+				<string>706130DA900F6743EAB87D2D</string>
+				<string>E5664B9C228E77EDE781D695</string>
+				<string>C1A985444E09D8AF6C5A2E6E</string>
+				<string>7145B7EE7708791401A0660F</string>
+				<string>62BF28E7519E8C0A40AD31F2</string>
+				<string>B0355A7971E148C95ABB112C</string>
 			</array>
 			<key>isa</key>
 			<string>PBXSourcesBuildPhase</string>
@@ -815,6 +889,17 @@
 			<string>B6C6EC84A4E8B59E1550F0F3</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>5D59D967F10758FDB2AE82ED</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemotronMelFrontend.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>5DCF13D6DE72E7C7CBE8E41A</key>
 		<dict>
@@ -878,6 +963,13 @@
 		<dict>
 			<key>fileRef</key>
 			<string>6324844B9B0C6082E5F40DF9</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>62BF28E7519E8C0A40AD31F2</key>
+		<dict>
+			<key>fileRef</key>
+			<string>5D59D967F10758FDB2AE82ED</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -992,6 +1084,13 @@
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<string>0</string>
 		</dict>
+		<key>6856E7E9A27053A8954B571E</key>
+		<dict>
+			<key>fileRef</key>
+			<string>F0C551AF3166E397DECD2747</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>6A501798551E98D615D8076E</key>
 		<dict>
 			<key>isa</key>
@@ -1053,10 +1152,24 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>706130DA900F6743EAB87D2D</key>
+		<dict>
+			<key>fileRef</key>
+			<string>416ADA27F72CED2A35BFD7BA</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>70DC8850F1AAEF895C47851A</key>
 		<dict>
 			<key>fileRef</key>
 			<string>877A44A7E90909AFBBEAC5A2</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>7145B7EE7708791401A0660F</key>
+		<dict>
+			<key>fileRef</key>
+			<string>8FBAF40E7F29B5D59FD16B29</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -1253,6 +1366,7 @@
 				<string>D3BD593ADCC2EFA43FC828F2</string>
 				<string>974ED23498B837DD7BB4CF35</string>
 				<string>10D8FEEED5474F3E3D9A865D</string>
+				<string>9D780F2FB7F0456618C7325E</string>
 				<string>B4A069F26FA8C752BCA6C52D</string>
 				<string>C9EF52FB41A7EC8C099E9455</string>
 				<string>3CAA943BA284C8C81E086687</string>
@@ -1269,7 +1383,18 @@
 				<string>1FB4495C2C3D68E96B8C81D9</string>
 				<string>AE6A4DE4B0F4527FB799686C</string>
 				<string>885BBDAA5DABE6771395CD8B</string>
+				<string>CD9693FF27745B11C1262302</string>
+				<string>9B143968A7121B10BA14471E</string>
+				<string>F0C551AF3166E397DECD2747</string>
+				<string>CEDEA1FA4D305A3F31B4B2B0</string>
+				<string>416ADA27F72CED2A35BFD7BA</string>
+				<string>459DAFE082D6583DFF0F063E</string>
+				<string>324291835D045120F1F7C419</string>
+				<string>8FBAF40E7F29B5D59FD16B29</string>
+				<string>5D59D967F10758FDB2AE82ED</string>
+				<string>4FB1C06076D47214FAB20921</string>
 				<string>8D5D14BE937143B6D25682C5</string>
+				<string>25F2B916877A8789AC08437A</string>
 				<string>FBDC4F23F93125BBEEAE800C</string>
 			</array>
 			<key>isa</key>
@@ -1355,7 +1480,7 @@
 				<key>ENABLE_USER_SCRIPT_SANDBOXING</key>
 				<string>YES</string>
 				<key>IPHONEOS_DEPLOYMENT_TARGET</key>
-				<string>26.0</string>
+				<string>18.0</string>
 				<key>MARKETING_VERSION</key>
 				<string>1.0</string>
 				<key>OTHER_SWIFT_FLAGS</key>
@@ -1440,6 +1565,17 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>8FBAF40E7F29B5D59FD16B29</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemotronInferenceEngine.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>905E170088EEF93715805D0C</key>
 		<dict>
 			<key>isa</key>
@@ -1511,6 +1647,13 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>95A91276CE4D7001F0ED4E39</key>
+		<dict>
+			<key>fileRef</key>
+			<string>9D780F2FB7F0456618C7325E</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>974ED23498B837DD7BB4CF35</key>
 		<dict>
 			<key>isa</key>
@@ -1563,12 +1706,34 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>9B143968A7121B10BA14471E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/CoreMLNemotronEngine.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>9B698E50EF52FB0ECFBD35F5</key>
 		<dict>
 			<key>fileRef</key>
 			<string>182A8466E3A4FCE882E65639</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>9D780F2FB7F0456618C7325E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Speech/Nemotron.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>9E04B7208C9A881C0A53D6B0</key>
 		<dict>
@@ -1707,6 +1872,13 @@
 		<dict>
 			<key>fileRef</key>
 			<string>CD68B0413FB31819C76CACFB</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>B0355A7971E148C95ABB112C</key>
+		<dict>
+			<key>fileRef</key>
+			<string>4FB1C06076D47214FAB20921</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -1916,6 +2088,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>C1A985444E09D8AF6C5A2E6E</key>
+		<dict>
+			<key>fileRef</key>
+			<string>324291835D045120F1F7C419</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>C413097427FF984F522D7AF1</key>
 		<dict>
 			<key>fileRef</key>
@@ -2017,6 +2196,17 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>CD9693FF27745B11C1262302</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/CoreMLNemoEngine.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>CE42CBED49B2857DD7EA1CC1</key>
 		<dict>
 			<key>isa</key>
@@ -2036,6 +2226,17 @@
 			<string>sourcecode.swift</string>
 			<key>path</key>
 			<string>Vendor/Swipe/SwipeLiftKey.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>CEDEA1FA4D305A3F31B4B2B0</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemoMelFrontend.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
@@ -2249,6 +2450,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>E5664B9C228E77EDE781D695</key>
+		<dict>
+			<key>fileRef</key>
+			<string>459DAFE082D6583DFF0F063E</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>E5A5FC31FAD41F0C235DA227</key>
 		<dict>
 			<key>fileRef</key>
@@ -2273,7 +2481,7 @@
 				<key>ENABLE_USER_SCRIPT_SANDBOXING</key>
 				<string>YES</string>
 				<key>IPHONEOS_DEPLOYMENT_TARGET</key>
-				<string>26.0</string>
+				<string>18.0</string>
 				<key>MARKETING_VERSION</key>
 				<string>1.0</string>
 				<key>OTHER_SWIFT_FLAGS</key>
@@ -2339,6 +2547,20 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>EB2D186E1EA6EA6C8FE8F29B</key>
+		<dict>
+			<key>fileRef</key>
+			<string>25F2B916877A8789AC08437A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>EBC235F0F055EA25132B9730</key>
+		<dict>
+			<key>fileRef</key>
+			<string>CEDEA1FA4D305A3F31B4B2B0</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>EDD819A07F66C6A8599562DC</key>
 		<dict>
 			<key>fileRef</key>
@@ -2381,6 +2603,17 @@
 			<string>8C882E6FD9A0FF2D0E7D0EA3</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>F0C551AF3166E397DECD2747</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemoInferenceEngine.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>F0CA8DAF6AD9B3959AADCDB2</key>
 		<dict>
@@ -2426,6 +2659,13 @@
 		<dict>
 			<key>fileRef</key>
 			<string>10D8FEEED5474F3E3D9A865D</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>F4F9E9EDC911A836DF18BD46</key>
+		<dict>
+			<key>fileRef</key>
+			<string>9B143968A7121B10BA14471E</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>

@@ -63,6 +63,7 @@ final class KeyboardViewController: UIInputViewController {
     guard let mode else { return }
     guard ordinary, textDocumentProxy.selectedText?.isEmpty != false else {
       previewUnavailable = true
+      if mode == .nemotron { engine.preview(mode) { _, _ in } }
       return
     }
     engine.preview(mode) { [weak self] text, _ in
@@ -78,7 +79,7 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
   private func showDraft(_ text: String, target: Boundary) {
-    draft.show(text, proxy: textDocumentProxy, target: target)
+    draft.show(prefs.dictationOutput(text), proxy: textDocumentProxy, target: target)
     if draft.active && firstDraftMS == nil { firstDraftMS = Self.ms(Date(), down) }
   }
   private func matchesTarget(_ anchor: Boundary) -> Bool {
@@ -289,12 +290,12 @@ final class KeyboardViewController: UIInputViewController {
   }
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
-    #if !VOICE_MILL_FIXTURE
-      if hasFullAccess { engine.prepare() }
-    #endif
     board.nextKeyboard = needsInputModeSwitchKey
     let settings = hasFullAccess ? Vault.read(Vault.settings, initial: Preferences()) : nil
     prefs = settings ?? Preferences()
+    #if !VOICE_MILL_FIXTURE
+      if hasFullAccess { engine.prepare(nemotron: prefs.livePreview == .nemotron) }
+    #endif
     typing.setup(board, prefs, storage: settings != nil)
     updateTypingLayout(force: true)
     board.hand = prefs.hand ?? 0
@@ -950,15 +951,16 @@ final class KeyboardViewController: UIInputViewController {
     board.show("Starting…", recording: true)
     if prefs.interruptPlayback { playback.pause() }
     engine.begin(
-      preferApple: prefs.appleOnly == true, hints: Array(prefs.rules.prefix(80).map(\.intended))
+      preferApple: LocalSpeech.supported && prefs.appleOnly == true, hints: Array(prefs.rules.prefix(80).map(\.intended))
     ) { [weak self] result in
       guard let self, self.request == id else { return }
       self.completed(result)
     }
     // A keyboard can stay alive while the user flips the switch in the app.
     // The press has already primed capture. Freeze one choice per recording.
-    let mode = Vault.read(Vault.settings, initial: Preferences())?.livePreview
-    beginPreview(mode, session: id)
+    let settings = Vault.read(Vault.settings, initial: Preferences()) ?? prefs
+    prefs.lowercaseDictation = settings.lowercaseDictation
+    beginPreview(settings.livePreview, session: id)
     watchdog = after(7) { $0.fail("No audio · Try again") }
     limit = after(59) { $0.stop() }
     update { $0.attempts += 1 }
@@ -1105,7 +1107,7 @@ final class KeyboardViewController: UIInputViewController {
       fail("Field changed · Retry")
       return
     }
-    let text = Cleanup.apply(words, rules: prefs.rules)
+    let text = prefs.dictationOutput(Cleanup.apply(words, rules: prefs.rules))
     guard !text.isEmpty else {
       fail("Nothing heard")
       return

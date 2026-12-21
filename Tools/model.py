@@ -9,11 +9,17 @@ from zipfile import ZipFile
 parser = argparse.ArgumentParser()
 parser.add_argument("--fetch", action="store_true")
 parser.add_argument("--ipa", type=Path)
+parser.add_argument("--nemotron", action="store_true")
 args = parser.parse_args()
 manifest = json.loads(Path("Tools/model.json").read_text())
 base = Path(".build/models/parakeet")
 source = "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/" + manifest["revision"]
 prefix = "Payload/VoiceMill.app/PlugIns/VoiceMillSpeech.appex/parakeet/"
+if args.nemotron:
+    manifest = json.loads(Path("Tools/nemotron.json").read_text())
+    base = base.with_name("nemotron")
+    source = "https://huggingface.co/mattt/nemotron-3.5-asr-streaming-0.6b-coreml/resolve/" + manifest["revision"]
+    prefix = prefix.replace("parakeet/", "nemotron/")
 archive = ZipFile(args.ipa) if args.ipa else None
 
 def digest(stream):
@@ -41,4 +47,4 @@ else:
     names = {str(p.relative_to(base)) for p in base.rglob("*") if p.is_file()}
 if names != set(manifest["files"]):
     raise SystemExit("Model file set differs from manifest")
-print("Verified",len(names),"Parakeet files",args.ipa or base)
+print("Verified",len(names),base.name, "files",args.ipa or base)

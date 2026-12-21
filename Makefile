@@ -24,11 +24,13 @@ test: report-test
 .PHONY: check cleanup model fixture
 model:
 	python3 Tools/model.py --fetch
+	python3 Tools/model.py --nemotron --fetch
 .PHONY: check-context
 check-context:
 	python3 -B Tests/context_probe.py Keyboard/English/context_model.bin
 check: check-context test input-test
 	python3 Tools/model.py
+	python3 Tools/model.py --nemotron
 	plutil -lint */Info.plist App/PrivacyInfo.xcprivacy */Shared.entitlements Tools/Export.plist VoiceMill.xcodeproj/project.pbxproj
 	$(MAKE) sim
 fixture:
