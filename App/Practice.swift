@@ -25,6 +25,7 @@ extension PracticeRound {
   fileprivate func openField() -> Bool {
     Vault.save(Self.replyKey, PracticeReply?.none)
       && Vault.save(Self.speechReadyKey, UUID?.none)
+      && Vault.save(Self.connectedKey, UUID?.none)
       && Vault.save(Self.requestKey, self)
   }
   fileprivate func closeField() {
@@ -34,6 +35,19 @@ extension PracticeRound {
     Vault.save(Self.requestKey, PracticeRound?.none)
     Vault.save(Self.replyKey, PracticeReply?.none)
     Vault.save(Self.speechReadyKey, UUID?.none)
+    Vault.save(Self.connectedKey, UUID?.none)
+  }
+}
+
+private func isVoiceMillKeyboardAdded() -> Bool {
+  let keyboardID = AppIdentity.base + ".keyboard"
+  let installed = (UserDefaults.standard.array(forKey: "AppleKeyboards") as? [String]) ?? []
+  return installed.contains(keyboardID)
+}
+
+private func openSystemSettings() {
+  if let url = URL(string: UIApplication.openSettingsURLString) {
+    UIApplication.shared.open(url)
   }
 }
 
@@ -41,10 +55,12 @@ struct PracticeView: View {
   @Binding var prefs: Preferences
   private let mode: PracticeMode
   private let embedded: Bool
+  @Environment(\.scenePhase) private var phase
   @State private var book = PracticeBook()
   @State private var round: PracticeRound?
   @State private var next: PracticeRound?
   @State private var layout: TypingLayout?
+  @State private var keyboardAdded = true
   @State private var confirm = false
   @State private var problem = false
   private var build: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
@@ -71,6 +87,7 @@ struct PracticeView: View {
     }
     .background(DisplayReader(layout: $layout))
     .onAppear { load() }
+    .onChange(of: phase) { if phase == .active { keyboardAdded = isVoiceMillKeyboardAdded() } }
     .fullScreenCover(item: $round, onDismiss: plan) { first in
       PracticeEditor(round: first, build: build, save: save, prepare: prepare)
     }
@@ -79,6 +96,7 @@ struct PracticeView: View {
         if Vault.save(PracticeRound.requestKey, PracticeRound?.none),
           Vault.save(PracticeRound.replyKey, PracticeReply?.none),
           Vault.save(PracticeRound.speechReadyKey, UUID?.none),
+          Vault.save(PracticeRound.connectedKey, UUID?.none),
           Vault.save(PracticeRound.historyKey, PracticeBook())
         {
           book = PracticeBook()
@@ -153,6 +171,21 @@ struct PracticeView: View {
               }.buttonStyle(.borderedProminent).controlSize(.large)
             }
           }.padding(.vertical, 6)
+        } footer: {
+          if !keyboardAdded {
+            Text("Add Voice Mill and turn on Allow Full Access in Settings → General → Keyboard → Keyboards before calibrating.")
+          } else {
+            Text("Use the Voice Mill keyboard (\(Image(systemName: "globe")) at bottom-left) with Allow Full Access enabled.")
+          }
+        }
+        if !keyboardAdded {
+          Section {
+            Button {
+              openSystemSettings()
+            } label: {
+              Label("Open Keyboard Settings", systemImage: "gear")
+            }
+          }
         }
       }
 
@@ -260,6 +293,7 @@ struct PracticeView: View {
   }
 
   private func load() {
+    keyboardAdded = isVoiceMillKeyboardAdded()
     guard let history = Vault.read(PracticeRound.historyKey, initial: PracticeBook()) else {
       problem = true
       return
@@ -316,6 +350,12 @@ struct PracticeView: View {
   }
 }
 
+private struct PracticeAlert {
+  let title: String
+  let message: String
+  let showSettings: Bool
+}
+
 // Keep the cover in place throughout the run. Replacing the field resets
 // focus, the reply deadline, typing timers and any marked live draft together.
 private struct PracticeEditor: View {
@@ -326,7 +366,7 @@ private struct PracticeEditor: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var pending: PracticeScore?
-  @State private var problem: String?
+  @State private var problem: PracticeAlert?
 
   var body: some View {
     NavigationStack {
@@ -334,8 +374,11 @@ private struct PracticeEditor: View {
         guard result.id == round.id, phase != .background else { return }
         pending = result
         advance()
-      } retry: { message in
-        problem = message
+      } retry: { alert in
+        problem = alert
+      } restart: {
+        pending = nil
+        advance()
       } cancel: {
         dismiss()
       }.id(round.id)
@@ -348,14 +391,17 @@ private struct PracticeEditor: View {
     }
     .onDisappear { round.closeField() }
     .alert(
-      "Calibration paused",
+      problem?.title ?? "Calibration paused",
       isPresented: Binding(
         get: { problem != nil }, set: { if !$0 { problem = nil } })
     ) {
       Button(pending == nil ? "Retry phrase" : "Retry save") { advance() }
+      if problem?.showSettings == true {
+        Button("Open Settings") { openSystemSettings() }
+      }
       Button("End test", role: .cancel) { dismiss() }
     } message: {
-      Text(problem ?? "")
+      Text(problem?.message ?? "")
     }
   }
 
@@ -363,7 +409,8 @@ private struct PracticeEditor: View {
     let next: PracticeRound
     if let pending {
       guard save(pending) else {
-        problem = "Couldn’t save this result."
+        problem = PracticeAlert(
+          title: "Calibration paused", message: "Couldn’t save this result.", showSettings: false)
         return
       }
       round.closeField()
@@ -377,7 +424,9 @@ private struct PracticeEditor: View {
       next = prepare(round.renewed())
     }
     guard next.openField() else {
-      problem = "Couldn’t open the next test field."
+      problem = PracticeAlert(
+        title: "Calibration paused", message: "Couldn’t open the next test field.",
+        showSettings: false)
       return
     }
     pending = nil
@@ -389,13 +438,22 @@ private struct PracticeField: View {
   let round: PracticeRound
   let build: String
   let complete: (PracticeScore) -> Void
-  let retry: (String) -> Void
+  let retry: (PracticeAlert) -> Void
+  let restart: () -> Void
   let cancel: () -> Void
   @FocusState private var focused: Bool
   @State private var response = ""
   @State private var start: TimeInterval?
   @State private var elapsed = 0
   @State private var submitted: String?
+  @State private var keyboardAdded = isVoiceMillKeyboardAdded()
+  @State private var voiceMillConnected = false
+  @State private var settled = false
+  @State private var needsRestartOnConnect = false
+
+  private var showKeyboardGuide: Bool {
+    submitted == nil && !voiceMillConnected && (settled || !response.isEmpty)
+  }
 
   var body: some View {
     ScrollView {
@@ -410,10 +468,20 @@ private struct PracticeField: View {
         .textInputAutocapitalization(.sentences)
         .font(.title3).lineLimit(2...4).focused($focused).privacySensitive()
         .padding(14).background(.background, in: RoundedRectangle(cornerRadius: 15))
-        .overlay(RoundedRectangle(cornerRadius: 15).stroke(.tint.opacity(0.6)))
+        .overlay(
+          RoundedRectangle(cornerRadius: 15)
+            .stroke(
+              showKeyboardGuide && !response.isEmpty
+                ? Color.orange.opacity(0.85) : Color.accentColor.opacity(0.6),
+              lineWidth: showKeyboardGuide && !response.isEmpty ? 1.5 : 1)
+        )
         .disabled(submitted != nil)
         .onChange(of: response) {
           guard submitted == nil else { return }
+          if !response.isEmpty {
+            let live = checkConnection()
+            if !live { needsRestartOnConnect = true }
+          }
           if round.mode == .type && response.hasSuffix("\n") {
             if round.submission(response) != nil { submit() } else { response = "" }
             return
@@ -422,9 +490,14 @@ private struct PracticeField: View {
           if start == nil && !response.isEmpty { start = now }
           if let start { elapsed = Int(max(0, now - start) * 1000) }
         }
+        if showKeyboardGuide {
+          keyboardGuideCard
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
         if submitted != nil { ProgressView().frame(maxWidth: .infinity) }
       }.frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 22).padding(.vertical, 12)
+        .animation(.easeInOut(duration: 0.2), value: showKeyboardGuide)
     }.background(Color(uiColor: .systemGroupedBackground))
       .navigationTitle(
         round.mode.rawValue + " · \(round.index+1) of \(PracticeRound.prompts.count)"
@@ -439,7 +512,26 @@ private struct PracticeField: View {
             .disabled(submitted != nil || round.submission(response) == nil)
         }
       }
-      .onAppear { focused = true }
+      .onAppear {
+        keyboardAdded = isVoiceMillKeyboardAdded()
+        focused = true
+      }
+      .onReceive(NotificationCenter.default.publisher(for: UITextInputMode.currentInputModeDidChangeNotification)) { _ in
+        _ = checkConnection()
+      }
+      .task {
+        // Brief grace period while the keyboard extension opens so active
+        // Voice Mill users never see a flicker of the switch-keyboard banner.
+        let started = ProcessInfo.processInfo.systemUptime
+        while !Task.isCancelled, submitted == nil {
+          let live = checkConnection()
+          if !settled && (live || ProcessInfo.processInfo.systemUptime - started >= 0.45) {
+            settled = true
+          }
+          let delay: Int = live ? 450 : 150
+          do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+        }
+      }
       .task(id: round.mode == .speak ? response : "") {
         // A preview can have exactly the same value as the final insertion.
         // Wait for the keyboard's round-specific completion, never a text match.
@@ -465,7 +557,12 @@ private struct PracticeField: View {
             guard round.active(), reply.signals.interrupted != true,
               round.mode == .type || reply.signals.speechEdits != nil
             else {
-              retry("Voice Mill didn’t capture the whole phrase. Earlier results are saved.")
+              retry(
+                PracticeAlert(
+                  title: "Keep Voice Mill active",
+                  message:
+                    "Your keyboard switched or the phrase was interrupted before finishing. Keep the Voice Mill keyboard selected for the whole phrase — earlier phrases are saved.",
+                  showSettings: false))
               return
             }
             var checked = round
@@ -477,15 +574,95 @@ private struct PracticeField: View {
           }
           do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
         }
-        retry("No measurements arrived. Select Voice Mill for this phrase.")
+        let added = isVoiceMillKeyboardAdded()
+        let message = added
+          ? "Voice Mill didn’t receive your keystrokes. Tap the globe key at the bottom-left to switch to Voice Mill, and make sure Allow Full Access is turned on in Settings → Keyboards → Voice Mill."
+          : "Voice Mill isn’t added as a keyboard yet. Add Voice Mill and turn on Allow Full Access in Settings → General → Keyboard → Keyboards, then try this phrase again."
+        retry(PracticeAlert(title: "Use the Voice Mill keyboard", message: message, showSettings: true))
       }
   }
+
+  private var keyboardGuideCard: some View {
+    let wrongKeyboardTyping = !response.isEmpty
+    let accentColor: Color = wrongKeyboardTyping ? .orange : .accentColor
+    return VStack(alignment: .leading, spacing: 8) {
+      Label {
+        Text(
+          !keyboardAdded
+            ? "Add the Voice Mill keyboard first"
+            : wrongKeyboardTyping
+              ? "You’re typing with another keyboard"
+              : "Switch to the Voice Mill keyboard"
+        )
+        .font(.subheadline.weight(.semibold))
+      } icon: {
+        Image(
+          systemName: !keyboardAdded
+            ? "keyboard.badge.exclamationmark"
+            : wrongKeyboardTyping ? "exclamationmark.triangle.fill" : "globe"
+        )
+        .foregroundStyle(accentColor)
+      }
+      if !keyboardAdded {
+        Text(
+          "Go to Settings → General → Keyboard → Keyboards, add Voice Mill, and turn on Allow Full Access."
+        )
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+      } else if wrongKeyboardTyping {
+        Text(
+          "Tap \(Image(systemName: "globe")) at the bottom-left and choose Voice Mill — this phrase will reset automatically so your typing is measured. Already on Voice Mill? Turn on Allow Full Access in Settings."
+        )
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+      } else {
+        Text(
+          "Tap \(Image(systemName: "globe")) at the bottom-left and choose Voice Mill to start. Already on Voice Mill? Turn on Allow Full Access in Settings → Keyboards → Voice Mill."
+        )
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+      }
+      Button {
+        openSystemSettings()
+      } label: {
+        Label("Open Settings", systemImage: "gear")
+          .font(.footnote.weight(.medium))
+      }
+      .buttonStyle(.bordered)
+      .controlSize(.small)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(14)
+    .background(accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+    .overlay(RoundedRectangle(cornerRadius: 14).stroke(accentColor.opacity(0.30)))
+  }
+
+  @discardableResult
+  private func checkConnection() -> Bool {
+    guard submitted == nil else { return voiceMillConnected }
+    let live = (Vault.read(PracticeRound.connectedKey, initial: UUID?.none) ?? nil) == round.id
+    if live && !voiceMillConnected {
+      voiceMillConnected = true
+      if needsRestartOnConnect && !response.isEmpty {
+        needsRestartOnConnect = false
+        restart()
+      }
+    } else if !live && voiceMillConnected {
+      voiceMillConnected = false
+      if !response.isEmpty { needsRestartOnConnect = true }
+    }
+    return live
+  }
+
   private func submit() {
     guard submitted == nil, let value = round.submission(response) else { return }
     var ending = round
     ending.checking = true
     guard round.active(), Vault.save(PracticeRound.requestKey, ending) else {
-      retry("The test field expired or couldn’t be accessed.")
+      retry(
+        PracticeAlert(
+          title: "Calibration paused",
+          message: "The test field expired or couldn’t be accessed.", showSettings: false))
       return
     }
     submitted = value

@@ -105,8 +105,12 @@ final class Board: UIView, UIInputViewAudioFeedback {
   let expand = UIButton(type: .system)
   var moving = false
   var currentRows: [UIButton] { keys.flatMap { $0.map { $0.0 } } }
+  private var numericKind: Bool {
+    [.numberPad, .phonePad, .decimalPad, .numbersAndPunctuation, .asciiCapableNumberPad]
+      .contains(kind)
+  }
   func resetPage() {
-    page = 0
+    page = numericKind ? 1 : 0
     caps = false
     manual = false
     lastShift = .distantPast
@@ -129,11 +133,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
     let refresh = shifted != upper
     shifted = upper
     if change {
-      if [.numberPad, .decimalPad, .numbersAndPunctuation, .asciiCapableNumberPad].contains(kind) {
-        page = 1
-      } else {
-        page = 0
-      }
+      page = numericKind ? 1 : 0
       rebuild()
     } else if refresh {
       refreshCase()
@@ -598,7 +598,9 @@ final class Board: UIView, UIInputViewAudioFeedback {
       defer { lastTapPoint = nil }
       onKey?(output)
       guard GestureTap<ObjectIdentifier>.rebuildsOnCommit(key: key, page: page) else { return }
-      page = 0
+      let target = numericKind ? 1 : 0
+      guard page != target else { return }
+      page = target
     }
     if search == nil && !manual { shifted = caps || automatic }
     rebuild()

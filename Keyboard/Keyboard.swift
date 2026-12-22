@@ -139,7 +139,7 @@ final class KeyboardViewController: UIInputViewController {
   }
   private func beginPractice() {
     if currentPractice != nil { return }
-    guard let marker, marker.hasPrefix(PracticeRound.prefix), let field,
+    guard hasFullAccess, let marker, marker.hasPrefix(PracticeRound.prefix), let field,
       textDocumentProxy.isSecureTextEntry != true,
       let round = Vault.read(PracticeRound.requestKey, initial: PracticeRound?.none) ?? nil,
       round.accepts(marker)
@@ -155,6 +155,7 @@ final class KeyboardViewController: UIInputViewController {
     let previous = Vault.read(PracticeRound.replyKey, initial: PracticeReply?.none) ?? nil
     if previous?.id == round.id || textDocumentProxy.hasText { trace.interrupted() }
     practice = trace
+    Vault.save(PracticeRound.connectedKey, round.id)
     board.typingTest = round.mode == .type
     typing.practicing = true
     typing.refreshSpatialProfile()
@@ -189,6 +190,7 @@ final class KeyboardViewController: UIInputViewController {
     if let round = Vault.read(PracticeRound.requestKey, initial: PracticeRound?.none) ?? nil,
       round.id == practice.round.id, round.expires > Date()
     {
+      if round.checking != true { Vault.save(PracticeRound.connectedKey, UUID?.none) }
       guard round.checking == true || !practice.untouched else { return }
       let reply = practice.finish(
         neighbor: Words.neighbor, checking: round.checking == true, includeEdited: true,
@@ -364,7 +366,8 @@ final class KeyboardViewController: UIInputViewController {
       #endif
     #else
       guard hasFullAccess else {
-        board.show("")
+        let calibrating = marker?.hasPrefix(PracticeRound.prefix) == true
+        board.show(calibrating ? "Allow Full Access in Settings to calibrate" : "")
         typing.refresh(textDocumentProxy)
         return
       }
@@ -877,6 +880,10 @@ final class KeyboardViewController: UIInputViewController {
       typing.clear()
       shortcut.clear()
       board.resetPage()
+      if !hasFullAccess {
+        let calibrating = marker?.hasPrefix(PracticeRound.prefix) == true
+        board.show(calibrating ? "Allow Full Access in Settings to calibrate" : "")
+      }
     }
     let mode: LetterCase
     switch p.autocapitalizationType ?? .sentences {
