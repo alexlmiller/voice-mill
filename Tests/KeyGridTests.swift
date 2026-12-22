@@ -46,6 +46,29 @@ enum KeyGridTests {
     let standard = duo.frames(row: 3, units: text, space: 3)
     precondition(close(standard[3].face.width, bottom[3].face.width + duo.pitch))
     precondition(standard[4].face == bottom[5].face)
-    print("Duo keyboard geometry passed")
+
+    // Standard portrait iPhones (SE through Pro Max) span edge-to-edge with 3.5 pt inset.
+    let phones: [(CGFloat, CGFloat)] = [
+      (375, 36.8), (393, 38.6), (402, 39.5), (440, 43.3),
+    ]
+    for (width, expectedPitch) in phones {
+      let grid = KeyGrid(layout: .outerPortrait, displayWidth: width, available: width, toolbar: false)
+      precondition(close(grid.pitch, expectedPitch) && close(grid.gap, 6))
+      let row0 = grid.frames(row: 0, units: letters)
+      precondition(close(row0[0].face.minX, 6.5) && close(width - row0[9].face.maxX, 6.5))
+      precondition(close(row0[0].face.width, expectedPitch - 6))
+      let row3 = grid.frames(row: 3, units: web, space: 3)
+      precondition(close(row3.first!.face.minX, 6.5) && close(width - row3.last!.face.maxX, 6.5))
+      for (row, units) in [(0, letters), (1, home), (2, shift), (3, web), (3, text)] {
+        let frames = grid.frames(row: row, units: units, space: units.firstIndex(of: 0))
+        var edge: CGFloat = 0
+        for (slot, face) in frames {
+          precondition(close(edge, slot.minX) && slot.contains(face))
+          edge = slot.maxX
+        }
+        precondition(close(edge, width))
+      }
+    }
+    print("Keyboard geometry passed")
   }
 }

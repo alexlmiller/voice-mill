@@ -27,7 +27,10 @@ struct KeyGrid {
     let tools: CGFloat
     switch layout {
     case .outerPortrait:
-      (inset, rows, spacing, lastInset, tools) = (15.5, 228, 11, 7, 39)
+      // Standard iPhones span edge-to-edge in portrait; the wider closed Duo
+      // outer display adds extra side bezel to clear its corner radius.
+      let side: CGFloat = displayWidth >= 460 ? 15.5 : 3.5
+      (inset, rows, spacing, lastInset, tools) = (side, 228, 11, 7, 39)
     case .outerLandscape:
       (inset, rows, spacing, lastInset, tools) = (76.5, 169, 9, 4, 33)
     case .innerPortrait:
@@ -38,7 +41,8 @@ struct KeyGrid {
     span = max(1, available)
     pitch = min(span, max(320, displayWidth - 2 * inset)) / 10
     control = pitch * (layout == .innerPortrait || layout == .innerLandscape ? 0.935 : 1)
-    gap = min(10, (pitch * 0.138).rounded(), pitch / 4)
+    let minGap: CGFloat = pitch >= 36 ? 6 : 0
+    gap = min(10, max(minGap, (pitch * 0.138).rounded()), pitch / 4)
     let preferred = rows + (toolbar ? tools : 0)
     let actual = max(0, height ?? preferred)
     let scale = min(1, actual / preferred)
