@@ -2,6 +2,7 @@
 
 US English iPhone keyboard (iOS 26+) with touch-aware spatial autocorrect, swipe typing, and offline on-device dictation (Parakeet and streaming Nemotron).
 
+- **TestFlight:** Join the [public beta](https://testflight.apple.com/join/tsF3b3DD).
 - **Offline & private:** All typing, calibration, and speech recognition run on device. See [PRIVACY.md](PRIVACY.md).
 - **Requirements:** iOS 26+, ~870 MB install size (bundled speech models), and **Allow Full Access** (for the local audio extension and shared app/keyboard Keychain).
 
