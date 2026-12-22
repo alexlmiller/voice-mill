@@ -50,6 +50,29 @@ import Foundation
     checkShortJoins(words)
     checkShortContext(words)
     checkPredictedSlips(words)
+    for bias: Set<String> in [[], ["ds", "ew"]] {
+      var model = words
+      model.keyBias = bias
+      for (raw, expected) in [
+        ("Robin found tye key", "Robin found the key"), ("we came oit", "we came out"),
+        ("milk ans bread ", "milk and bread "), ("red ans blue", "red and blue"),
+        ("ifs, ans, or buts", "ifs, ands, or buts"),
+        ("quotws ", "quotes "), ("“quotws”", "“quotes”"), ("\"quotws\"", "\"quotes\""),
+        ("(quotws)", "(quotes)"), ("Quotws.", "Quotes."),
+      ] {
+        let result = model.replay(raw)
+        precondition(result == expected, raw + " -> " + result)
+      }
+      for raw in ["the ans", "milk\nans", "milk Ans", "milk ANS", "milk ands", "an ant",
+                  "my cab", "an address", "file.quotws", "quotws@example.com", "can't"] {
+        precondition(model.replay(raw) == raw, raw + " -> " + model.replay(raw))
+      }
+      model.personalize(["and", "ands", "quotes"])
+      precondition(model.replay("milk ans quotws ") == "milk and quotes ")
+      model.personalize([], dictionary: ["ans", "quotws"])
+      precondition(model.replay("milk ans “quotws”") == "milk ans “quotws”")
+    }
+    print("Short dictionary conflicts, closing punctuation and protected input passed")
     try checkSpellingSearch(words)
     checkGeneralCorrections(words)
     checkSpellingFallbacks(words)

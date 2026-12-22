@@ -39,6 +39,7 @@ enum Vault {
     ReviewRecipient.base64 = configured
     let now = Date()
     let today = ReviewCalendar.day(now)
+    precondition(Engine("Nemotron") == .nemotron && Engine("unknown route") == .unknown)
     let first = ReportAttempt(day: today, first: true, retried: false, engine: Engine("Parakeet"))
     let later = ReportAttempt(
       day: today, first: false, retried: false, engine: Engine("Apple Dictation"))

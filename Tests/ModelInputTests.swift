@@ -3,6 +3,19 @@ import Foundation
 
 @main enum ModelInputTests {
   static func main() throws {
+    let limit = 14_700 * 16
+    let speech = [Float](repeating: 0.25, count: 16_000 * 31)
+    precondition(QuietWindows.ranges(Array(speech.prefix(limit))) == [0..<limit])
+    precondition(QuietWindows.ranges(speech) == [0..<speech.count])
+    var recording = speech
+    for start in [10, 21] {
+      let first = start * 16_000
+      recording.replaceSubrange(first..<(first + 3200), with: repeatElement(0, count: 3200))
+    }
+    let cuts = QuietWindows.ranges(recording)
+    precondition(cuts == [0..<161600, 161600..<337600, 337600..<speech.count])
+    precondition(cuts.flatMap { recording[$0] } == recording)
+    print("Parakeet quiet cuts, continuous speech and lossless sample coverage passed")
     let length = ParakeetCoreMLBackend.Constants.chunkFrameCount
     let row = [NSNumber(value: 1), NSNumber(value: length)]
     var samples = [Float](repeating: 0, count: length)

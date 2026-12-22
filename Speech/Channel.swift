@@ -2,12 +2,35 @@ import AVFoundation
 import AudioToolbox
 
 private actor Recognizer {
+  let resources: Bundle?
+  init(resources: Bundle?) { self.resources = resources }
+
   private var model: Parakeet?
+  private var nemo: NemotronSession?
+  func prepareNemotron() throws {
+    if nemo == nil {
+      model?.unload()
+      model = nil
+      guard let url = resources?.url(forResource: "nemotron", withExtension: nil)
+      else { throw ParakeetError.modelNotFound }
+      nemo = try NemotronSession(directory: url)
+    }
+  }
+  func stream(_ data: Data, id: String, offset: Int, final: Bool) throws -> [String: String] {
+    try Task.checkCancellation()
+    try prepareNemotron()
+    try Task.checkCancellation()
+    guard let nemo else { throw ParakeetError.modelNotFound }
+    let text = try nemo.process(data, id: id, offset: offset, final: final)
+    return ["status": "done", "text": text, "engine": "Nemotron"]
+  }
+  func discard(_ id: String) { nemo?.discard(id) }
   private var cpu = false
   func prepare() throws -> Parakeet {
+    nemo = nil
     if let model { return model }
     guard
-      let url = Bundle(for: TranscriptionAU.self).url(forResource: "parakeet", withExtension: nil)
+      let url = resources?.url(forResource: "parakeet", withExtension: nil)
     else { throw ParakeetError.modelNotFound }
     let useCPU = cpu
     let loaded = try Parakeet(
@@ -19,7 +42,7 @@ private actor Recognizer {
 
   func decode(_ data: Data, rate: Double) async throws -> [String: String] {
     guard rate == 16000, data.count % 4 == 0 else { throw ParakeetError.invalidFrames }
-    var samples = [Float](repeating: 0, count: data.count / 4 + 3200)
+    var samples = [Float](repeating: 0, count: data.count / 4)
     _ = samples.withUnsafeMutableBytes { data.copyBytes(to: $0) }
     guard samples.allSatisfy(\.isFinite), samples.contains(where: { abs($0) > 0.002 }) else {
       return ["status": "done", "text": ""]
@@ -37,8 +60,16 @@ private actor Recognizer {
     try Task.checkCancellation()
     let engine = try prepare()
     try Task.checkCancellation()
-    let text = try await engine.transcribe(audioFrames: samples).map(\.text).joined(separator: " ")
-      .trimmingCharacters(in: .whitespacesAndNewlines)
+    var parts = [String]()
+    for range in QuietWindows.ranges(samples) {
+      try Task.checkCancellation()
+      var segment = Array(samples[range])
+      segment.append(contentsOf: repeatElement(0, count: 3200))
+      let words = try await engine.transcribe(audioFrames: segment).map(\.text)
+        .joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+      if !words.isEmpty { parts.append(words) }
+    }
+    let text = parts.joined(separator: " ")
     return ["status": "done", "text": text, "cpu": cpu ? "yes" : "no"]
   }
 }
@@ -46,7 +77,12 @@ private actor Recognizer {
 final class TranscriptionAUMessageChannel: NSObject, AUMessageChannel {
   var callHostBlock: CallHostBlock?
   private let lock = NSLock()
-  private let engine = Recognizer()
+  private let engine: Recognizer
+  init(resources: Bundle?) {
+    engine = Recognizer(resources: resources)
+    super.init()
+  }
+
   private var token = ""
   private var audio = Data()
   private var rate = 0.0
@@ -72,6 +108,14 @@ final class TranscriptionAUMessageChannel: NSObject, AUMessageChannel {
     let ok = ["status": "ok"]
     guard let command = message["cmd"] as? String, let id = message["id"] as? String, !id.isEmpty
     else { return failed }
+    if command == "discard" {
+      Task { [engine] in await engine.discard(id) }
+      return ok
+    }
+    if command == "warmNemotron" {
+      Task(priority: .userInitiated) { [engine] in try? await engine.prepareNemotron() }
+      return ok
+    }
     if command == "warm" {
       Task(priority: .userInitiated) { [engine] in _ = try? await engine.prepare() }
       return ok
@@ -95,14 +139,22 @@ final class TranscriptionAUMessageChannel: NSObject, AUMessageChannel {
       audio.append(bytes)
       return ok
     case "finish":
-      guard job == nil, !audio.isEmpty else {
+      let stream = message["stream"] as? String
+      let offset = message["offset"] as? Int ?? -1
+      let final = message["final"] as? Bool ?? false
+      guard job == nil, !audio.isEmpty || (stream != nil && final) else {
         reset()
         return failed
       }
       let start = ProcessInfo.processInfo.systemUptime
       job = Task(priority: .userInitiated) { [weak self, engine, audio, rate] in
         do {
-          var response = try await engine.decode(audio, rate: rate)
+          var response: [String: String]
+          if let stream {
+            response = try await engine.stream(audio, id: stream, offset: offset, final: final)
+          } else {
+            response = try await engine.decode(audio, rate: rate)
+          }
           response["ms"] = String(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
           self?.complete(response, for: id)
         } catch {

@@ -2,8 +2,8 @@ import Foundation
 import Security
 
 enum PreviewMode: String, Codable, CaseIterable {
-  case parakeet, apple
-  var title: String { self == .apple ? "Apple" : "Parakeet" }
+  case parakeet, nemotron, apple
+  var title: String { rawValue.capitalized }
 }
 
 struct Preferences: Codable, Equatable {
@@ -28,8 +28,22 @@ struct Preferences: Codable, Equatable {
   var layoutBias: [String: [String]]?
   var haptics: Bool?
   var appleOnly: Bool?
+  var useNemotron: Bool?
+  var showNemotronDraft: Bool?
+  var speechEngine: PreviewMode {
+    get { useNemotron == true ? .nemotron : appleOnly == true ? .apple : .parakeet }
+    set {
+      useNemotron = newValue == .nemotron
+      appleOnly = newValue == .apple
+    }
+  }
+  var activePreview: PreviewMode? {
+    if speechEngine == .nemotron { return showNemotronDraft == true ? .nemotron : nil }
+    return livePreview == .nemotron ? nil : livePreview
+  }
   // nil preserves Stop-only behavior on upgrade.
   var livePreview: PreviewMode?
+  var compareFormatting: Bool?
   var learning: Bool?
   var interruptPlayback = true
   var rules = [
@@ -48,7 +62,21 @@ struct SpeechTiming: Codable {
   var preview: PreviewMode?
   var firstDraftMS: Int?
 }
+struct FormatCounts: Codable {
+  var comparisons = 0
+  var skippedInputs: Int?
+  var edgeSkipped = 0
+  var joins = 0
+  var stops = 0
+  var paragraphs = 0
+  var paragraphChecks = 0
+  var rejected = 0
+  var unavailable = 0
+  var times = [Int]()
+}
+
 struct Metrics: Codable {
+  var formatting: FormatCounts?
   var timing: SpeechTiming?
   var lastSpeech: String?
   var attempts = 0

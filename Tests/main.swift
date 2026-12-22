@@ -58,6 +58,52 @@ check(
     == "I'm about 15 minutes away. Can you grab coffee on the way?", "preserve phrasing")
 print("Span ownership, edit burden, privacy, cleanup and dictionary passed")
 
+func checkSpokenNumbers() {
+  let examples = [
+    ("Version five point six is fifteen to twenty percent better than Version five point five.",
+     "Version 5.6 is 15–20% better than Version 5.5."),
+    ("Um, version two point oh five point zero.", "Version 2.05.0."),
+    ("Try 5 point six and five point 5.", "Try 5.6 and 5.5."),
+    ("Ten point zero five, five point six zero and one point twenty five.", "10.05, 5.60 and 1.25."),
+    ("Up zero point three percent?", "Up 0.3%?"),
+    ("From five to twenty-one per cent.", "From 5% to 21%."),
+    ("Between five and ten percent.", "Between 5% and 10%."),
+    ("A gain of one point five to 2.75 percent.", "A gain of 1.5–2.75%."),
+    ("Fifteen to 20% and 25 percent.", "15–20% and 25%."),
+    ("One hundred and five percent!", "105%!"),
+    ("A drop of five percentage points.", "A drop of 5 percentage points."),
+    ("We need twenty three boxes in five minutes.", "We need 23 boxes in 5 minutes."),
+    ("Chapter four covers one thousand two hundred and nine entries.", "Chapter 4 covers 1209 entries."),
+    ("It was in two thousand and six.", "It was in 2006."),
+    ("One million two hundred thousand users.", "1200000 users."),
+    ("Nine hundred thousand to one million percent.", "900000–1000000%."),
+    ("We have one more and two other choices.", "We have one more and two other choices."),
+    ("⭐ Version three period new paragraph twenty percent.", "⭐ Version 3.\n\n20%."),
+    ("Try “five point six” or twenty percent.", "Try “five point six” or 20%."),
+  ]
+  for (raw, expected) in examples {
+    let output = Cleanup.apply(raw, rules: [])
+    check(output == expected, "\(raw) produced \(output), wanted \(expected)")
+    check(Cleanup.apply(output, rules: []) == expected, "second cleanup changed \(expected)")
+  }
+  for text in [
+    "We won by one point. One of the two things we need is time.",
+    "It was 5.60, 15–20%, or 1.2.3.", "One point of contact.", "Five point\nsix.",
+    "Keep \"fifteen percent\" and “five point five” literal.",
+    "Look at https://example.org/twenty, twenty@example.org and item_twenty.",
+    "Meet at twelve thirty.", "In twenty twenty five.", "The twenty-first day.",
+    "The twenty first day.", "We are two to one.", "five. Point six.",
+  ] {
+    check(Cleanup.apply(text, rules: []) == text, "protected text changed: \(text)")
+  }
+  let exact = [Rule(heard: "five point six", intended: "Five Point Six"),
+               Rule(heard: "my rate", intended: "ten percent")]
+  check(Cleanup.apply("Five point six and my rate at twenty percent.", rules: exact)
+    == "Five Point Six and ten percent at 20%.", "dictionary takes priority and never cascades")
+  print("Spoken decimals, versions, percentages, ranges, counts, literal text and dictionary priority passed")
+}
+checkSpokenNumbers()
+
 let phrase = Rule(heard: "Julian on", intended: "Julia on", pronunciation: "Jew lee on")
 check(
   Cleanup.apply("Call Julian on Friday.", rules: [phrase]) == "Call Julia on Friday.",
@@ -118,6 +164,19 @@ for mode: PreviewMode? in [.parakeet, .apple, nil] {
   let saved = try! JSONDecoder().decode(Preferences.self, from: encoded)
   check(saved == choice && saved.rules == oldSettings.rules, "preview mode persistence")
 }
+check(oldSettings.speechEngine == .parakeet && oldSettings.activePreview == nil, "default recognizer")
+var engines = oldSettings
+engines.appleOnly = true
+engines.livePreview = .apple
+check(engines.speechEngine == .apple, "existing Apple preference")
+engines.speechEngine = .nemotron
+check(engines.activePreview == nil && engines.appleOnly == false, "stream without host drafts")
+engines.showNemotronDraft = true
+let savedEngines = try! JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(engines))
+check(savedEngines.activePreview == .nemotron && savedEngines.speechEngine == .nemotron,
+      "streaming settings persistence")
+engines.speechEngine = .parakeet
+check(engines.activePreview == .apple && engines.speechEngine == .parakeet, "restore prior draft mode")
 var timing = Metrics()
 timing.timing = SpeechTiming(
   capture: 2, recognition: 9, insertion: 4, inference: 123, early: true, route: "Parakeet",

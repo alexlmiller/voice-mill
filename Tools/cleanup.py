@@ -10,7 +10,7 @@ import shutil
 APP = "org.example.voicemill"
 CACHES = ("dd", "mac-cache")
 TESTS = ("check", "conventions", "drafts", "model-input", "practice", "report-tests",
-         "routing-tests", "taps", "voice-tests", "words", "touch", "shadow")
+         "routing-tests", "format-tests", "taps", "voice-tests", "words", "touch", "shadow", "context-slips")
 
 
 def local(path):

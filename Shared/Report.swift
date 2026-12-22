@@ -27,9 +27,10 @@ struct Latency: Codable {
   }
 }
 enum Engine: Int, Codable, CaseIterable {
-  case unknown, parakeet, cpu, apple, appleDictation
+  case unknown, parakeet, cpu, apple, appleDictation, nemotron
   init(_ route: String?) {
     switch route?.components(separatedBy: " · ").first {
+    case "Nemotron": self = .nemotron
     case "CPU": self = .cpu
     case "Parakeet", "retry": self = .parakeet
     case "Apple": self = .apple

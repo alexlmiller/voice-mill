@@ -46,11 +46,13 @@ final class KeyboardViewController: UIInputViewController {
   private var storeReady = false
   private var pendingRetry = false
   private var request: UUID?
+  private var formatting: Task<Void, Never>?
   private var target: Boundary?
   private let draft = InlineDraft()
   private var previewMode: PreviewMode?
   private var firstDraftMS: Int?
   private var previewUnavailable = false
+  private var keyboardDraft = false
   private var listeningTitle: String {
     let status = holding ? "Release to insert" : "Listening"
     guard let mode = previewMode else { return status }
@@ -58,6 +60,7 @@ final class KeyboardViewController: UIInputViewController {
   }
   private func beginPreview(_ mode: PreviewMode?, session: UUID) {
     firstDraftMS = nil
+    keyboardDraft = false
     previewUnavailable = false
     previewMode = mode
     guard let mode else { return }
@@ -78,8 +81,16 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
   private func showDraft(_ text: String, target: Boundary) {
-    draft.show(text, proxy: textDocumentProxy, target: target)
-    if draft.active && firstDraftMS == nil { firstDraftMS = Self.ms(Date(), down) }
+    if keyboardDraft || engine.rollingPreview || text.count > InlineDraft.inlineLimit {
+      guard matchesTarget(target) else { return }
+      if draft.active { draft.end(textDocumentProxy) }
+      guard request != nil, boundary() == target else { return }
+      keyboardDraft = true
+      board.showTranscript(text)
+    } else {
+      draft.show(text, proxy: textDocumentProxy, target: target)
+    }
+    if (draft.active || keyboardDraft) && firstDraftMS == nil { firstDraftMS = Self.ms(Date(), down) }
   }
   private func matchesTarget(_ anchor: Boundary) -> Bool {
     if draft.writing { return true }
@@ -289,12 +300,12 @@ final class KeyboardViewController: UIInputViewController {
   }
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
-    #if !VOICE_MILL_FIXTURE
-      if hasFullAccess { engine.prepare() }
-    #endif
     board.nextKeyboard = needsInputModeSwitchKey
     let settings = hasFullAccess ? Vault.read(Vault.settings, initial: Preferences()) : nil
     prefs = settings ?? Preferences()
+    #if !VOICE_MILL_FIXTURE
+      if hasFullAccess { engine.prepare(nemotron: prefs.speechEngine == .nemotron) }
+    #endif
     typing.setup(board, prefs, storage: settings != nil)
     updateTypingLayout(force: true)
     board.hand = prefs.hand ?? 0
@@ -322,6 +333,11 @@ final class KeyboardViewController: UIInputViewController {
         liveMenu()
         return
       #elseif VOICE_MILL_KEYS
+        // Name correction requires a saved single name. Keep this simulator
+        // fixture independent of the user's dictionary and learning history.
+        var fixture = Preferences()
+        fixture.rules = [Rule(heard: "julia", intended: "Julia")]
+        typing.setup(board, fixture, storage: false)
         board.show("Run typing checks")
         board.onKey = { [weak self] key in
           if key == "mic" { self?.exerciseTyping() } else { self?.key(key) }
@@ -511,7 +527,8 @@ final class KeyboardViewController: UIInputViewController {
           "a", "u", "t", "o", "c", "o", "r", "e", "c", "t", "space", "delete", "space",
           "k", "e", "y", "b", "o", "r", "d", ",",
         ]
-        var passed = self?.scanTypingGrid() == true
+        var issues = [String]()
+        if self?.scanTypingGrid() != true { issues.append("grid") }
         for (i, key) in steps.enumerated() {
           guard let self, self.field == field, self.view.window != nil else { return }
           self.board.type(key)
@@ -524,7 +541,7 @@ final class KeyboardViewController: UIInputViewController {
           if let suffix = expected[i],
             self.textDocumentProxy.documentContextBeforeInput?.hasSuffix(suffix) != true
           {
-            passed = false
+            issues.append("step\(i)")
           }
         }
         guard let self, self.field == field, self.view.window != nil else { return }
@@ -540,6 +557,10 @@ final class KeyboardViewController: UIInputViewController {
           ("forinstance ornany ", "For instance or any "),
           ("its own ", "Its own "),
           ("theyre ready ", "They’re ready "),
+          ("milk ans bread ", "Milk and bread "),
+          ("ifs, ans, or buts ", "Ifs, ands, or buts "),
+          ("check quotws ", "Check quotes "),
+          ("check “quotws”", "Check “quotes”"),
           ("we know theyre ready ", "We know they’re ready "),
           ("ready. theyre here ", "They’re here "),
           ("youre next ", "You’re next "),
@@ -575,7 +596,8 @@ final class KeyboardViewController: UIInputViewController {
           ("when youger ", "When you get "), ("we can gofkr ", "We can go for "),
           ("please chrkc ", "Please check "), ("when younger ", "When younger "),
         ]
-        for (input, expected) in checks {
+        for (index, check) in checks.enumerated() {
+          let (input, expected) = check
           self.board.type("return")
           for letter in input {
             guard self.field == field, self.view.window != nil else { return }
@@ -583,7 +605,7 @@ final class KeyboardViewController: UIInputViewController {
             try? await Task.sleep(for: .milliseconds(28))
           }
           if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix(expected) != true {
-            passed = false
+            issues.append("case\(index)")
           }
         }
         // A context correction must use the same reversible edit as spelling.
@@ -594,12 +616,12 @@ final class KeyboardViewController: UIInputViewController {
           try? await Task.sleep(for: .milliseconds(45))
         }
         if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix("A good ") != true {
-          passed = false
+          issues.append("context")
         }
         self.board.type("delete")
         try? await Task.sleep(for: .milliseconds(45))
         if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix("A gkkd") != true {
-          passed = false
+          issues.append("undo")
         }
         // An unresolved miss is eligible only through a verified space.
         // Confirm Backspace and a deliberate choice on a possible initialism.
@@ -612,20 +634,20 @@ final class KeyboardViewController: UIInputViewController {
             try? await Task.sleep(for: .milliseconds(55))
           }
           if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix(expected) != true {
-            passed = false
+            issues.append("pair")
           }
           if input.contains("jt") {
             self.typing.select(0, proxy: self.textDocumentProxy)
             try? await Task.sleep(for: .milliseconds(65))
             if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix("I had it on ") != true {
-              passed = false
+              issues.append("choice")
             }
           }
           self.board.type("delete")
           try? await Task.sleep(for: .milliseconds(65))
           let restored = input.prefix(1).uppercased() + String(input.dropFirst().dropLast())
           if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix(restored) != true {
-            passed = false
+            issues.append("pairUndo")
           }
         }
         // Re-discovering a host prefix must not grant permission to edit it.
@@ -640,7 +662,7 @@ final class KeyboardViewController: UIInputViewController {
           try? await Task.sleep(for: .milliseconds(55))
         }
         if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix("You are vrrg smart ") != true {
-          passed = false
+          issues.append("refresh")
         }
         // A layout update after Shift must not lose a verified word.
         for manual in [false, true] {
@@ -658,12 +680,12 @@ final class KeyboardViewController: UIInputViewController {
           }
           let prefix = manual ? "A " : ""
           if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix(prefix + "They’re ") != true {
-            passed = false
+            issues.append("shift")
           }
           self.board.type("delete")
           try? await Task.sleep(for: .milliseconds(45))
           if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix(prefix + "Theyre") != true {
-            passed = false
+            issues.append("shiftUndo")
           }
         }
         let sample = PracticeTrace(PracticeRound(.type, 0))
@@ -680,7 +702,7 @@ final class KeyboardViewController: UIInputViewController {
           }
           guard self.field == field, self.view.window != nil else { return }
           if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix("The green shirt ") != true {
-            passed = false
+            issues.append("split")
           }
           if button {
             self.typing.select(0, proxy: self.textDocumentProxy)
@@ -690,16 +712,16 @@ final class KeyboardViewController: UIInputViewController {
           try? await Task.sleep(for: .milliseconds(90))
           let expected = button ? "The greenbshirt " : "The greenbshirt"
           if self.textDocumentProxy.documentContextBeforeInput?.hasSuffix(expected) != true {
-            passed = false
+            issues.append("splitUndo")
           }
         }
         if sample.signals.spaceRepairs != 2 || sample.signals.correctionUndos != 2
           || sample.signals.spaceRepairUndos != 2
         {
-          passed = false
+          issues.append("counts")
         }
         self.typing.clear()
-        self.board.show(passed ? "Typing checks passed" : "Check typing")
+        self.board.show(issues.isEmpty ? "Typing checks passed" : issues.joined(separator: " "))
       }
     }
     private func sampleAudio() {
@@ -790,6 +812,8 @@ final class KeyboardViewController: UIInputViewController {
     capture.cancel()
     playback.release()
     finishPractice()
+    formatting?.cancel()
+    formatting = nil
     super.viewWillDisappear(animated)
   }
 
@@ -839,6 +863,8 @@ final class KeyboardViewController: UIInputViewController {
     let document = field
     let changed = focused != document
     if changed {
+      formatting?.cancel()
+      formatting = nil
       finishPractice()
       focused = document
       beginPractice()
@@ -927,6 +953,8 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     close()
+    formatting?.cancel()
+    formatting = nil
     if !primed {
       down = Date()
       first = nil
@@ -949,16 +977,18 @@ final class KeyboardViewController: UIInputViewController {
     notedStart = false
     board.show("Starting…", recording: true)
     if prefs.interruptPlayback { playback.pause() }
+    // Freeze the recognizer and draft policy together on each mic press.
+    let settings = Vault.read(Vault.settings, initial: Preferences()) ?? prefs
     engine.begin(
-      preferApple: prefs.appleOnly == true, hints: Array(prefs.rules.prefix(80).map(\.intended))
+      preferApple: settings.speechEngine == .apple, hints: Array(prefs.rules.prefix(80).map(\.intended))
     ) { [weak self] result in
       guard let self, self.request == id else { return }
       self.completed(result)
     }
-    // A keyboard can stay alive while the user flips the switch in the app.
-    // The press has already primed capture. Freeze one choice per recording.
-    let mode = Vault.read(Vault.settings, initial: Preferences())?.livePreview
-    beginPreview(mode, session: id)
+    beginPreview(settings.activePreview, session: id)
+    if settings.speechEngine == .nemotron && (settings.activePreview == nil || previewUnavailable) {
+      engine.preview(.nemotron) { _, _ in }
+    }
     watchdog = after(7) { $0.fail("No audio · Try again") }
     limit = after(59) { $0.stop() }
     update { $0.attempts += 1 }
@@ -1174,6 +1204,9 @@ final class KeyboardViewController: UIInputViewController {
       board.show(storeReady ? "" : "Tracking unavailable")
       return
     }
+    if ordinary, prefs.compareFormatting == true {
+      compareInsertion(text)
+    }
     window = Correction(field: anchor.field, before: before, after: after, inserted: result)
     observedID = UUID()
     board.show("Feedback", feedback: true)
@@ -1192,6 +1225,39 @@ final class KeyboardViewController: UIInputViewController {
     if let totals { record { row, attempt in attempt.score(&row, totals: totals) } }
     reportAttempt = nil
   }
+  // Run only after Stop and successful insertion. No host text or replacement path.
+  private func compareInsertion(_ text: String) {
+    formatting?.cancel()
+    formatting = Task(priority: .utility) { [weak self] in
+      let began = Date()
+      let trial = try? await FormatTrial.compare(text)
+      guard !Task.isCancelled, let self, self.counted,
+        let current = Vault.read(Vault.settings, initial: Preferences()),
+        current.tracking, current.compareFormatting == true else { return }
+      self.update { stats in
+        var counts = stats.formatting ?? FormatCounts()
+        guard let trial else {
+          counts.skippedInputs = (counts.skippedInputs ?? 0) + 1
+          stats.formatting = counts
+          return
+        }
+        counts.comparisons += 1
+        if !trial.edgeAccepted { counts.edgeSkipped += 1 }
+        counts.joins += trial.joins
+        counts.stops += trial.stops
+        counts.paragraphs += trial.paragraphs
+        switch trial.apple {
+        case .complete: counts.paragraphChecks += 1
+        case .unavailable: counts.unavailable += 1
+        case .rejected: counts.rejected += 1
+        case .short: break
+        }
+        counts.times = Array((counts.times + [Self.ms(Date(), began)]).suffix(100))
+        stats.formatting = counts
+      }
+    }
+  }
+
   private func update(_ change: (inout Metrics) -> Void) {
     guard counted else { return }
     guard var stats = Vault.read(Vault.stats, initial: Metrics()) else {

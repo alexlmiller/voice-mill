@@ -6,6 +6,7 @@ import Foundation
 
 // Never approximate a draft with backspaces or replace a selection.
 @MainActor final class InlineDraft {
+  static let inlineLimit = 140
   private var shown = ""
   private var anchor: Boundary?
   private(set) var writing = false
@@ -38,7 +39,7 @@ import Foundation
     if commit { p.unmarkText() }
   }
   func show(_ text: String, proxy p: UITextDocumentProxy, target: Boundary) {
-    guard !text.isEmpty, text.count <= 140, let prior = base(p, target: target) else { return }
+    guard !text.isEmpty, text.count <= Self.inlineLimit, let prior = base(p, target: target) else { return }
     let prefix = prior.last.map { $0.isWhitespace || "([{“".contains($0) ? "" : " " } ?? ""
     let update = prefix + text
     guard update != shown else { return }

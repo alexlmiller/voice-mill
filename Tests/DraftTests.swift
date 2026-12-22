@@ -43,6 +43,17 @@ import Foundation
         precondition(p.writes == 3)
       }
     }
+    do {
+      let p = UITextDocumentProxy()
+      let edge = Boundary(field: p.field, before: p.left, after: " tomorrow")
+      let draft = InlineDraft()
+      let limit = String(repeating: "a", count: 140)
+      draft.show(limit, proxy: p, target: edge)
+      draft.show(limit + "b", proxy: p, target: edge)
+      precondition(p.writes == 1 && p.mark == " " + limit)
+      draft.end(p)
+      precondition(p.left == "Call" && !draft.active && p.mark.isEmpty)
+    }
     for change: (UITextDocumentProxy) -> Void in [
       { $0.field = UUID() }, { $0.selectedText = "x" }, { $0.left = "Other" },
       { $0.documentContextAfterInput = " now" }, { $0.isSecureTextEntry = true },

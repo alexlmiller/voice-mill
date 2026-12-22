@@ -3,6 +3,12 @@ import Foundation
 @main enum PracticeTests {
   static func main() throws {
     KeyGridTests.run()
+    let measured = PracticeDeck.cue(700, mode: .speak)!
+    precondition(measured.prompt == "Can you meet me in twenty minutes?")
+    precondition(measured.target == "Can you meet me in 20 minutes?")
+    precondition(PracticeDeck.cue(700, mode: .type)?.target == measured.prompt)
+    precondition(PracticeRound(.speak, 7).target == "Can you call me in 15 minutes?")
+    precondition(PracticeRound(.type, 7).target == "Can you call me in fifteen minutes?")
     let fresh = Preferences()
     precondition(fresh.rules.map(\.intended) == ["Voice Mill"])
     precondition(fresh.reporting != true)
@@ -171,6 +177,9 @@ import Foundation
     let reply = typed.finish(neighbor: adjacent)
     precondition(reply.signals.rawTyping?.errors == 0 && reply.signals.raw?.errors == 1)
     let speech = PracticeRound(.speak, 0)
+    let stream = PracticeTrace(speech)
+    stream.spoken("Synthetic.", start: 400, draft: 800, finish: 110, route: "Nemotron · internal")
+    precondition(stream.finish(neighbor: adjacent).signals.engine == "Nemotron")
     let trace = PracticeTrace(speech)
     trace.spoken(
       "Julian is on her way home.", start: 811, draft: 920, finish: 158,
@@ -475,8 +484,11 @@ import Foundation
         for version in 0..<count {
           let cue = PracticeDeck.cue(group * 100 + version, mode: mode)!
           precondition(prompts.insert(cue.prompt).inserted, cue.prompt)
-          precondition(Cleanup.apply(cue.prompt, rules: []) == cue.target, cue.prompt)
-          if mode == .type { precondition(cue.prompt == cue.target) }
+          if mode == .type {
+            precondition(cue.prompt == cue.target)
+          } else {
+            precondition(Cleanup.apply(cue.prompt, rules: []) == cue.target, cue.prompt)
+          }
           guard group >= 12 else { continue }
           let words = FeedbackMeter.tokens(cue.target)
           let short = words.filter { $0.count <= 4 }

@@ -10,6 +10,13 @@
 	<string>56</string>
 	<key>objects</key>
 	<dict>
+		<key>010B4F7D83F30BB128FB298D</key>
+		<dict>
+			<key>fileRef</key>
+			<string>8D328FF90A2D8B00357044B8</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>037CFBB7BDDF77BBE893FFAA</key>
 		<dict>
 			<key>fileRef</key>
@@ -44,6 +51,17 @@
 			<key>sourceTree</key>
 			<string>BUILT_PRODUCTS_DIR</string>
 		</dict>
+		<key>0603CEB2D36875A3E1026231</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Shared/SpokenNumbers.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>066776A1C212750E8BE506A2</key>
 		<dict>
 			<key>buildSettings</key>
@@ -56,6 +74,10 @@
 				<string>App/Info.plist</string>
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks</string>
+				<key>OTHER_LDFLAGS</key>
+				<string>$(inherited) -lc++ -lz -framework Accelerate -framework CoreML</string>
+				<key>OTHER_SWIFT_FLAGS</key>
+				<string>$(inherited) -D FORMAT_CONTEXT_ONLY</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>org.example.voicemill</string>
 				<key>PRODUCT_NAME</key>
@@ -72,6 +94,17 @@
 			<string>CC18E3A01091DC9859B98621</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>07900056914C108FA9FF64C7</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/FormattingExperiment.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>0A088B83EA92CBE88F4AE8D4</key>
 		<dict>
@@ -114,7 +147,10 @@
 			<key>buildActionMask</key>
 			<string>2147483647</string>
 			<key>files</key>
-			<array/>
+			<array>
+				<string>66FAD84E54CBF1F1953882C2</string>
+				<string>30A4B1B114C32C8B89C6499F</string>
+			</array>
 			<key>isa</key>
 			<string>PBXFrameworksBuildPhase</string>
 			<key>runOnlyForDeploymentPostprocessing</key>
@@ -167,6 +203,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>15BA3A69F93A35038DD53796</key>
+		<dict>
+			<key>fileRef</key>
+			<string>459DAFE082D6583DFF0F063E</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>177B878EFF8C7F6F3561BDF9</key>
 		<dict>
 			<key>buildActionMask</key>
@@ -175,6 +218,8 @@
 			<array>
 				<string>A52F844656B55200D42DA87B</string>
 				<string>2561A77CFB7C24C6B80C607B</string>
+				<string>F78B5B248053C0E93E5CC134</string>
+				<string>91D83FF9737FBE7B4EC627A6</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
@@ -224,6 +269,17 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>1C28C9C0EB63432E2F5CF675</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Shared/FormatTrial.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>1C3D828C9D135D66664004E5</key>
 		<dict>
 			<key>isa</key>
@@ -246,6 +302,13 @@
 		<dict>
 			<key>fileRef</key>
 			<string>2D5163F12023BD104F0AE1DA</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>1E7AEFCD595FA9BA8D53F6AE</key>
+		<dict>
+			<key>fileRef</key>
+			<string>885BBDAA5DABE6771395CD8B</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -293,6 +356,8 @@
 				<string>Keyboard/Info.plist</string>
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks</string>
+				<key>OTHER_LDFLAGS</key>
+				<string>$(inherited) -lc++ -lz -framework Accelerate -framework CoreML</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>org.example.voicemill.keyboard</string>
 				<key>PRODUCT_NAME</key>
@@ -322,6 +387,17 @@
 			<string>974ED23498B837DD7BB4CF35</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>25F2B916877A8789AC08437A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>folder</string>
+			<key>path</key>
+			<string>.build/models/nemotron</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>2634A47CD9073BE98F5A9A84</key>
 		<dict>
@@ -372,11 +448,21 @@
 				<string>DED83F3A445BBE89893AEBD2</string>
 				<string>FE7F14A40512E0472BF3E118</string>
 				<string>302961ACB7855E66D4BFB71A</string>
+				<string>3198CF07D82C2CDBCF9A769A</string>
+				<string>E571D12C1C55A4BAE321B1AD</string>
+				<string>5361D5AD47879E6410BAE520</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<string>0</string>
+		</dict>
+		<key>2C744A6CC64BD31A7ACB7BAF</key>
+		<dict>
+			<key>fileRef</key>
+			<string>416ADA27F72CED2A35BFD7BA</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>2D5163F12023BD104F0AE1DA</key>
 		<dict>
@@ -423,10 +509,31 @@
 			<key>targetProxy</key>
 			<string>9313345E3CF51CB13B815D99</string>
 		</dict>
+		<key>2FBB1B5194697318C718B046</key>
+		<dict>
+			<key>fileRef</key>
+			<string>CD9693FF27745B11C1262302</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>302961ACB7855E66D4BFB71A</key>
 		<dict>
 			<key>fileRef</key>
 			<string>CFE0EB6E4BB63A7D0998194B</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>30A4B1B114C32C8B89C6499F</key>
+		<dict>
+			<key>fileRef</key>
+			<string>D51F8FFB4035D7B0EA3DB2F0</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>3198CF07D82C2CDBCF9A769A</key>
+		<dict>
+			<key>fileRef</key>
+			<string>DFFFD2387788F699C113D674</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -436,6 +543,28 @@
 			<string>DCEA6DA6E09C2C45B7911412</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>324291835D045120F1F7C419</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemoVocabulary.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>3268E8AF83D5C23376B65C90</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/ComparisonReport.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>3306DF802FEA29F426B9B431</key>
 		<dict>
@@ -495,6 +624,13 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>392CBFE4BEB9C18DDCB44BA4</key>
+		<dict>
+			<key>fileRef</key>
+			<string>C2392A523E09271BC2B991F1</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>3A772E104E1729C4CACBA89E</key>
 		<dict>
 			<key>fileRef</key>
@@ -514,6 +650,10 @@
 				<string>App/Info.plist</string>
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks</string>
+				<key>OTHER_LDFLAGS</key>
+				<string>$(inherited) -lc++ -lz -framework Accelerate -framework CoreML</string>
+				<key>OTHER_SWIFT_FLAGS</key>
+				<string>$(inherited) -D FORMAT_CONTEXT_ONLY</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>org.example.voicemill</string>
 				<key>PRODUCT_NAME</key>
@@ -587,6 +727,13 @@
 			<key>sourceTree</key>
 			<string>BUILT_PRODUCTS_DIR</string>
 		</dict>
+		<key>3F2D8F9E5A668DC1EC1694B5</key>
+		<dict>
+			<key>fileRef</key>
+			<string>0603CEB2D36875A3E1026231</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>3FE973306880F16A80D7092D</key>
 		<dict>
 			<key>buildConfigurations</key>
@@ -623,6 +770,24 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>416ADA27F72CED2A35BFD7BA</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemoRecognizer.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>4182F47B8237A2151DBB5D9C</key>
+		<dict>
+			<key>fileRef</key>
+			<string>8C882E6FD9A0FF2D0E7D0EA3</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>441FEAC12A2A4041705B5485</key>
 		<dict>
 			<key>explicitFileType</key>
@@ -636,6 +801,13 @@
 			<key>sourceTree</key>
 			<string>BUILT_PRODUCTS_DIR</string>
 		</dict>
+		<key>447CE78CBFF5B0D45D5710D8</key>
+		<dict>
+			<key>fileRef</key>
+			<string>70CBE5682D0B74C6B3748F8A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>44C5783D550071D5850F6E1D</key>
 		<dict>
 			<key>isa</key>
@@ -646,6 +818,24 @@
 			<string>Vendor/Parakeet/ParakeetFloat16Storage.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
+		</dict>
+		<key>459DAFE082D6583DFF0F063E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemoTDTDecoder.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>498B0F95C534FE9D7C7BA675</key>
+		<dict>
+			<key>fileRef</key>
+			<string>1C28C9C0EB63432E2F5CF675</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>4A854466899F2AC322B6B582</key>
 		<dict>
@@ -663,7 +853,10 @@
 			<key>buildActionMask</key>
 			<string>2147483647</string>
 			<key>files</key>
-			<array/>
+			<array>
+				<string>447CE78CBFF5B0D45D5710D8</string>
+				<string>FF00C867F7D461A08687B35D</string>
+			</array>
 			<key>isa</key>
 			<string>PBXFrameworksBuildPhase</string>
 			<key>runOnlyForDeploymentPostprocessing</key>
@@ -687,6 +880,13 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>4C3C63290105376548FB2744</key>
+		<dict>
+			<key>fileRef</key>
+			<string>1FB4495C2C3D68E96B8C81D9</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>4CC2A7DF61EECBEABC59AB5C</key>
 		<dict>
 			<key>isa</key>
@@ -705,11 +905,30 @@
 			<key>files</key>
 			<array>
 				<string>19D83FEF639F9613404D3787</string>
+				<string>EB2D186E1EA6EA6C8FE8F29B</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<string>0</string>
+		</dict>
+		<key>4FB1C06076D47214FAB20921</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemotronRecognizer.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>50441A948CEB856F2324CF48</key>
+		<dict>
+			<key>fileRef</key>
+			<string>4FB1C06076D47214FAB20921</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>50E2C4FDD5FA4B4932A239FA</key>
 		<dict>
@@ -729,6 +948,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>5361D5AD47879E6410BAE520</key>
+		<dict>
+			<key>fileRef</key>
+			<string>D2641DE72D353D12A2B28720</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>54312D458D69F9111A5439C5</key>
 		<dict>
 			<key>fileRef</key>
@@ -743,6 +969,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>555DC8008CA18E30B23BE48D</key>
+		<dict>
+			<key>fileRef</key>
+			<string>C34DD3847004AF45520B8017</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>57BA1D40CAAC6C9F0F133034</key>
 		<dict>
 			<key>buildActionMask</key>
@@ -750,6 +983,8 @@
 			<key>files</key>
 			<array>
 				<string>F28D67AE5A15B51A36FD26AF</string>
+				<string>95A91276CE4D7001F0ED4E39</string>
+				<string>7E4E08B0763E604AEE5E0E93</string>
 				<string>77115AD58E87602250CCC755</string>
 				<string>6E2C86BB75B15B1D89EE158B</string>
 				<string>D84C07F12F425C66505ED7D9</string>
@@ -767,6 +1002,16 @@
 				<string>EE8C6D9D046E52A1117AD22D</string>
 				<string>F69373ADEEF931EF034EC807</string>
 				<string>EDD819A07F66C6A8599562DC</string>
+				<string>2FBB1B5194697318C718B046</string>
+				<string>F4F9E9EDC911A836DF18BD46</string>
+				<string>6856E7E9A27053A8954B571E</string>
+				<string>EBC235F0F055EA25132B9730</string>
+				<string>706130DA900F6743EAB87D2D</string>
+				<string>E5664B9C228E77EDE781D695</string>
+				<string>C1A985444E09D8AF6C5A2E6E</string>
+				<string>7145B7EE7708791401A0660F</string>
+				<string>62BF28E7519E8C0A40AD31F2</string>
+				<string>B0355A7971E148C95ABB112C</string>
 			</array>
 			<key>isa</key>
 			<string>PBXSourcesBuildPhase</string>
@@ -815,6 +1060,17 @@
 			<string>B6C6EC84A4E8B59E1550F0F3</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>5D59D967F10758FDB2AE82ED</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemotronMelFrontend.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>5DCF13D6DE72E7C7CBE8E41A</key>
 		<dict>
@@ -881,6 +1137,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>62BF28E7519E8C0A40AD31F2</key>
+		<dict>
+			<key>fileRef</key>
+			<string>5D59D967F10758FDB2AE82ED</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>63114BA30386ACAD2DAABFFE</key>
 		<dict>
 			<key>fileRef</key>
@@ -903,6 +1166,13 @@
 		<dict>
 			<key>fileRef</key>
 			<string>CE42CBED49B2857DD7EA1CC1</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>6478147713A151E05B538ADA</key>
+		<dict>
+			<key>fileRef</key>
+			<string>8EE5337D86117059FA34D8B2</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -949,6 +1219,20 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>66FAD84E54CBF1F1953882C2</key>
+		<dict>
+			<key>fileRef</key>
+			<string>70CBE5682D0B74C6B3748F8A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>67B0BD6C4099E980FF784AC5</key>
+		<dict>
+			<key>fileRef</key>
+			<string>CC18E3A01091DC9859B98621</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>67CF54492E0B0BFEC3E69294</key>
 		<dict>
 			<key>isa</key>
@@ -966,7 +1250,12 @@
 			<string>2147483647</string>
 			<key>files</key>
 			<array>
+				<string>894C3FADF99F0737083788D8</string>
+				<string>BACBE05601840BA595B4500F</string>
+				<string>392CBFE4BEB9C18DDCB44BA4</string>
+				<string>9437F82AD3EAD56771A457DB</string>
 				<string>BFEFF86CC08498EA341BCD37</string>
+				<string>9BB92CECA2E161CA04BF33A6</string>
 				<string>ADB57485EFB11EBCBA7FB6D9</string>
 				<string>84E163DBA63ADBFC4D6E181C</string>
 				<string>7F96B37DAE75C1499C6D6CD8</string>
@@ -977,6 +1266,7 @@
 				<string>32063DE5D1D210A1222EF66F</string>
 				<string>20D208B484ACAD095569F0DC</string>
 				<string>37DDCAC66A13ADBEBA56BDF6</string>
+				<string>F3C59D4504B7B1D590406AC1</string>
 				<string>F77022CFA0EBB58CCC2FC277</string>
 				<string>037CFBB7BDDF77BBE893FFAA</string>
 				<string>AE51DB6321FBA463DA7C6282</string>
@@ -984,13 +1274,56 @@
 				<string>B033D2DCED1FE6165B28803A</string>
 				<string>B14278DB4E99B96954E5CD81</string>
 				<string>760975FA5177A79470F696BE</string>
+				<string>3F2D8F9E5A668DC1EC1694B5</string>
 				<string>3AF6FAA7F56D534BB701C74C</string>
 				<string>856B77689AB007279E8A2CEE</string>
+				<string>B988F431D1AD8F758F9053B6</string>
+				<string>6478147713A151E05B538ADA</string>
+				<string>D442D34E5DC34FC0B4F0B206</string>
+				<string>BB0C2B8159FA5E2B4D186F6E</string>
+				<string>69AEF0A47050EDF4681459EE</string>
+				<string>DB570D564AD70AE947FBACD7</string>
+				<string>4182F47B8237A2151DBB5D9C</string>
+				<string>010B4F7D83F30BB128FB298D</string>
+				<string>7438B7CA9CAE8B3CF58B5E73</string>
+				<string>67B0BD6C4099E980FF784AC5</string>
+				<string>882DF97074CE41AA3B834359</string>
+				<string>4C3C63290105376548FB2744</string>
+				<string>B9175B7670D911C0C15DE8BC</string>
+				<string>1E7AEFCD595FA9BA8D53F6AE</string>
+				<string>9EC4D042D71C10E9B349B231</string>
+				<string>F57232F166CA96A418CE9114</string>
+				<string>E4B3C6E86A7592DFF8D62FEF</string>
+				<string>6E5D015521F859D18C223F9D</string>
+				<string>2C744A6CC64BD31A7ACB7BAF</string>
+				<string>15BA3A69F93A35038DD53796</string>
+				<string>E4C1A7262BD9986DD7D17434</string>
+				<string>D8A865CD9615DF24B1693752</string>
+				<string>85BFE7C434350A5BD67BED78</string>
+				<string>50441A948CEB856F2324CF48</string>
+				<string>954A9AC47860D46C14CBF3A3</string>
+				<string>86648353D477089CF176CC53</string>
+				<string>73E13B5285308AF369F0E47F</string>
+				<string>555DC8008CA18E30B23BE48D</string>
 			</array>
 			<key>isa</key>
 			<string>PBXSourcesBuildPhase</string>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<string>0</string>
+		</dict>
+		<key>6856E7E9A27053A8954B571E</key>
+		<dict>
+			<key>fileRef</key>
+			<string>F0C551AF3166E397DECD2747</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>69AEF0A47050EDF4681459EE</key>
+		<dict>
+			<key>fileRef</key>
+			<string>1965E38D278B1221546370C4</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>6A501798551E98D615D8076E</key>
 		<dict>
@@ -1035,6 +1368,13 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>6E5D015521F859D18C223F9D</key>
+		<dict>
+			<key>fileRef</key>
+			<string>CEDEA1FA4D305A3F31B4B2B0</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>6ED7E2C98EDADCCA9925264A</key>
 		<dict>
 			<key>fileRef</key>
@@ -1053,10 +1393,35 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>706130DA900F6743EAB87D2D</key>
+		<dict>
+			<key>fileRef</key>
+			<string>416ADA27F72CED2A35BFD7BA</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>70CBE5682D0B74C6B3748F8A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>wrapper.xcframework</string>
+			<key>path</key>
+			<string>.build/formatter/sherpa-onnx.xcframework</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>70DC8850F1AAEF895C47851A</key>
 		<dict>
 			<key>fileRef</key>
 			<string>877A44A7E90909AFBBEAC5A2</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>7145B7EE7708791401A0660F</key>
+		<dict>
+			<key>fileRef</key>
+			<string>8FBAF40E7F29B5D59FD16B29</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -1075,6 +1440,13 @@
 		<dict>
 			<key>fileRef</key>
 			<string>8D328FF90A2D8B00357044B8</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>73E13B5285308AF369F0E47F</key>
+		<dict>
+			<key>fileRef</key>
+			<string>9D780F2FB7F0456618C7325E</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -1099,6 +1471,13 @@
 			<string>XCBuildConfiguration</string>
 			<key>name</key>
 			<string>Release</string>
+		</dict>
+		<key>7438B7CA9CAE8B3CF58B5E73</key>
+		<dict>
+			<key>fileRef</key>
+			<string>44C5783D550071D5850F6E1D</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>760975FA5177A79470F696BE</key>
 		<dict>
@@ -1153,6 +1532,13 @@
 				</array>
 			</dict>
 		</dict>
+		<key>7E4E08B0763E604AEE5E0E93</key>
+		<dict>
+			<key>fileRef</key>
+			<string>C34DD3847004AF45520B8017</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>7F7A8EE2E94B72499C4DE671</key>
 		<dict>
 			<key>fileRef</key>
@@ -1182,7 +1568,12 @@
 		<dict>
 			<key>children</key>
 			<array>
+				<string>96230BF9BFE2786EA8629768</string>
+				<string>3268E8AF83D5C23376B65C90</string>
+				<string>C2392A523E09271BC2B991F1</string>
+				<string>EE1462F082B62DEE69EAEEF4</string>
 				<string>12E1A6B622B715B6497327A5</string>
+				<string>07900056914C108FA9FF64C7</string>
 				<string>DBAA5D1C3E3B98A5F893A935</string>
 				<string>F1CD1839D5D6E12CE921C44E</string>
 				<string>95746F878A7AEB3009C7B7C9</string>
@@ -1193,6 +1584,7 @@
 				<string>DCEA6DA6E09C2C45B7911412</string>
 				<string>67CF54492E0B0BFEC3E69294</string>
 				<string>6A501798551E98D615D8076E</string>
+				<string>1C28C9C0EB63432E2F5CF675</string>
 				<string>6FCCB047AF448977ABCA1BEB</string>
 				<string>E864E812788293487198BD22</string>
 				<string>144EA70803B471DFC657B224</string>
@@ -1200,15 +1592,48 @@
 				<string>CD68B0413FB31819C76CACFB</string>
 				<string>EF68EAFDD927EF7798B6848C</string>
 				<string>FDE8C0B23D3A7CC077B851B1</string>
+				<string>0603CEB2D36875A3E1026231</string>
 				<string>349706322641BD87990C98D9</string>
 				<string>EA48EAF1FF779711AB03B9B9</string>
+				<string>3CAA943BA284C8C81E086687</string>
+				<string>8EE5337D86117059FA34D8B2</string>
+				<string>27B805DCE9948F2D46BACB80</string>
+				<string>65C287E4110553ACB57E478C</string>
+				<string>1965E38D278B1221546370C4</string>
+				<string>EF305DE09C770DE3DA99F2E2</string>
+				<string>8C882E6FD9A0FF2D0E7D0EA3</string>
+				<string>8D328FF90A2D8B00357044B8</string>
+				<string>44C5783D550071D5850F6E1D</string>
+				<string>CC18E3A01091DC9859B98621</string>
+				<string>FC7F4F91AA99747C481C9B1B</string>
+				<string>1FB4495C2C3D68E96B8C81D9</string>
+				<string>AE6A4DE4B0F4527FB799686C</string>
+				<string>885BBDAA5DABE6771395CD8B</string>
+				<string>CD9693FF27745B11C1262302</string>
+				<string>9B143968A7121B10BA14471E</string>
+				<string>F0C551AF3166E397DECD2747</string>
+				<string>CEDEA1FA4D305A3F31B4B2B0</string>
+				<string>416ADA27F72CED2A35BFD7BA</string>
+				<string>459DAFE082D6583DFF0F063E</string>
+				<string>324291835D045120F1F7C419</string>
+				<string>8FBAF40E7F29B5D59FD16B29</string>
+				<string>5D59D967F10758FDB2AE82ED</string>
+				<string>4FB1C06076D47214FAB20921</string>
+				<string>9925E0ED25C44A69A8175016</string>
+				<string>10D8FEEED5474F3E3D9A865D</string>
+				<string>9D780F2FB7F0456618C7325E</string>
+				<string>C34DD3847004AF45520B8017</string>
 				<string>E0C46FC9C6960273B8657C66</string>
 				<string>A52133E73E8B41F66ECB961A</string>
 				<string>CFE0EB6E4BB63A7D0998194B</string>
+				<string>DFFFD2387788F699C113D674</string>
+				<string>8E8D9D642389B42C529C543A</string>
+				<string>D2641DE72D353D12A2B28720</string>
+				<string>70CBE5682D0B74C6B3748F8A</string>
+				<string>D51F8FFB4035D7B0EA3DB2F0</string>
 				<string>8DDAD727EFCE04C447212396</string>
 				<string>37E6F2049DCAC35FF4AA91AE</string>
 				<string>1C3D828C9D135D66664004E5</string>
-				<string>9925E0ED25C44A69A8175016</string>
 				<string>0C471D0AAA5301C0E9628775</string>
 				<string>A90B0AD5F241D9D0CD6BCD7A</string>
 				<string>5A893EA186E3BA3B6CD31C5C</string>
@@ -1252,24 +1677,10 @@
 				<string>802AF1D200FE976C994F9748</string>
 				<string>D3BD593ADCC2EFA43FC828F2</string>
 				<string>974ED23498B837DD7BB4CF35</string>
-				<string>10D8FEEED5474F3E3D9A865D</string>
 				<string>B4A069F26FA8C752BCA6C52D</string>
 				<string>C9EF52FB41A7EC8C099E9455</string>
-				<string>3CAA943BA284C8C81E086687</string>
-				<string>8EE5337D86117059FA34D8B2</string>
-				<string>27B805DCE9948F2D46BACB80</string>
-				<string>65C287E4110553ACB57E478C</string>
-				<string>1965E38D278B1221546370C4</string>
-				<string>EF305DE09C770DE3DA99F2E2</string>
-				<string>8C882E6FD9A0FF2D0E7D0EA3</string>
-				<string>8D328FF90A2D8B00357044B8</string>
-				<string>44C5783D550071D5850F6E1D</string>
-				<string>CC18E3A01091DC9859B98621</string>
-				<string>FC7F4F91AA99747C481C9B1B</string>
-				<string>1FB4495C2C3D68E96B8C81D9</string>
-				<string>AE6A4DE4B0F4527FB799686C</string>
-				<string>885BBDAA5DABE6771395CD8B</string>
 				<string>8D5D14BE937143B6D25682C5</string>
+				<string>25F2B916877A8789AC08437A</string>
 				<string>FBDC4F23F93125BBEEAE800C</string>
 			</array>
 			<key>isa</key>
@@ -1316,6 +1727,20 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>85BFE7C434350A5BD67BED78</key>
+		<dict>
+			<key>fileRef</key>
+			<string>5D59D967F10758FDB2AE82ED</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>86648353D477089CF176CC53</key>
+		<dict>
+			<key>fileRef</key>
+			<string>10D8FEEED5474F3E3D9A865D</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>877A44A7E90909AFBBEAC5A2</key>
 		<dict>
 			<key>isa</key>
@@ -1326,6 +1751,13 @@
 			<string>Keyboard/ShadowDecoder.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
+		</dict>
+		<key>882DF97074CE41AA3B834359</key>
+		<dict>
+			<key>fileRef</key>
+			<string>FC7F4F91AA99747C481C9B1B</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>885BBDAA5DABE6771395CD8B</key>
 		<dict>
@@ -1338,6 +1770,13 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>894C3FADF99F0737083788D8</key>
+		<dict>
+			<key>fileRef</key>
+			<string>96230BF9BFE2786EA8629768</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>89E1FD6268CC0F221A2BE178</key>
 		<dict>
 			<key>buildSettings</key>
@@ -1347,7 +1786,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>37</string>
+				<string>44</string>
 				<key>DEBUG_INFORMATION_FORMAT</key>
 				<string>dwarf</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -1429,6 +1868,17 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>8E8D9D642389B42C529C543A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>file</string>
+			<key>path</key>
+			<string>.build/formatter/bpe.vocab</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>8EE5337D86117059FA34D8B2</key>
 		<dict>
 			<key>isa</key>
@@ -1437,6 +1887,17 @@
 			<string>sourcecode.swift</string>
 			<key>path</key>
 			<string>Vendor/Parakeet/Parakeet.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>8FBAF40E7F29B5D59FD16B29</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemotronInferenceEngine.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
@@ -1462,6 +1923,13 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>91D83FF9737FBE7B4EC627A6</key>
+		<dict>
+			<key>fileRef</key>
+			<string>8E8D9D642389B42C529C543A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>9313345E3CF51CB13B815D99</key>
 		<dict>
 			<key>containerPortal</key>
@@ -1474,6 +1942,13 @@
 			<string>D00D85949CCABD344931782E</string>
 			<key>remoteInfo</key>
 			<string>VoiceMillSpeech</string>
+		</dict>
+		<key>9437F82AD3EAD56771A457DB</key>
+		<dict>
+			<key>fileRef</key>
+			<string>EE1462F082B62DEE69EAEEF4</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>943E0075BF3F0D2BF7D09582</key>
 		<dict>
@@ -1500,6 +1975,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>954A9AC47860D46C14CBF3A3</key>
+		<dict>
+			<key>fileRef</key>
+			<string>9925E0ED25C44A69A8175016</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>95746F878A7AEB3009C7B7C9</key>
 		<dict>
 			<key>isa</key>
@@ -1508,6 +1990,24 @@
 			<string>sourcecode.swift</string>
 			<key>path</key>
 			<string>App/Practice.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>95A91276CE4D7001F0ED4E39</key>
+		<dict>
+			<key>fileRef</key>
+			<string>9D780F2FB7F0456618C7325E</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>96230BF9BFE2786EA8629768</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/ComparisonMic.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
@@ -1563,6 +2063,17 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>9B143968A7121B10BA14471E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/CoreMLNemotronEngine.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>9B698E50EF52FB0ECFBD35F5</key>
 		<dict>
 			<key>fileRef</key>
@@ -1570,10 +2081,35 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>9BB92CECA2E161CA04BF33A6</key>
+		<dict>
+			<key>fileRef</key>
+			<string>07900056914C108FA9FF64C7</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>9D780F2FB7F0456618C7325E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Speech/Nemotron.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>9E04B7208C9A881C0A53D6B0</key>
 		<dict>
 			<key>fileRef</key>
 			<string>5EECC4AE80082618B89AFA7F</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>9EC4D042D71C10E9B349B231</key>
+		<dict>
+			<key>fileRef</key>
+			<string>CD9693FF27745B11C1262302</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -1710,6 +2246,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>B0355A7971E148C95ABB112C</key>
+		<dict>
+			<key>fileRef</key>
+			<string>4FB1C06076D47214FAB20921</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>B0F5A2B4099E24B20265C3B4</key>
 		<dict>
 			<key>fileRef</key>
@@ -1760,6 +2303,20 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>B9175B7670D911C0C15DE8BC</key>
+		<dict>
+			<key>fileRef</key>
+			<string>AE6A4DE4B0F4527FB799686C</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>B988F431D1AD8F758F9053B6</key>
+		<dict>
+			<key>fileRef</key>
+			<string>3CAA943BA284C8C81E086687</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>BA10346FBBA7AF9A9FC175F5</key>
 		<dict>
 			<key>fileRef</key>
@@ -1771,6 +2328,20 @@
 		<dict>
 			<key>fileRef</key>
 			<string>37E6F2049DCAC35FF4AA91AE</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>BACBE05601840BA595B4500F</key>
+		<dict>
+			<key>fileRef</key>
+			<string>3268E8AF83D5C23376B65C90</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>BB0C2B8159FA5E2B4D186F6E</key>
+		<dict>
+			<key>fileRef</key>
+			<string>65C287E4110553ACB57E478C</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -1815,6 +2386,7 @@
 				<string>E8C97A82663942972BBA9557</string>
 				<string>54312D458D69F9111A5439C5</string>
 				<string>B7D1F8D393ACB5DFD296BBA9</string>
+				<string>498B0F95C534FE9D7C7BA675</string>
 				<string>1F28586C089F559EB666295D</string>
 				<string>6124CEF3D5C2FB50E95E353C</string>
 				<string>B89AF0E4751786E70F30B55D</string>
@@ -1822,6 +2394,7 @@
 				<string>951C0D31574B212359217187</string>
 				<string>BC16237646D1AF2A88A4CD68</string>
 				<string>C0C23174AF82674AFB0F4393</string>
+				<string>F79F2DB7AB1AE2620A607C43</string>
 				<string>35D96B11580A1974741DBF7C</string>
 				<string>7A27E58149B0A3A7329D0F38</string>
 				<string>A0221813789C7CA2BDCC5FF8</string>
@@ -1890,6 +2463,8 @@
 				<string>Keyboard/Info.plist</string>
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks</string>
+				<key>OTHER_LDFLAGS</key>
+				<string>$(inherited) -lc++ -lz -framework Accelerate -framework CoreML</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>org.example.voicemill.keyboard</string>
 				<key>PRODUCT_NAME</key>
@@ -1915,6 +2490,35 @@
 			<string>FDE8C0B23D3A7CC077B851B1</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>C1A985444E09D8AF6C5A2E6E</key>
+		<dict>
+			<key>fileRef</key>
+			<string>324291835D045120F1F7C419</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>C2392A523E09271BC2B991F1</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/EngineComparison.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>C34DD3847004AF45520B8017</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Speech/QuietWindows.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>C413097427FF984F522D7AF1</key>
 		<dict>
@@ -2017,6 +2621,17 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>CD9693FF27745B11C1262302</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/CoreMLNemoEngine.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>CE42CBED49B2857DD7EA1CC1</key>
 		<dict>
 			<key>isa</key>
@@ -2036,6 +2651,17 @@
 			<string>sourcecode.swift</string>
 			<key>path</key>
 			<string>Vendor/Swipe/SwipeLiftKey.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>CEDEA1FA4D305A3F31B4B2B0</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemoMelFrontend.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
@@ -2102,6 +2728,17 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>D2641DE72D353D12A2B28720</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>text</string>
+			<key>path</key>
+			<string>.build/formatter/FormatNotices.txt</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>D3BD593ADCC2EFA43FC828F2</key>
 		<dict>
 			<key>isa</key>
@@ -2110,6 +2747,24 @@
 			<string>text.html</string>
 			<key>path</key>
 			<string>Keyboard/MicrophoneCapture.html</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>D442D34E5DC34FC0B4F0B206</key>
+		<dict>
+			<key>fileRef</key>
+			<string>27B805DCE9948F2D46BACB80</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>D51F8FFB4035D7B0EA3DB2F0</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>wrapper.xcframework</string>
+			<key>path</key>
+			<string>.build/formatter/onnxruntime.xcframework</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
@@ -2139,6 +2794,20 @@
 		<dict>
 			<key>fileRef</key>
 			<string>DCEA6DA6E09C2C45B7911412</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>D8A865CD9615DF24B1693752</key>
+		<dict>
+			<key>fileRef</key>
+			<string>8FBAF40E7F29B5D59FD16B29</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>DB570D564AD70AE947FBACD7</key>
+		<dict>
+			<key>fileRef</key>
+			<string>EF305DE09C770DE3DA99F2E2</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -2199,6 +2868,17 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>DFFFD2387788F699C113D674</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>file</string>
+			<key>path</key>
+			<string>.build/formatter/model.int8.onnx</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>E0C46FC9C6960273B8657C66</key>
 		<dict>
 			<key>isa</key>
@@ -2242,10 +2922,38 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>E4B3C6E86A7592DFF8D62FEF</key>
+		<dict>
+			<key>fileRef</key>
+			<string>F0C551AF3166E397DECD2747</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>E4C1A7262BD9986DD7D17434</key>
+		<dict>
+			<key>fileRef</key>
+			<string>324291835D045120F1F7C419</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>E5293CF8D255B70F18B9C0C1</key>
 		<dict>
 			<key>fileRef</key>
 			<string>3306DF802FEA29F426B9B431</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>E5664B9C228E77EDE781D695</key>
+		<dict>
+			<key>fileRef</key>
+			<string>459DAFE082D6583DFF0F063E</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>E571D12C1C55A4BAE321B1AD</key>
+		<dict>
+			<key>fileRef</key>
+			<string>8E8D9D642389B42C529C543A</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -2265,7 +2973,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>37</string>
+				<string>44</string>
 				<key>DEBUG_INFORMATION_FORMAT</key>
 				<string>dwarf-with-dsym</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -2339,12 +3047,37 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>EB2D186E1EA6EA6C8FE8F29B</key>
+		<dict>
+			<key>fileRef</key>
+			<string>25F2B916877A8789AC08437A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>EBC235F0F055EA25132B9730</key>
+		<dict>
+			<key>fileRef</key>
+			<string>CEDEA1FA4D305A3F31B4B2B0</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>EDD819A07F66C6A8599562DC</key>
 		<dict>
 			<key>fileRef</key>
 			<string>885BBDAA5DABE6771395CD8B</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>EE1462F082B62DEE69EAEEF4</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/EngineTrial.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>EE8C6D9D046E52A1117AD22D</key>
 		<dict>
@@ -2381,6 +3114,17 @@
 			<string>8C882E6FD9A0FF2D0E7D0EA3</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>F0C551AF3166E397DECD2747</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Vendor/Nemotron/NemoInferenceEngine.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>F0CA8DAF6AD9B3959AADCDB2</key>
 		<dict>
@@ -2429,6 +3173,27 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>F3C59D4504B7B1D590406AC1</key>
+		<dict>
+			<key>fileRef</key>
+			<string>1C28C9C0EB63432E2F5CF675</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>F4F9E9EDC911A836DF18BD46</key>
+		<dict>
+			<key>fileRef</key>
+			<string>9B143968A7121B10BA14471E</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>F57232F166CA96A418CE9114</key>
+		<dict>
+			<key>fileRef</key>
+			<string>9B143968A7121B10BA14471E</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>F69373ADEEF931EF034EC807</key>
 		<dict>
 			<key>fileRef</key>
@@ -2440,6 +3205,20 @@
 		<dict>
 			<key>fileRef</key>
 			<string>6FCCB047AF448977ABCA1BEB</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>F78B5B248053C0E93E5CC134</key>
+		<dict>
+			<key>fileRef</key>
+			<string>DFFFD2387788F699C113D674</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>F79F2DB7AB1AE2620A607C43</key>
+		<dict>
+			<key>fileRef</key>
+			<string>0603CEB2D36875A3E1026231</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -2540,6 +3319,13 @@
 			<string>Vendor/Swipe/SwipeKeys.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
+		</dict>
+		<key>FF00C867F7D461A08687B35D</key>
+		<dict>
+			<key>fileRef</key>
+			<string>D51F8FFB4035D7B0EA3DB2F0</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 	</dict>
 	<key>rootObject</key>

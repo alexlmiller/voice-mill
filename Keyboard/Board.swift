@@ -240,6 +240,13 @@ final class Board: UIView, UIInputViewAudioFeedback {
   }
   required init?(coder: NSCoder) { fatalError() }
 
+  func showTranscript(_ text: String) {
+    status.adjustsFontSizeToFitWidth = false
+    status.lineBreakMode = .byTruncatingHead
+    status.textAlignment = .right
+    status.text = String(text.suffix(InlineDraft.inlineLimit)).replacingOccurrences(of: "\n", with: " ")
+  }
+
   func show(_ message: String, recording: Bool = false, busy: Bool = false, feedback: Bool = false)
   {
     active = recording || busy
@@ -252,6 +259,9 @@ final class Board: UIView, UIInputViewAudioFeedback {
     cancel.isHidden = !active
     good.isHidden = !feedback
     flag.isHidden = !feedback
+    status.adjustsFontSizeToFitWidth = true
+    status.lineBreakMode = .byTruncatingTail
+    status.textAlignment = .center
     status.text = message
     setNeedsLayout()
     status.textColor = active ? .label : .secondaryLabel

@@ -778,7 +778,7 @@ struct PracticeDeck: Codable, Equatable {
       }
     }
     let text = alternatives[group][version]
-    return (text, text)
+    return (text, mode == .speak ? SpokenNumbers.apply(text) : text)
   }
 }
 
@@ -840,7 +840,7 @@ struct PracticeRound: Identifiable, Codable, Equatable {
   var target: String {
     if let cue { return cue.target }
     if mode == .speak && index == 2 { return "Please bring coffee.\n\nThanks." }
-    return prompt
+    return mode == .speak ? SpokenNumbers.apply(prompt) : prompt
   }
   var marker: String { Self.prefix + id.uuidString }
   // Alternate within each shuffled Speak run, randomizing which size goes
@@ -1399,7 +1399,7 @@ final class PracticeTrace {
       speech = PracticeSpeech(recognized: original, cleaned: cleaned)
     }
     if let code = route?.components(separatedBy: " · ").first,
-      ["CPU", "Apple", "Apple Dictation", "Parakeet", "retry"].contains(code)
+      ["CPU", "Apple", "Apple Dictation", "Parakeet", "Nemotron", "retry"].contains(code)
     {
       signals.engine = code == "retry" ? "Parakeet" : code
     } else {

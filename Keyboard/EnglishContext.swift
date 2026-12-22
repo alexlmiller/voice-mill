@@ -24,7 +24,13 @@ struct EnglishContext: Sendable {
   }
 
   static let bundled: Self? = {
-    guard let url = Bundle.main.url(forResource: "context_model", withExtension: "bin", subdirectory: "English"),
+    #if FORMAT_CONTEXT_ONLY
+      guard let plugins = Bundle.main.builtInPlugInsURL,
+        let bundle = Bundle(url: plugins.appendingPathComponent("VoiceMillKeyboard.appex")) else { return nil }
+    #else
+      let bundle = Bundle.main
+    #endif
+    guard let url = bundle.url(forResource: "context_model", withExtension: "bin", subdirectory: "English"),
       let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return nil }
     return Self(data: data)
   }()
@@ -78,6 +84,49 @@ struct EnglishContext: Sendable {
     return count - log(Double(Self.tokens)) + log(0.4)
   }
 
+  func supportsJoin(_ a: String, _ b: String, _ c: String, _ d: String) -> Bool {
+    let left = score(c, older: a, last: b, count: lookup(Self.hash(c), at: Self.unigrams) ?? 0)
+    let right = score(d, older: b, last: c, count: lookup(Self.hash(d), at: Self.unigrams) ?? 0)
+    guard left.order == 3 || right.order == 3 else { return false }
+    return left.value + right.value - logProbability(c, after: []) - logProbability(d, after: [c]) > log(10)
+  }
+
+  #if !FORMAT_CONTEXT_ONLY
+  // Score one-edit alternatives against up to two preceding words. A
+  // backoff can compete but cannot win. Keep real words if the sequence
+  // itself was observed, even when another completion is more common.
+  func contextualEdit(
+    _ typed: String, history: [String], known: Bool, edits: SpellingCandidates
+  ) -> String? {
+    guard let last = history.last, !edits.scores.isEmpty else { return nil }
+    let older = history.dropLast().last ?? "<s>"
+    let count = lookup(Self.hash(typed), at: Self.unigrams) ?? 0
+    guard count < log(32) else { return nil }
+    let original = score(typed, older: older, last: last, count: count)
+    guard original.order == 1 else { return nil }
+    var scores = SpellingCandidates()
+    for word in edits.scores.keys {
+      guard let frequency = lookup(Self.hash(word), at: Self.unigrams) else { continue }
+      let fit = score(word, older: older, last: last, count: frequency)
+      // Reward a specific phrase over a ubiquitous short word, with a cap
+      // so an isolated rare pairing cannot dominate.
+      let lift = min(3.2, max(0, fit.value - frequency + log(Double(Self.tokens))) * 0.3)
+      scores.consider(word, score: Int((fit.value + lift - original.value) * 1000))
+    }
+    let ranked = scores.ranked
+    guard let best = ranked.first, best.value >= (known ? 9000 : 7000),
+      let frequency = lookup(Self.hash(best.key), at: Self.unigrams) else { return nil }
+    let fit = score(best.key, older: older, last: last, count: frequency)
+    // Allow a rarer completion only when this specific pairing carries
+    // substantially more evidence than its standalone frequency.
+    let specific = frequency >= log(11) && fit.value > -4
+      && fit.value - frequency + log(Double(Self.tokens)) > log(10000)
+    guard ranked.margin >= 1800, fit.order > 1,
+      fit.value > (known ? -4.9 : -6.8),
+      specific || frequency >= log(known ? 10000 : 200) else { return nil }
+    return best.key
+  }
+
   func pick(
     _ typed: String, previous: [String], candidates: Set<String>, following: String? = nil
   ) -> (word: String, confident: Bool)? {
@@ -128,4 +177,5 @@ struct EnglishContext: Sendable {
     let supported = typed.utf8.count > 2 || winner.value >= log(0.01)
     return (best.key, supported && ranked.margin >= 4606)
   }
+  #endif
 }

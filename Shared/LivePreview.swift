@@ -9,6 +9,7 @@ import Speech
   private let link: SpeechLink
   private var deliver: Deliver?
   private var apple: ApplePreview?
+  private(set) var rolling = false
   private var sent = 0
   private var lastSignal = 0
   private var busy = false
@@ -36,15 +37,17 @@ import Speech
       sent = pcm.count
       return
     }
-    // The bundled TDT engine takes snapshots. One in flight, no queue,
-    // bounded to short messages. Skip silence and unchanged drafts.
-    guard mode == .parakeet, !busy, signal > lastSignal, pcm.count <= 14 * 64000,
-      pcm.count - sent >= (sent == 0 ? 53760 : 25600)
+    // Keep each snapshot below the model window. Once the beginning
+    // scrolls out, this partial can only appear inside the keyboard.
+    let limit = 14 * 64000
+    guard mode == .parakeet, !busy, signal > lastSignal,
+      pcm.count - sent >= (sent == 0 ? 53760 : pcm.count > limit ? 51200 : 25600)
     else { return }
     busy = true
     sent = pcm.count
     lastSignal = signal
-    link.decode(pcm) { [weak self] result in
+    rolling = pcm.count > limit
+    link.decode(rolling ? Data(pcm.suffix(limit)) : pcm) { [weak self] result in
       guard let self, self.deliver != nil else { return }
       self.busy = false
       if let text = result.text, !text.isEmpty {

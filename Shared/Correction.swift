@@ -21,14 +21,14 @@ enum Cleanup {
     // Longest literal phrase first. Never run a new rule over a previous replacement.
     let entries = rules.filter { !$0.heard.isEmpty && !$0.intended.isEmpty }
       .sorted { $0.heard.count > $1.heard.count }
-    guard !entries.isEmpty else { return draft }
+    guard !entries.isEmpty else { return SpokenNumbers.apply(draft) }
     let pattern = entries.map { NSRegularExpression.escapedPattern(for: $0.heard) }.joined(
       separator: "|")
     guard
       let rx = try? NSRegularExpression(
         pattern: #"(?<![\p{L}\p{N}_])(?:"# + pattern + #")(?![\p{L}\p{N}_])"#,
         options: .caseInsensitive)
-    else { return draft }
+    else { return SpokenNumbers.apply(draft) }
     let source = draft as NSString
     let full = NSRange(location: 0, length: source.length)
     var edits = [(NSRange, String)]()
@@ -81,10 +81,7 @@ enum Cleanup {
         i += 1
       }
     }
-    for (range, target) in edits.sorted(by: { $0.0.location > $1.0.location }) {
-      draft = (draft as NSString).replacingCharacters(in: range, with: target)
-    }
-    return draft
+    return SpokenNumbers.apply(draft, preserving: edits)
   }
   // Handle only unquoted tokens. Describing a command or a filler stays literal.
   private static func literal(_ left: String) -> Bool {

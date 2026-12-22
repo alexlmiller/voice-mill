@@ -876,6 +876,31 @@ struct Words: Sendable {
     return (likely ? word : nil, [word])
   }
 
+  // Personal taps must never turn an ordinary dictionary entry into a
+  // mistake. Require both strong language evidence and a neighboring key.
+  private func contextualEdit(
+    _ typed: String, before: Substring, known: Bool, single: SpellingCandidates
+  ) -> String? {
+    guard before.last == " ", let model = EnglishContext.bundled else { return nil }
+    var history = [String]()
+    for part in Self.previousWords(before).reversed() {
+      let token = part.hasSuffix(",") ? part.dropLast() : part
+      guard !token.isEmpty, token.allSatisfy({ $0.isASCII && $0.isLetter }) else { break }
+      history.insert(token.lowercased(), at: 0)
+      if token != part { break }
+    }
+    guard let best = model.contextualEdit(typed, history: history, known: known, edits: single),
+      names[best] == nil || names[best] == best,
+      (!known || best.first == typed.first),
+      best.count == typed.count || (known && best.count == typed.count + 1)
+    else { return nil }
+    if best.count == typed.count {
+      guard zip(best.utf8, typed.utf8).allSatisfy({ $0 == $1 || Self.neighbor($0, $1) })
+      else { return nil }
+    }
+    return best
+  }
+
   // Consult the full model only after ordinary spelling declined to commit.
   // Deletions and swaps compete for the lead but cannot win this fallback.
   private func contextual(
@@ -1005,7 +1030,7 @@ struct Words: Sendable {
     for char in input {
       if char.isLetter || char.isNumber {
         token.append(char)
-      } else if " \n.,?!;:".contains(char) {
+      } else if Conventions.commitsWord(char) {
         commit(char)
         output.append(char)
       } else {
@@ -1055,7 +1080,14 @@ struct Words: Sendable {
     let bytes = Array(lower.utf8)
     return decoder.lexicon.withTables { table -> (String?, [String])? in
       func frequency(_ spelling: [UInt8]) -> Int? { table.spellingFrequency(of: spelling) }
-      if frequency(bytes) != nil { return nil }
+      if let literal = frequency(bytes) {
+        guard typed == lower, (3...12).contains(bytes.count), literal < 110, before.last == " "
+        else { return nil }
+        let single = SpellingSearch.singleEdit(bytes, in: table, keyBias: [])
+        guard let fix = contextualEdit(lower, before: before, known: true, single: single)
+        else { return nil }
+        return (fix, [fix])
+      }
       if bytes.count == 2 {
         guard typed == lower, let word = Self.shortEnding(bytes, before: before) else { return nil }
         return (word, [word])
@@ -1263,6 +1295,12 @@ struct Words: Sendable {
         })
       {
         options.insert(pick.word, at: 0)
+      }
+      if distance == 1, typed == lower, bytes.count <= 12, alternative == nil,
+        !certain || first.key.utf8.count < bytes.count,
+        let fix = contextualEdit(lower, before: before, known: false, single: single)
+      {
+        return (fix, [fix] + options.filter { $0 != fix })
       }
       if !certain, bytes.count <= 5 {
         return contextual(typed, before: before, in: table, single: single, spatial: three?.spatial, options: options)

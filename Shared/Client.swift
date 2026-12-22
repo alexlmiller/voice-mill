@@ -11,7 +11,8 @@ struct SpeechResult: Sendable {
 @MainActor
 final class SpeechClient {
   typealias Completion = @MainActor (SpeechResult) -> Void
-  private let link = SpeechLink()
+  private let link: SpeechLink
+  init(link: SpeechLink? = nil) { self.link = link ?? SpeechLink() }
   private var buffer: VoiceBuffer?
   private var completion: Completion?
   private var generation = UUID()
@@ -27,11 +28,12 @@ final class SpeechClient {
   private var primaryStarted = false
   private var primaryFailure: String?
   private var backupFailure: String?
+  var rollingPreview: Bool { preview?.rolling == true }
   var canRetry: Bool { pending != nil }
   var hasAudio: Bool { buffer?.hasAudio == true }
   var silentStartExpired: Bool { buffer?.silentStartExpired == true }
 
-  func prepare() { link.warm() }
+  func prepare(nemotron: Bool = false) { link.warm(nemotron: nemotron) }
   func begin(preferApple: Bool = false, hints: [String] = [], _ callback: @escaping Completion) {
     cancel()
     buffer = VoiceBuffer()
@@ -39,10 +41,88 @@ final class SpeechClient {
     self.hints = hints
     completion = callback
   }
+
+  // Comparison uses the production Nemotron stream but never substitutes a
+  // different engine. Send the same buffer, including its flushed converter
+  // tail, to the independent Parakeet channel exactly once at Stop.
+  private var compareAudio: (@MainActor (Data) -> Void)?
+  func beginComparison(
+    parakeet: @escaping @MainActor (Data) -> Void, nemotron: @escaping Completion
+  ) {
+    begin(nemotron)
+    compareAudio = parakeet
+    preview(.nemotron) { _, _ in }
+  }
+  // One request in flight. New audio accumulates in VoiceBuffer while Core ML is busy.
+  private var streamID: String?
+  private var streamOffset = 0
+  private var streaming = false
+  private var draft: LivePreview.Deliver?
+  private var lastDraft = ""
+  private var streamMS = 0
+
+  private func pumpStream() {
+    guard let id = streamID, !streaming, let pcm = pending ?? buffer?.previewBytes else { return }
+    let final = pending != nil
+    guard final || pcm.count - streamOffset >= 10240 else { return }
+    let start = streamOffset
+    streamOffset = pcm.count
+    streaming = true
+    link.decode(pcm.subdata(in: start..<pcm.count), stream: id, offset: start, final: final) {
+      [weak self] result in
+      guard let self, self.streamID == id else { return }
+      self.streaming = false
+      guard let text = result.text, !final || !text.isEmpty,
+        self.compareAudio == nil || result.route == "Nemotron" else {
+        self.recoverStream()
+        return
+      }
+      self.streamMS += result.inferenceMS ?? 0
+      if final {
+        self.finish(text, result.route, ms: self.streamMS, early: true)
+      } else {
+        if self.pending == nil, !text.isEmpty, text != self.lastDraft {
+          self.lastDraft = text
+          self.draft?(text, result.route)
+        }
+        self.pumpStream()
+      }
+    }
+  }
+
+  private func recoverStream() {
+    let callback = draft
+    deadline?.cancel()
+    link.abandon()
+    endStream()
+    callback?("", "Nemotron unavailable")
+    if compareAudio != nil {
+      // A failed partial must not end capture for the other engine.
+      if pending != nil { finish(nil, "Nemotron unavailable") }
+      return
+    }
+    if let audio = pending { finishRecording(audio) }
+  }
+
+  private func endStream() {
+    streamMS = 0
+    if let streamID { link.discard(streamID) }
+    streamID = nil
+    streaming = false
+    streamOffset = 0
+    lastDraft = ""
+    draft = nil
+  }
   private var preview: LivePreview?
   func preview(_ mode: LivePreview.Mode, deliver: @escaping LivePreview.Deliver) {
     guard buffer != nil, earlyID == nil else { return }
     preview?.cancel()
+    if mode == .nemotron {
+      preferApple = false
+      streamID = UUID().uuidString
+      draft = deliver
+      return
+    }
     preview = LivePreview(mode: mode, link: link, hints: hints, deliver: deliver)
   }
   private func stopPreview() {
@@ -53,6 +133,8 @@ final class SpeechClient {
     guard let buffer else { return }
     buffer.append(data, rate: hz)
     guard buffer.hasAudio else { return }
+    if streamID != nil { pumpStream(); return }
+    if compareAudio != nil { return }
     if let preview {
       if let audio = buffer.previewBytes { preview.append(audio, signal: buffer.lastSignal) }
       return
@@ -101,6 +183,8 @@ final class SpeechClient {
     }
   }
   func cancel() {
+    compareAudio = nil
+    endStream()
     stopPreview()
     generation = UUID()
     earlyID = nil
@@ -132,6 +216,27 @@ final class SpeechClient {
     }
     if let measure { measure(VoiceBuffer.Margins(pcm)) }
     pending = pcm
+    if let compareAudio {
+      compareAudio(pcm)
+      if streamID == nil { finish(nil, "Nemotron unavailable") }
+      else { pumpStream() }
+      return
+    }
+    if let streamID {
+      // Bound a stuck last chunk as well as a stalled final flush.
+      deadline = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(1250))
+        guard !Task.isCancelled, let self, self.streamID == streamID else { return }
+        self.recoverStream()
+      }
+      pumpStream()
+      return
+    }
+    invalidateIfResumed(recording)
+    finishRecording(pcm)
+  }
+
+  private func finishRecording(_ pcm: Data) {
     // If a short clip is stuck loading Core ML, give an installed system
     // model a chance without canceling or starting a second Parakeet load.
     if !preferApple, pcm.count < 14 * 64000 {
@@ -142,7 +247,6 @@ final class SpeechClient {
         self.apple(pcm, id: id)
       }
     }
-    invalidateIfResumed(recording)
     if earlyID != nil { useCandidate(pcm) } else { transcribe(pcm) }
   }
 
@@ -225,7 +329,7 @@ final class SpeechClient {
   }
   private func finish(_ text: String?, _ route: String, ms: Int? = nil, early: Bool = false) {
     let callback = completion
-    let retained = text == nil ? pending : nil
+    let retained = text == nil && compareAudio == nil ? pending : nil
     cancel()
     pending = retained
     callback?(SpeechResult(text: text, route: route, inferenceMS: ms, overlapped: early))

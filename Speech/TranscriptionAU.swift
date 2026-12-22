@@ -6,7 +6,7 @@ import AudioToolbox
 final class TranscriptionAU: AUAudioUnit {
     private var inputBusArray: AUAudioUnitBusArray!
     private var outputBusArray: AUAudioUnitBusArray!
-    private let dictationMessageChannel = TranscriptionAUMessageChannel()
+    private let dictationMessageChannel = TranscriptionAUMessageChannel(resources: Bundle(for: TranscriptionAU.self))
 
     override init(
         componentDescription: AudioComponentDescription,

@@ -56,6 +56,22 @@ struct Dashboard: View {
       }
     }
     .task { backupReady = await LocalSpeech.installed() }
+    #if DEBUG && targetEnvironment(simulator)
+      .task {
+        guard CommandLine.arguments.contains("--format-probe") else { return }
+        let sample = "They had the other. Things we needed on the shelf."
+        let result = try? await FormatTrial.compare(sample)
+        let control = "The lid is on the pan. Tilt it a bit."
+        let unchanged = try? await FormatTrial.compare(control)
+        let padded = try? await FormatTrial.compare("  " + sample + " \n")
+        let report = ["edge": result?.edgeAccepted == true, "context": EnglishContext.bundled != nil,
+                      "padded": padded?.text == "  They had the other things we needed on the shelf. \n",
+                      "clean": unchanged?.edgeAccepted == true && unchanged?.text == control,
+                      "joined": result?.text == "They had the other things we needed on the shelf."]
+        let file = URL.cachesDirectory.appendingPathComponent("format-probe.json")
+        try? JSONEncoder().encode(report).write(to: file, options: .atomic)
+      }
+    #endif
     .onChange(of: prefs) { save() }
     .onChange(of: phase) { if phase == .active { refresh() } }
     .onChange(of: tab) { refresh() }
@@ -147,7 +163,7 @@ struct Dashboard: View {
               VStack(alignment: .leading, spacing: 4) {
                 Text("On-device dictation").font(.headline)
                 Text(
-                  prefs.appleOnly == true ? "Apple preferred · Offline" : "Parakeet v3 · Offline"
+                  prefs.speechEngine.title + " · Offline"
                 ).font(
                   .subheadline
                 ).foregroundStyle(.secondary)
@@ -173,19 +189,36 @@ struct Dashboard: View {
             }
           }
           Section {
-            Picker("Live preview", selection: $prefs.livePreview) {
-              Text("Off").tag(PreviewMode?.none)
-              ForEach(PreviewMode.allCases, id: \.self) { mode in
-                Text(mode.title).tag(Optional(mode))
+            Picker("Dictation engine", selection: $prefs.speechEngine) {
+              Text("Parakeet").tag(PreviewMode.parakeet)
+              Text("Nemotron").tag(PreviewMode.nemotron)
+              if backupReady || prefs.speechEngine == .apple {
+                Text("Apple").tag(PreviewMode.apple)
               }
             }.pickerStyle(.segmented)
+            if prefs.speechEngine == .nemotron {
+              Toggle("Live preview", isOn: Binding(
+                get: { prefs.showNemotronDraft == true }, set: { prefs.showNemotronDraft = $0 }))
+            } else {
+              Picker("Live preview", selection: $prefs.livePreview) {
+                Text("Off").tag(PreviewMode?.none)
+                Text("Parakeet").tag(Optional(PreviewMode.parakeet))
+                Text("Apple").tag(Optional(PreviewMode.apple))
+              }
+            }
+            NavigationLink {
+              EngineComparison(rules: prefs.rules)
+            } label: {
+              Label("Compare engines", systemImage: "waveform.badge.magnifyingglass")
+            }
           } header: {
-            Text("Live preview")
+            Text("Dictation engine")
           } footer: {
-            if prefs.livePreview != nil {
-              Text(
-                "Drafts appear in the current app before you stop. The final transcript uses the full recording."
-              )
+            if prefs.speechEngine == .nemotron {
+              Text("Nemotron transcribes as you speak. Parakeet takes over if the stream fails.")
+            }
+            if prefs.activePreview != nil {
+              Text("The receiving app may retain drafts even if you cancel. Longer previews continue on the keyboard.")
             }
           }
         }
@@ -216,14 +249,18 @@ struct Dashboard: View {
             Toggle("Pause playback during dictation", isOn: $prefs.interruptPlayback)
             Toggle("Track corrections locally", isOn: $prefs.tracking)
           }
+          if prefs.tracking {
+            Section {
+              Toggle("Track formatting suggestions", isOn: Binding(
+                get: { prefs.compareFormatting == true },
+                set: { prefs.compareFormatting = $0 }))
+            } footer: {
+              Text("After ordinary dictation, record only counts and timing in Feedback. Inserted text stays unchanged.")
+            }
+          }
           Section("On-device speech") {
             if backupReady {
-              Toggle(
-                "Prefer Apple offline",
-                isOn: Binding(get: { prefs.appleOnly ?? false }, set: { prefs.appleOnly = $0 }))
-              if prefs.appleOnly != true {
-                Label("Apple model installed", systemImage: "checkmark.circle")
-              }
+              Label("Apple model installed", systemImage: "checkmark.circle")
             } else {
               Button(installing ? "Downloading…" : "Install Apple offline backup") {
                 installing = true
@@ -237,7 +274,7 @@ struct Dashboard: View {
               if downloadIssue {
                 Text("Apple’s English speech model is unavailable.").font(.footnote)
               }
-              if prefs.appleOnly == true { Button("Use Parakeet") { prefs.appleOnly = false } }
+              if prefs.speechEngine == .apple { Button("Use Parakeet") { prefs.speechEngine = .parakeet } }
             }
             if let status = stats.lastSpeech { LabeledContent("Last dictation", value: status) }
             NavigationLink("Privacy & credits") { privacy }
@@ -281,7 +318,7 @@ struct Dashboard: View {
     List {
       Section("Full Access") {
         Text(
-          "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. If Apple is preferred, Parakeet also starts after half a second or on failure. The first successful result wins. For Parakeet, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server. The optional model download contacts Apple."
+          "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. If Apple is preferred, Parakeet also starts after half a second or on failure. The first successful result wins. Nemotron streams locally and falls back to Parakeet if needed. For Parakeet, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server. The optional model download contacts Apple."
         )
         Text(
           "Audio starts on mic press and stops on release outside, cancellation, dismissal or stop. The limit is one minute. Playback resumption depends on iOS and the player."
@@ -309,6 +346,9 @@ struct Dashboard: View {
         )
       }
       Section("Credits") {
+        if let url = Bundle.main.url(forResource: "FormatNotices", withExtension: "txt") {
+          ShareLink("Formatting model and runtime licenses", item: url)
+        }
         Text(
           (try? String(
             contentsOf: Bundle.main.url(forResource: "Notices", withExtension: "txt")!,
@@ -393,6 +433,25 @@ struct Dashboard: View {
               t.early
                 ? "The model started before Stop. Its time overlaps recording."
                 : "Model time is included in the wait for speech. Retry starts a new timer.")
+          }
+        }
+        if stats.formatting != nil || (prefs.tracking && prefs.compareFormatting == true) {
+          let trial = stats.formatting ?? FormatCounts()
+          Section {
+            row("Compared", trial.comparisons)
+            row("Messages skipped", trial.skippedInputs ?? 0)
+            row("Sentence checks skipped", trial.edgeSkipped)
+            row("Periods removed", trial.joins)
+            row("Stops added", trial.stops)
+            row("Paragraph checks", trial.paragraphChecks)
+            row("Breaks proposed", trial.paragraphs)
+            row("Rejected", trial.rejected)
+            row("Apple unavailable", trial.unavailable)
+            LabeledContent("Median / 95th percentile", value: Metrics.latency(trial.times))
+          } header: {
+            Text("Formatting proposals")
+          } footer: {
+            Text("Automatic checks run in regular text fields outside practice. Short or protected messages are skipped. Use Dictate → Compare engines to see each step on one recording.")
           }
         }
         Section("Median / 95th percentile · Last 100") {

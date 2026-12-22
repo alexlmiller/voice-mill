@@ -5,7 +5,9 @@
   // Use only the synthetic clip provided explicitly by the simulator test.
   @MainActor enum LiveProbe {
     static func run(_ client: SpeechClient) async throws {
-      let folder = URL.documentsDirectory
+      let compare = CommandLine.arguments.contains("--compare-engines")
+      let folder = compare ? URL.documentsDirectory.appendingPathComponent("engine-comparison")
+        : URL.documentsDirectory
       let file = try AVAudioFile(forReading: folder.appendingPathComponent("live.wav"))
       let rate = file.processingFormat.sampleRate
       let pcm = AVAudioPCMBuffer(
@@ -18,7 +20,10 @@
         report += entry + "\n"
         try? report.write(to: results, atomically: true, encoding: .utf8)
       }
-      client.prepare()
+      let nemotronOnly = CommandLine.arguments.contains("--nemotron")
+      client.prepare(nemotron: nemotronOnly)
+      #if compiler(>=6.2)
+      if #available(iOS 26, *) {
       let model = SpeechTranscriber(
         locale: Locale(identifier: "en-US"), preset: .progressiveTranscription)
       let dictation = DictationTranscriber(
@@ -42,7 +47,12 @@
         }
         log("After request formats \(await dictation.availableCompatibleAudioFormats)")
       }
-      for mode: LivePreview.Mode? in [nil, .parakeet, .apple, .apple, .parakeet, nil] {
+      }
+      #endif
+      let modes: [LivePreview.Mode?] = compare ? [nil, .parakeet, .nemotron, .nemotron]
+        : nemotronOnly ? [.nemotron, .nemotron] : [nil, .parakeet, .apple, .apple, .parakeet, nil]
+      for mode in modes {
+        if compare { client.prepare(nemotron: mode == .nemotron) }
         let name = mode?.rawValue ?? "baseline"
         let start = ProcessInfo.processInfo.systemUptime
         func elapsed() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }

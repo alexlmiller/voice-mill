@@ -446,7 +446,9 @@ final class Typing {
         automaticInitial: automaticInitial)
       return false
     }
-    guard [" ", "\n", ".", ",", "?", "!", ";", ":"].contains(key) else { return false }
+    guard key.count == 1, let delimiter = key.first, Conventions.commitsWord(delimiter) else {
+      return false
+    }
     guard case .typed(let span) = previous, var typed = span.match(p) else { return false }
     let shortcut = shortcuts[typed.lowercased()]
     guard enabled || shortcut != nil else { return false }

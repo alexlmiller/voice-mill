@@ -3,6 +3,10 @@ import AVFoundation
 // Each attempt owns a complete immutable snapshot and a fresh session ID.
 final class SpeechLink: @unchecked Sendable {
   private let queue = DispatchQueue(label: "VoiceMill.recognition", qos: .userInitiated)
+  // The comparison screen runs this same message channel in the app
+  // process. Only the keyboard hosts an out-of-process audio unit.
+  private let local: (() -> any AUMessageChannel)?
+  init(local: (() -> any AUMessageChannel)? = nil) { self.local = local }
   private var unit: AVAudioUnit?
   private var channel: (any AUMessageChannel)?
   private var session = UUID().uuidString
@@ -11,6 +15,12 @@ final class SpeechLink: @unchecked Sendable {
   private var failure = "engine"
   private var callback: SpeechClient.Completion?
   private var recording: Data?
+  private var streamInfo: [AnyHashable: Any] = [:]
+  func discard(_ id: String) {
+    queue.async { [self] in
+      _ = channel?.callAudioUnit?(["cmd": "discard", "id": id])
+    }
+  }
   private var attempt = 0
 
   private func disconnect() {
@@ -19,6 +29,10 @@ final class SpeechLink: @unchecked Sendable {
   }
   private func connect() -> Bool {
     if channel != nil { return true }
+    if let local {
+      channel = local()
+      return true
+    }
     let component = TranscriptionAUContract.componentDescription
     var found = false
     for _ in 0..<40 {
@@ -57,9 +71,9 @@ final class SpeechLink: @unchecked Sendable {
     }
     return reply
   }
-  func warm() {
+  func warm(nemotron: Bool = false) {
     queue.async { [self] in
-      if !busy, connect(), send("warm") == nil { disconnect() }
+      if !busy, connect(), send(nemotron ? "warmNemotron" : "warm") == nil { disconnect() }
     }
   }
   func abandon() {
@@ -74,11 +88,12 @@ final class SpeechLink: @unchecked Sendable {
     recording = nil
     callback = nil
   }
-  func decode(_ pcm: Data, callback: @escaping SpeechClient.Completion) {
+  func decode(_ pcm: Data, stream: String? = nil, offset: Int = 0, final: Bool = false, callback: @escaping SpeechClient.Completion) {
     queue.async { [self] in
       ticket = UUID()
       busy = true
       self.callback = callback
+      streamInfo = stream.map { ["stream": $0, "offset": offset, "final": final] } ?? [:]
       recording = pcm
       attempt = 0
       start()
@@ -102,7 +117,7 @@ final class SpeechLink: @unchecked Sendable {
         return
       }
     }
-    guard send("finish") != nil else {
+    guard send("finish", streamInfo) != nil else {
       retry()
       return
     }
@@ -111,7 +126,7 @@ final class SpeechLink: @unchecked Sendable {
   private func retry() {
     let active = ticket
     disconnect()
-    guard attempt == 1, failure != "model" else {
+    guard streamInfo.isEmpty, attempt == 1, failure != "model" else {
       complete(nil, failure)
       return
     }
@@ -140,7 +155,7 @@ final class SpeechLink: @unchecked Sendable {
     } else if let text = response["text"] as? String {
       let cpu = response["cpu"] as? String == "yes"
       complete(
-        text, cpu ? "CPU" : attempt > 1 ? "retry · " + failure : "Parakeet",
+        text, response["engine"] as? String ?? (cpu ? "CPU" : attempt > 1 ? "retry · " + failure : "Parakeet"),
         ms: (response["ms"] as? String).flatMap(Int.init))
     } else {
       failure = "reply"

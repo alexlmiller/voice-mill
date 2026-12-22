@@ -2,6 +2,12 @@ import Foundation
 
 enum LetterCase { case off, sentences, words, all }
 enum Conventions {
+  // A closing quote completes the word just like punctuation. Apostrophes
+  // can still be inside contractions, so leave those alone.
+  static func commitsWord(_ key: Character) -> Bool {
+    " \n.,?!;:)]}\"”»".contains(key)
+  }
+
   static func upper(_ text: String, mode: LetterCase) -> Bool {
     if mode == .off { return false }
     if mode == .all { return true }
