@@ -52,7 +52,6 @@ final class KeyboardViewController: UIInputViewController {
   private var previewMode: PreviewMode?
   private var firstDraftMS: Int?
   private var previewUnavailable = false
-  private var keyboardDraft = false
   private var listeningTitle: String {
     let status = holding ? "Release to insert" : "Listening"
     guard let mode = previewMode else { return status }
@@ -60,7 +59,6 @@ final class KeyboardViewController: UIInputViewController {
   }
   private func beginPreview(_ mode: PreviewMode?, session: UUID) {
     firstDraftMS = nil
-    keyboardDraft = false
     previewUnavailable = false
     previewMode = mode
     guard let mode else { return }
@@ -81,16 +79,34 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
   private func showDraft(_ text: String, target: Boundary) {
-    if keyboardDraft || engine.rollingPreview || text.count > InlineDraft.inlineLimit {
-      guard matchesTarget(target) else { return }
-      if draft.active { draft.end(textDocumentProxy) }
-      guard request != nil, boundary() == target else { return }
-      keyboardDraft = true
-      board.showTranscript(text)
-    } else {
-      draft.show(text, proxy: textDocumentProxy, target: target)
+    // Keep live drafts inside the text field; never move text into the keyboard bar.
+    // Once Parakeet rolls past its 14-second snapshot window, leave the inline draft
+    // intact until Stop inserts the full recording.
+    guard !engine.rollingPreview else { return }
+    if !matchesTarget(target) {
+      failForChangedField()
+      return
     }
-    if (draft.active || keyboardDraft) && firstDraftMS == nil { firstDraftMS = Self.ms(Date(), down) }
+    draft.show(text, proxy: textDocumentProxy, target: target)
+    if draft.active && firstDraftMS == nil { firstDraftMS = Self.ms(Date(), down) }
+  }
+  private func failForChangedField() {
+    let cleared = draft.active
+      && (textDocumentProxy.documentContextBeforeInput ?? "").isEmpty
+      && (textDocumentProxy.documentContextAfterInput ?? "").isEmpty
+    fail(cleared ? "" : "Field changed · Retry", discard: cleared)
+  }
+  private func updateTryHandshake() {
+    guard let marker, marker.hasPrefix(PracticeRound.tryPrefix) else { return }
+    if hasFullAccess {
+      Vault.save(PracticeRound.tryConnectedKey, marker)
+    }
+  }
+  private func clearTryHandshake() {
+    guard hasFullAccess, let marker, marker.hasPrefix(PracticeRound.tryPrefix),
+      (Vault.read(PracticeRound.tryConnectedKey, initial: String?.none) ?? nil) == marker
+    else { return }
+    Vault.save(PracticeRound.tryConnectedKey, String?.none)
   }
   private func matchesTarget(_ anchor: Boundary) -> Bool {
     if draft.writing { return true }
@@ -318,6 +334,7 @@ final class KeyboardViewController: UIInputViewController {
     board.hand = prefs.hand ?? 0
     focused = field
     beginPractice()
+    updateTryHandshake()
     board.resetPage()
     syncKeyboard(consumed: true, suggest: false)
     if prefs.replacements != false {
@@ -367,7 +384,11 @@ final class KeyboardViewController: UIInputViewController {
     #else
       guard hasFullAccess else {
         let calibrating = marker?.hasPrefix(PracticeRound.prefix) == true
-        board.show(calibrating ? "Allow Full Access in Settings to calibrate" : "")
+        let trying = marker?.hasPrefix(PracticeRound.tryPrefix) == true
+        board.show(
+          calibrating
+            ? "Allow Full Access in Settings to calibrate"
+            : trying ? "Allow Full Access in Settings" : "")
         typing.refresh(textDocumentProxy)
         return
       }
@@ -821,6 +842,7 @@ final class KeyboardViewController: UIInputViewController {
     capture.cancel()
     playback.release()
     finishPractice()
+    clearTryHandshake()
     formatting?.cancel()
     formatting = nil
     super.viewWillDisappear(animated)
@@ -877,12 +899,17 @@ final class KeyboardViewController: UIInputViewController {
       finishPractice()
       focused = document
       beginPractice()
+      updateTryHandshake()
       typing.clear()
       shortcut.clear()
       board.resetPage()
       if !hasFullAccess {
         let calibrating = marker?.hasPrefix(PracticeRound.prefix) == true
-        board.show(calibrating ? "Allow Full Access in Settings to calibrate" : "")
+        let trying = marker?.hasPrefix(PracticeRound.tryPrefix) == true
+        board.show(
+          calibrating
+            ? "Allow Full Access in Settings to calibrate"
+            : trying ? "Allow Full Access in Settings" : "")
       }
     }
     let mode: LetterCase
@@ -1146,7 +1173,7 @@ final class KeyboardViewController: UIInputViewController {
   private func insert(_ words: String, speech: SpeechResult? = nil) {
     let ready = Date()
     guard let stop = stopped, let anchor = target, matchesTarget(anchor), view.window != nil else {
-      fail("Field changed · Retry")
+      failForChangedField()
       return
     }
     let text = Cleanup.apply(words, rules: prefs.rules)
@@ -1314,13 +1341,13 @@ final class KeyboardViewController: UIInputViewController {
   override func textDidChange(_ textInput: (any UITextInput)?) {
     super.textDidChange(textInput)
     syncKeyboard()
-    if let target, !matchesTarget(target) { fail("Field changed · Retry") }
+    if let target, !matchesTarget(target) { failForChangedField() }
     verifySoon()
   }
   override func selectionDidChange(_ textInput: (any UITextInput)?) {
     super.selectionDidChange(textInput)
     syncKeyboard()
-    if draft.active, let target, !matchesTarget(target) { fail("Field changed · Retry") }
+    if draft.active, let target, !matchesTarget(target) { failForChangedField() }
     if pendingRetry && boundary() != target { fail("Field changed", discard: true) }
     verifySoon()
   }

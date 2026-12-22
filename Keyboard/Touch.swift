@@ -328,6 +328,6 @@ extension Board {
     shiftKey?.setImage(
       UIImage(systemName: caps ? "capslock.fill" : shifted ? "shift.fill" : "shift"), for: .normal)
     shiftKey?.tintColor = shifted ? .black : .label
-    shiftKey?.face.backgroundColor = shifted ? .white : letterColor
+    shiftKey?.face.backgroundColor = shifted ? .white : modifierColor
   }
 }

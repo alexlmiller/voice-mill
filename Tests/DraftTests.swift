@@ -47,12 +47,45 @@ import Foundation
       let p = UITextDocumentProxy()
       let edge = Boundary(field: p.field, before: p.left, after: " tomorrow")
       let draft = InlineDraft()
-      let limit = String(repeating: "a", count: 140)
+      let limit = String(repeating: "a", count: InlineDraft.inlineLimit)
       draft.show(limit, proxy: p, target: edge)
       draft.show(limit + "b", proxy: p, target: edge)
       precondition(p.writes == 1 && p.mark == " " + limit)
       draft.end(p)
       precondition(p.left == "Call" && !draft.active && p.mark.isEmpty)
+    }
+    // Sending from an empty field (e.g. tapping iMessage Send while recording)
+    // clears the exposed marked text back to "". base() must detect the send
+    // and refuse re-insertion instead of matching the initial empty boundary.
+    do {
+      let p = UITextDocumentProxy()
+      p.left = ""
+      p.documentContextAfterInput = ""
+      p.exposesMark = true
+      let edge = Boundary(field: p.field, before: "", after: "")
+      let draft = InlineDraft()
+      draft.show("On my way now", proxy: p, target: edge)
+      precondition(draft.base(p, target: edge) == "")
+      p.mark = ""
+      p.left = ""
+      precondition(draft.base(p, target: edge) == nil)
+      draft.end(p)
+      precondition(p.writes == 1 && !draft.active)
+    }
+    // Long inline draft where host exposes only a trailing window of context.
+    do {
+      let p = UITextDocumentProxy()
+      p.left = ""
+      p.documentContextAfterInput = ""
+      p.exposesMark = true
+      let edge = Boundary(field: p.field, before: "", after: "")
+      let draft = InlineDraft()
+      let longText = String(repeating: "word ", count: 60)
+      draft.show(longText, proxy: p, target: edge)
+      p.mark = String(longText.suffix(120))
+      precondition(draft.base(p, target: edge) == "")
+      p.mark = ""
+      precondition(draft.base(p, target: edge) == nil)
     }
     for change: (UITextDocumentProxy) -> Void in [
       { $0.field = UUID() }, { $0.selectedText = "x" }, { $0.left = "Other" },

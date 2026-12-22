@@ -58,8 +58,14 @@ struct Dashboard: View {
     NavigationStack {
       List {
         if needsSetup {
-          Section("Setup") {
+          Section {
             setupRows
+          } header: {
+            Text("Setup")
+          } footer: {
+            Text(
+              "To switch keyboards, tap \(Image(systemName: "globe")) at the bottom-left (or hold it) and choose Voice Mill."
+            )
           }
         }
 
@@ -421,8 +427,14 @@ struct Dashboard: View {
         Text("Off by default. Enables a 30-second post-dictation feedback bar and records only local counts and timings.")
       }
 
-      Section("Setup & permissions") {
+      Section {
         setupRows
+      } header: {
+        Text("Setup & permissions")
+      } footer: {
+        Text(
+          "To switch keyboards, tap \(Image(systemName: "globe")) at the bottom-left (or hold it) and choose Voice Mill."
+        )
       }
     }
     .navigationTitle("Advanced")
@@ -688,15 +700,63 @@ private struct TryKeyboardSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Binding var text: String
   @FocusState private var focused: Bool
+  @State private var marker = PracticeRound.tryPrefix + UUID().uuidString
+  @State private var keyboardAdded = false
+  @State private var voiceMillConnected = false
+  @State private var settled = false
+
+  private var showSwitchGuide: Bool { !voiceMillConnected && settled }
 
   var body: some View {
     NavigationStack {
       Form {
         Section {
-          TextField("Type or tap the mic", text: $text, axis: .vertical)
+          TextField("Type or tap the teal mic", text: $text, axis: .vertical)
+            .textContentType(UITextContentType(rawValue: marker))
             .lineLimit(3...8)
             .focused($focused)
             .privacySensitive()
+        } footer: {
+          if voiceMillConnected {
+            Label("Voice Mill is active — tap the teal mic to dictate.", systemImage: "checkmark.circle.fill")
+              .foregroundStyle(.tint)
+              .font(.footnote)
+          }
+        }
+        if showSwitchGuide {
+          Section {
+            VStack(alignment: .leading, spacing: 8) {
+              Label(
+                keyboardAdded ? "Switch to the Voice Mill keyboard" : "Add the Voice Mill keyboard first",
+                systemImage: keyboardAdded ? "globe" : "keyboard.badge.exclamationmark"
+              )
+              .font(.subheadline.weight(.semibold))
+              if keyboardAdded {
+                Text(
+                  "Tap \(Image(systemName: "globe")) at the bottom-left (or press and hold it) and choose Voice Mill. Already on Voice Mill? Turn on Allow Full Access in Settings."
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+              } else {
+                Text(
+                  "Go to Settings → General → Keyboard → Keyboards, add Voice Mill, and turn on Allow Full Access."
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+              }
+              Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                  UIApplication.shared.open(url)
+                }
+              } label: {
+                Label("Open Settings", systemImage: "gear")
+                  .font(.footnote.weight(.medium))
+              }
+              .buttonStyle(.bordered)
+              .controlSize(.small)
+            }
+            .padding(.vertical, 4)
+          }
         }
       }
       .navigationTitle("Try Voice Mill")
@@ -706,8 +766,41 @@ private struct TryKeyboardSheet: View {
           Button("Done") { dismiss() }
         }
       }
-      .onAppear { focused = true }
+      .onAppear {
+        refreshInstalled()
+        Vault.save(PracticeRound.tryConnectedKey, String?.none)
+        focused = true
+      }
+      .onDisappear {
+        if (Vault.read(PracticeRound.tryConnectedKey, initial: String?.none) ?? nil) == marker {
+          Vault.save(PracticeRound.tryConnectedKey, String?.none)
+        }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: UITextInputMode.currentInputModeDidChangeNotification)) { _ in
+        checkConnection()
+      }
+      .task {
+        let started = ProcessInfo.processInfo.systemUptime
+        while !Task.isCancelled {
+          checkConnection()
+          if !settled && (voiceMillConnected || ProcessInfo.processInfo.systemUptime - started >= 0.45) {
+            settled = true
+          }
+          let delay: Int = voiceMillConnected ? 500 : 150
+          do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+        }
+      }
     }
+  }
+
+  private func refreshInstalled() {
+    let keyboardID = AppIdentity.base + ".keyboard"
+    let installed = (UserDefaults.standard.array(forKey: "AppleKeyboards") as? [String]) ?? []
+    keyboardAdded = installed.contains(keyboardID)
+  }
+
+  private func checkConnection() {
+    voiceMillConnected = (Vault.read(PracticeRound.tryConnectedKey, initial: String?.none) ?? nil) == marker
   }
 }
 

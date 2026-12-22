@@ -35,6 +35,16 @@ final class Board: UIView, UIInputViewAudioFeedback {
   let letterColor = UIColor {
     $0.userInterfaceStyle == .dark ? UIColor(white: 0.267, alpha: 1) : .white
   }
+  let modifierColor = UIColor {
+    $0.userInterfaceStyle == .dark
+      ? UIColor(red: 0.16, green: 0.21, blue: 0.21, alpha: 1)
+      : UIColor(red: 0.81, green: 0.85, blue: 0.85, alpha: 1)
+  }
+  private let micColor = UIColor {
+    $0.userInterfaceStyle == .dark
+      ? UIColor(red: 0.07, green: 0.56, blue: 0.50, alpha: 1)
+      : UIColor(red: 0.01, green: 0.42, blue: 0.38, alpha: 1)
+  }
   var onKey: ((String) -> Void)?
   private(set) var lastTapPoint: CGPoint?
   private(set) var spatialBoxes = [Character: CGRect]()
@@ -81,7 +91,8 @@ final class Board: UIView, UIInputViewAudioFeedback {
     let primary = returnTitle != nil || web
     key.isEnabled = !active && returnEnabled
     key.tintColor = !returnEnabled ? .tertiaryLabel : primary ? .white : .label
-    key.face.backgroundColor = !returnEnabled ? .label.withAlphaComponent(0.15) : primary ? .systemBlue : letterColor
+    key.face.backgroundColor =
+      !returnEnabled ? modifierColor.withAlphaComponent(0.55) : primary ? .systemBlue : modifierColor
   }
   private var returnIcon: String {
     switch action {
@@ -158,8 +169,32 @@ final class Board: UIView, UIInputViewAudioFeedback {
   private var repeating: Timer?
   private let mic = BoardKey(type: .custom)
   private var busy = false
+  private var recording = false
   var typingTest = false {
-    didSet { mic.isEnabled = !typingTest && !busy }
+    didSet { styleMic() }
+  }
+  private func styleMic() {
+    let enabled = !typingTest && !busy
+    mic.isEnabled = enabled
+    if recording {
+      mic.face.backgroundColor = .systemRed
+      mic.tintColor = .white
+      mic.setImage(
+        UIImage(
+          systemName: "stop.fill",
+          withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)),
+        for: .normal)
+      mic.accessibilityLabel = "Stop dictation"
+    } else {
+      mic.face.backgroundColor = enabled ? micColor : micColor.withAlphaComponent(0.35)
+      mic.tintColor = enabled ? .white : .white.withAlphaComponent(0.75)
+      mic.setImage(
+        UIImage(
+          systemName: "mic.fill",
+          withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)),
+        for: .normal)
+      mic.accessibilityLabel = "Dictate"
+    }
   }
   private let switcher = BoardKey(type: .custom)
   let status = UILabel()
@@ -219,8 +254,8 @@ final class Board: UIView, UIInputViewAudioFeedback {
     configureTouch()
     switcher.setImage(UIImage(systemName: "globe"), for: .normal)
     switcher.tintColor = .label
-    switcher.face.backgroundColor = letterColor
-    mic.face.backgroundColor = letterColor
+    switcher.face.backgroundColor = modifierColor
+    styleMic()
     switcher.accessibilityLabel = "Next keyboard"
     switcher.addTarget(self, action: #selector(globe(_:event:)), for: .allTouchEvents)
     addSubview(switcher)
@@ -243,16 +278,10 @@ final class Board: UIView, UIInputViewAudioFeedback {
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  func showTranscript(_ text: String) {
-    status.adjustsFontSizeToFitWidth = false
-    status.lineBreakMode = .byTruncatingHead
-    status.textAlignment = .right
-    status.text = String(text.suffix(InlineDraft.inlineLimit)).replacingOccurrences(of: "\n", with: " ")
-  }
-
   func show(_ message: String, recording: Bool = false, busy: Bool = false, feedback: Bool = false)
   {
     active = recording || busy
+    self.recording = recording
     if active {
       if page == 3 || search != nil { resetPage() }
       clearTouches()
@@ -269,14 +298,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
     setNeedsLayout()
     status.textColor = active ? .label : .secondaryLabel
     self.busy = busy
-    mic.isEnabled = !typingTest && !busy
-    mic.tintColor = recording ? .systemRed : accent
-    mic.setImage(
-      UIImage(
-        systemName: recording ? "stop.circle.fill" : "mic.fill",
-        withConfiguration: UIImage.SymbolConfiguration(
-          pointSize: recording ? 24 : 20, weight: .medium)), for: .normal)
-    mic.accessibilityLabel = recording ? "Stop dictation" : "Dictate"
+    styleMic()
     keys.flatMap { $0 }.forEach {
       if $0.0 !== mic && $0.0 !== switcher { $0.0.isEnabled = !active }
     }
@@ -498,7 +520,9 @@ final class Board: UIView, UIInputViewAudioFeedback {
             self, action: #selector(keyUp(_:)),
             for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
         }
-        b.face.backgroundColor = text == "shift" && shifted ? .white : letterColor
+        let isModifier = ["shift", "delete", "123", "ABC", "#+=", "emoji", "search", "exit"].contains(text)
+        b.face.backgroundColor =
+          text == "shift" && shifted ? .white : isModifier ? modifierColor : letterColor
         b.tintColor = text == "shift" && shifted ? .black : .label
         b.setTitleColor(.label, for: .normal)
         b.titleLabel?.font = b is Letter ? letterFont : .systemFont(ofSize: text.count == 1 ? 20 : 16)
@@ -507,15 +531,20 @@ final class Board: UIView, UIInputViewAudioFeedback {
         if text == "space" {
           b.accessibilityLabel = "space"
           let mark = UILabel()
-          mark.text = "A"
-          mark.textColor = .quaternaryLabel
-          mark.font = .systemFont(ofSize: 12, weight: .medium, width: .compressed)
+          mark.text = "Voice Mill"
+          mark.textColor = .tertiaryLabel
+          mark.font = .systemFont(ofSize: 14, weight: .regular)
+          mark.textAlignment = .center
+          mark.adjustsFontSizeToFitWidth = true
+          mark.minimumScaleFactor = 0.72
           mark.isAccessibilityElement = false
           mark.translatesAutoresizingMaskIntoConstraints = false
           b.face.addSubview(mark)
           NSLayoutConstraint.activate([
-            mark.trailingAnchor.constraint(equalTo: b.face.trailingAnchor, constant: -5),
-            mark.bottomAnchor.constraint(equalTo: b.face.bottomAnchor, constant: -4),
+            mark.leadingAnchor.constraint(greaterThanOrEqualTo: b.face.leadingAnchor, constant: 6),
+            mark.trailingAnchor.constraint(lessThanOrEqualTo: b.face.trailingAnchor, constant: -6),
+            mark.centerXAnchor.constraint(equalTo: b.face.centerXAnchor),
+            mark.centerYAnchor.constraint(equalTo: b.face.centerYAnchor),
           ])
         } else if let icon = glyphs[text] {
           b.setImage(UIImage(systemName: icon), for: .normal)
