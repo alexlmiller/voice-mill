@@ -79,9 +79,11 @@
 				<key>OTHER_SWIFT_FLAGS</key>
 				<string>$(inherited) -D FORMAT_CONTEXT_ONLY</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
-				<string>org.example.voicemill</string>
+				<string>$(VOICEMILL_BASE_ID)</string>
 				<key>PRODUCT_NAME</key>
 				<string>VoiceMill</string>
+				<key>PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]</key>
+				<string>$(VOICEMILL_PROFILE_APP)</string>
 			</dict>
 			<key>isa</key>
 			<string>XCBuildConfiguration</string>
@@ -359,9 +361,11 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -lc++ -lz -framework Accelerate -framework CoreML</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
-				<string>org.example.voicemill.keyboard</string>
+				<string>$(VOICEMILL_BASE_ID).keyboard</string>
 				<key>PRODUCT_NAME</key>
 				<string>VoiceMillKeyboard</string>
+				<key>PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]</key>
+				<string>$(VOICEMILL_PROFILE_KEYBOARD)</string>
 				<key>SKIP_INSTALL</key>
 				<string>YES</string>
 			</dict>
@@ -655,9 +659,11 @@
 				<key>OTHER_SWIFT_FLAGS</key>
 				<string>$(inherited) -D FORMAT_CONTEXT_ONLY</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
-				<string>org.example.voicemill</string>
+				<string>$(VOICEMILL_BASE_ID)</string>
 				<key>PRODUCT_NAME</key>
 				<string>VoiceMill</string>
+				<key>PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]</key>
+				<string>$(VOICEMILL_PROFILE_APP)</string>
 			</dict>
 			<key>isa</key>
 			<string>XCBuildConfiguration</string>
@@ -1123,9 +1129,11 @@
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
-				<string>org.example.voicemill.speech</string>
+				<string>$(VOICEMILL_BASE_ID).speech</string>
 				<key>PRODUCT_NAME</key>
 				<string>VoiceMillSpeech</string>
+				<key>PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]</key>
+				<string>$(VOICEMILL_PROFILE_SPEECH)</string>
 				<key>SKIP_INSTALL</key>
 				<string>YES</string>
 			</dict>
@@ -1472,9 +1480,11 @@
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
-				<string>org.example.voicemill.speech</string>
+				<string>$(VOICEMILL_BASE_ID).speech</string>
 				<key>PRODUCT_NAME</key>
 				<string>VoiceMillSpeech</string>
+				<key>PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]</key>
+				<string>$(VOICEMILL_PROFILE_SPEECH)</string>
 				<key>SKIP_INSTALL</key>
 				<string>YES</string>
 			</dict>
@@ -1805,7 +1815,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>46</string>
+				<string>47</string>
 				<key>DEBUG_INFORMATION_FORMAT</key>
 				<string>dwarf</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -1830,6 +1840,18 @@
 				<string>5.0</string>
 				<key>TARGETED_DEVICE_FAMILY</key>
 				<string>1</string>
+				<key>VOICEMILL_BASE_ID</key>
+				<string>org.example.voicemill</string>
+				<key>VOICEMILL_PROFILE_APP</key>
+				<string></string>
+				<key>VOICEMILL_PROFILE_KEYBOARD</key>
+				<string></string>
+				<key>VOICEMILL_PROFILE_SPEECH</key>
+				<string></string>
+				<key>VOICEMILL_REPORT_RECIPIENT</key>
+				<string></string>
+				<key>VOICEMILL_TIME_ZONE</key>
+				<string>GMT</string>
 			</dict>
 			<key>isa</key>
 			<string>XCBuildConfiguration</string>
@@ -2486,9 +2508,11 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -lc++ -lz -framework Accelerate -framework CoreML</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
-				<string>org.example.voicemill.keyboard</string>
+				<string>$(VOICEMILL_BASE_ID).keyboard</string>
 				<key>PRODUCT_NAME</key>
 				<string>VoiceMillKeyboard</string>
+				<key>PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]</key>
+				<string>$(VOICEMILL_PROFILE_KEYBOARD)</string>
 				<key>SKIP_INSTALL</key>
 				<string>YES</string>
 			</dict>
@@ -2993,7 +3017,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>46</string>
+				<string>47</string>
 				<key>DEBUG_INFORMATION_FORMAT</key>
 				<string>dwarf-with-dsym</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -3018,6 +3042,18 @@
 				<string>5.0</string>
 				<key>TARGETED_DEVICE_FAMILY</key>
 				<string>1</string>
+				<key>VOICEMILL_BASE_ID</key>
+				<string>org.example.voicemill</string>
+				<key>VOICEMILL_PROFILE_APP</key>
+				<string></string>
+				<key>VOICEMILL_PROFILE_KEYBOARD</key>
+				<string></string>
+				<key>VOICEMILL_PROFILE_SPEECH</key>
+				<string></string>
+				<key>VOICEMILL_REPORT_RECIPIENT</key>
+				<string></string>
+				<key>VOICEMILL_TIME_ZONE</key>
+				<string>GMT</string>
 			</dict>
 			<key>isa</key>
 			<string>XCBuildConfiguration</string>

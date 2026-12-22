@@ -157,6 +157,7 @@ let oldSettings = try! JSONDecoder().decode(
 check(
   oldSettings.learning == nil && oldSettings.rules.first?.pronunciation == nil, "previous settings")
 check(oldSettings.livePreview == nil && Preferences().livePreview == nil, "preview defaults off")
+check(Preferences().tracking == false, "local tracking defaults off")
 for mode: PreviewMode? in [.parakeet, .apple, nil] {
   var choice = oldSettings
   choice.livePreview = mode

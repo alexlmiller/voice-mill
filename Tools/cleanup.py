@@ -2,15 +2,26 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
 import shutil
 
-APP = "org.example.voicemill"
+def configured_app():
+    if os.getenv("VOICEMILL_BASE_ID"):
+        return os.environ["VOICEMILL_BASE_ID"]
+    local_cfg = Path(__file__).resolve().parents[1] / ".local/config.json"
+    if local_cfg.is_file():
+        data = json.loads(local_cfg.read_text())
+        if data.get("bundle_id"):
+            return data["bundle_id"]
+    return "org.example.voicemill"
+
+APP = configured_app()
 CACHES = ("dd", "mac-cache")
 TESTS = ("check", "conventions", "drafts", "model-input", "practice", "report-tests",
-         "routing-tests", "format-tests", "taps", "voice-tests", "words", "touch", "shadow", "context-slips")
+         "routing-tests", "format-tests", "taps", "voice-tests", "words", "touch", "shadow", "spatial", "context-slips")
 
 
 def local(path):

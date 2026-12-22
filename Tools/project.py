@@ -19,10 +19,13 @@ for t in targets:
         CFBundleExecutable="$(EXECUTABLE_NAME)",CFBundleIdentifier="$(PRODUCT_BUNDLE_IDENTIFIER)",
         CFBundleInfoDictionaryVersion="6.0",CFBundleName="$(PRODUCT_NAME)",CFBundleDevelopmentRegion="en",
         CFBundlePackageType="APPL" if t=="App" else "XPC!")
+    info["VoiceMillBaseID"] = "$(VOICEMILL_BASE_ID)"
     if t!="Speech":
         info.update(NSMicrophoneUsageDescription="Voice Mill records when you tap the microphone and transcribes on this iPhone.")
-        info["VoiceMillAccessGroup"] = "$(AppIdentifierPrefix)" + base + ".shared"
-        entitlements = {"keychain-access-groups":["$(AppIdentifierPrefix)"+base+".shared"]}
+        info["VoiceMillAccessGroup"] = "$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared"
+        info["VoiceMillReportRecipient"] = "$(VOICEMILL_REPORT_RECIPIENT)"
+        info["VoiceMillTimeZone"] = "$(VOICEMILL_TIME_ZONE)"
+        entitlements = {"keychain-access-groups":["$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared"]}
         if t == "Keyboard":
             entitlements["inter-app-audio"] = True
         dump(t+"/Shared.entitlements",entitlements)
@@ -86,7 +89,8 @@ for t in targets:
             items.append(add(t+path,"BuildFile",fileRef=refs[path]))
         phases.append(add(t+kind,kind+"BuildPhase",files=items,buildActionMask=2147483647,runOnlyForDeploymentPostprocessing=0))
     deps=[]
-    settings=dict(PRODUCT_NAME=name(t),PRODUCT_BUNDLE_IDENTIFIER=base+("" if t=="App" else "."+t.lower()),INFOPLIST_FILE=t+"/Info.plist",LD_RUNPATH_SEARCH_PATHS="$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks")
+    settings=dict(PRODUCT_NAME=name(t),PRODUCT_BUNDLE_IDENTIFIER="$(VOICEMILL_BASE_ID)"+("" if t=="App" else "."+t.lower()),INFOPLIST_FILE=t+"/Info.plist",LD_RUNPATH_SEARCH_PATHS="$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks")
+    settings["PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]"]="$(VOICEMILL_PROFILE_"+t.upper()+")"
     if t!="Speech":
         settings["OTHER_LDFLAGS"]="$(inherited) -lc++ -lz -framework Accelerate -framework CoreML"
         settings["CODE_SIGN_ENTITLEMENTS"]=t+"/Shared.entitlements"
@@ -104,7 +108,7 @@ for t in targets:
     add(t,"NativeTarget",buildConfigurationList=config(t,settings),name=name(t),productName=name(t),productReference=uid(t+"product"),productType="com.apple.product-type."+("application" if t=="App" else "app-extension"),buildPhases=phases,buildRules=[],dependencies=deps)
 group=add("products","Group",children=products,name="Products",sourceTree="<group>")
 tree=add("tree","Group",children=list(refs.values())+[group],sourceTree="<group>")
-settings=dict(SDKROOT="iphoneos",IPHONEOS_DEPLOYMENT_TARGET="26.0",TARGETED_DEVICE_FAMILY="1",CLANG_ENABLE_MODULES="YES",SWIFT_VERSION="5.0",SWIFT_STRICT_CONCURRENCY="minimal",OTHER_SWIFT_FLAGS="$(inherited) -enable-bare-slash-regex -Xcc -DACCELERATE_NEW_LAPACK",CODE_SIGN_STYLE="Automatic",DEVELOPMENT_TEAM=team,MARKETING_VERSION="1.0",CURRENT_PROJECT_VERSION="46",ENABLE_USER_SCRIPT_SANDBOXING="YES")
+settings=dict(SDKROOT="iphoneos",IPHONEOS_DEPLOYMENT_TARGET="26.0",TARGETED_DEVICE_FAMILY="1",CLANG_ENABLE_MODULES="YES",SWIFT_VERSION="5.0",SWIFT_STRICT_CONCURRENCY="minimal",OTHER_SWIFT_FLAGS="$(inherited) -enable-bare-slash-regex -Xcc -DACCELERATE_NEW_LAPACK",CODE_SIGN_STYLE="Automatic",DEVELOPMENT_TEAM=team,MARKETING_VERSION="1.0",CURRENT_PROJECT_VERSION="47",ENABLE_USER_SCRIPT_SANDBOXING="YES",VOICEMILL_BASE_ID=base,VOICEMILL_TIME_ZONE="GMT",VOICEMILL_REPORT_RECIPIENT="",VOICEMILL_PROFILE_APP="",VOICEMILL_PROFILE_KEYBOARD="",VOICEMILL_PROFILE_SPEECH="")
 project=add("project","Project",buildConfigurationList=config("project",settings),compatibilityVersion="Xcode 14.0",developmentRegion="en",knownRegions=["en","Base"],mainGroup=tree,productRefGroup=group,projectDirPath="",projectRoot="",targets=list(map(uid,targets)))
 p=Path("VoiceMill.xcodeproj")
 p.mkdir(exist_ok=True)

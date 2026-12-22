@@ -53,5 +53,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).TranscriptionAUViewController</string>
 	</dict>
+	<key>VoiceMillBaseID</key>
+	<string>$(VOICEMILL_BASE_ID)</string>
 </dict>
 </plist>

@@ -7,7 +7,7 @@ enum PreviewMode: String, Codable, CaseIterable {
 }
 
 struct Preferences: Codable, Equatable {
-  var tracking = true
+  var tracking = false
   var reporting: Bool?
   // Optional for existing build 1 records.
   var autoCap: Bool?
@@ -27,6 +27,7 @@ struct Preferences: Codable, Equatable {
   var reviewNext: Bool?
   var keyBias: [String]?
   var layoutBias: [String: [String]]?
+  var layoutBiasDisabled: [String: Bool]?
   var haptics: Bool?
   var appleOnly: Bool?
   var useNemotron: Bool?
@@ -113,6 +114,20 @@ struct Metrics: Codable {
   }
 }
 
+enum AppIdentity {
+  static let base: String = {
+    if let id = Bundle.main.object(forInfoDictionaryKey: "VoiceMillBaseID") as? String,
+      !id.isEmpty, !id.hasPrefix("$(")
+    {
+      return id
+    }
+    if let env = ProcessInfo.processInfo.environment["VOICEMILL_BASE_ID"], !env.isEmpty {
+      return env
+    }
+    return "org.example.voicemill"
+  }()
+}
+
 // Keep learned spellings separate from exportable counters.
 #if !REPORT_TESTS
   enum Vault {
@@ -124,11 +139,11 @@ struct Metrics: Codable {
       var q: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrSynchronizable as String: false,
-        kSecAttrService as String: "org.example.voicemill", kSecAttrAccount as String: name,
+        kSecAttrService as String: AppIdentity.base, kSecAttrAccount as String: name,
       ]
       #if DEBUG && targetEnvironment(simulator)
         if CommandLine.arguments.contains("--report-probe") {
-          q[kSecAttrService as String] = "org.example.voicemill.test-report"
+          q[kSecAttrService as String] = AppIdentity.base + ".test-report"
         }
       #endif
       if let group = Bundle.main.object(forInfoDictionaryKey: "VoiceMillAccessGroup") as? String,

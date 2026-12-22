@@ -8,7 +8,14 @@ enum ReviewCalendar {
   static let retention = 16
   static var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
-    c.timeZone = TimeZone(secondsFromGMT: 0)!
+    let zoneName =
+      (Bundle.main.object(forInfoDictionaryKey: "VoiceMillTimeZone") as? String)
+      ?? ProcessInfo.processInfo.environment["VOICEMILL_TIME_ZONE"]
+    if let zoneName, !zoneName.isEmpty, !zoneName.hasPrefix("$("), let tz = TimeZone(identifier: zoneName) {
+      c.timeZone = tz
+    } else {
+      c.timeZone = TimeZone(secondsFromGMT: 0)!
+    }
     return c
   }
   static func day(_ date: Date = Date()) -> Int {
@@ -96,7 +103,7 @@ enum ReportBox {
   static let suite = HPKE.Ciphersuite.Curve25519_SHA256_ChachaPoly
   static let file = "VoiceMill.vmreport"
   static func context(_ day: Int?) -> Data {
-    Data(("org.example.voicemill.reports.v1/" + (day.map { String($0) } ?? "packet")).utf8)
+    Data((AppIdentity.base + ".reports.v1/" + (day.map { String($0) } ?? "packet")).utf8)
   }
   static func seal<T: Encodable>(_ value: T, to recipient: PublicKey, day: Int? = nil) throws
     -> Data

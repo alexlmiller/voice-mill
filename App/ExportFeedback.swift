@@ -23,7 +23,7 @@ struct ExportVoiceMillFeedback: AppIntent {
     case disabled, unavailable
     var errorDescription: String? {
       switch self {
-      case .disabled: return "Enable encrypted reports in Voice Mill’s Feedback tab."
+      case .disabled: return "Enable encrypted reports in Voice Mill’s Advanced settings."
       case .unavailable: return "Unlock this iPhone once after restarting, then try again."
       }
     }

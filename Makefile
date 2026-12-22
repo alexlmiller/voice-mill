@@ -1,16 +1,31 @@
+-include .local/local.mk
 UDID ?=
 SIM_DEST = $(if $(UDID),platform=iOS Simulator$(comma)id=$(UDID),generic/platform=iOS Simulator)
 comma := ,
 CORRECTION = Shared/Correction.swift Shared/SpokenNumbers.swift
+RELEASE_XCCONFIG = $(if $(wildcard .local/release.xcconfig),-xcconfig .local/release.xcconfig,)
+EXPORT_PLIST ?= $(if $(wildcard .local/Export-TestFlight.plist),.local/Export-TestFlight.plist,Tools/Export.plist)
+DUO_EXPORT_PLIST ?= .local/Export-Duo.plist
 BUILD = xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMill -jobs 5 -derivedDataPath .build/dd
-.PHONY: sim archive export test
+.PHONY: sim archive personal-archive export duo-export testflight-export test privacy-check
 sim:
 	$(BUILD) -configuration Debug -destination '$(SIM_DEST)' build
 archive: check-context
 	@! grep -Eq 'audio-test\.wav|apple-trace\.txt' VoiceMill.xcodeproj/project.pbxproj || { echo "Regenerate the project without the audio fixture"; exit 1; }
-	$(BUILD) -configuration Release -destination 'generic/platform=iOS' -archivePath .build/VoiceMill.xcarchive archive
+	$(BUILD) $(RELEASE_XCCONFIG) -configuration Release -destination 'generic/platform=iOS' -archivePath .build/VoiceMill.xcarchive archive
+personal-archive: check-context
+	@test -f .local/personal.xcconfig || { echo "Create .local/personal.xcconfig first (see README.md)"; exit 1; }
+	@! grep -Eq 'audio-test\.wav|apple-trace\.txt' VoiceMill.xcodeproj/project.pbxproj || { echo "Regenerate the project without the audio fixture"; exit 1; }
+	$(BUILD) -xcconfig .local/personal.xcconfig -configuration Release -destination 'generic/platform=iOS' -archivePath .build/VoiceMill.xcarchive archive
 export:
-	xcodebuild -exportArchive -archivePath .build/VoiceMill.xcarchive -exportPath .build/export -exportOptionsPlist Tools/Export.plist
+	xcodebuild -exportArchive -archivePath .build/VoiceMill.xcarchive -exportPath .build/export -exportOptionsPlist $(EXPORT_PLIST)
+duo-export:
+	@test -f "$(DUO_EXPORT_PLIST)" || { echo "Missing $(DUO_EXPORT_PLIST)"; exit 1; }
+	xcodebuild -exportArchive -archivePath .build/VoiceMill.xcarchive -exportPath .build/duo-export -exportOptionsPlist "$(DUO_EXPORT_PLIST)"
+testflight-export:
+	python3 -B Tools/testflight.py
+privacy-check:
+	python3 -B Tools/check-privacy.py
 test: report-test
 	mkdir -p .build
 	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Tests/main.swift -o .build/check
@@ -29,7 +44,7 @@ model:
 .PHONY: check-context
 check-context:
 	python3 -B Tests/context_probe.py Keyboard/English/context_model.bin
-check: check-context test input-test format-test
+check: privacy-check check-context test input-test format-test
 	python3 Tools/model.py
 	python3 Tools/model.py --nemotron
 	plutil -lint */Info.plist App/PrivacyInfo.xcprivacy */Shared.entitlements Tools/Export.plist VoiceMill.xcodeproj/project.pbxproj

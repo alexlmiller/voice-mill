@@ -1,4 +1,7 @@
 .build/
+.local/
+.worktrees/
+Local.xcconfig
 .DS_Store
 xcuserdata/
 *.xcuserstate

@@ -787,7 +787,7 @@ struct PracticeRound: Identifiable, Codable, Equatable {
   static let replyKey = "practice.reply.v1"
   static let speechReadyKey = "practice.speech-ready.v1"
   static let historyKey = "practice.scores.v1"
-  static let prefix = "org.example.voicemill.practice."
+  static var prefix: String { AppIdentity.base + ".practice." }
   static let prompts = [
     "Robin is on her way home.",
     "Is the keyboard working right now?",

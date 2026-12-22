@@ -38,6 +38,12 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>VoiceMillAccessGroup</key>
-	<string>$(AppIdentifierPrefix)org.example.voicemill.shared</string>
+	<string>$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared</string>
+	<key>VoiceMillBaseID</key>
+	<string>$(VOICEMILL_BASE_ID)</string>
+	<key>VoiceMillReportRecipient</key>
+	<string>$(VOICEMILL_REPORT_RECIPIENT)</string>
+	<key>VoiceMillTimeZone</key>
+	<string>$(VOICEMILL_TIME_ZONE)</string>
 </dict>
 </plist>

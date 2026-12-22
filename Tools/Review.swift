@@ -7,7 +7,7 @@ import Security
 enum ReviewKey {
   static let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
-    kSecAttrService as String: "org.example.voicemill.feedback",
+    kSecAttrService as String: AppIdentity.base + ".feedback",
     kSecAttrAccount as String: "recipient.v1",
   ]
   static func load(create: Bool = false) throws -> ReportBox.PrivateKey {

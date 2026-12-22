@@ -39,8 +39,9 @@ extension PracticeRound {
 
 struct PracticeView: View {
   @Binding var prefs: Preferences
+  private let mode: PracticeMode
+  private let embedded: Bool
   @State private var book = PracticeBook()
-  @State private var mode = PracticeMode.type
   @State private var round: PracticeRound?
   @State private var next: PracticeRound?
   @State private var layout: TypingLayout?
@@ -49,153 +50,213 @@ struct PracticeView: View {
   private var build: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
   private var results: [PracticeScore] { book.scores.filter { $0.mode == mode } }
 
+  init(prefs: Binding<Preferences>, initialMode: PracticeMode = .type, embedded: Bool = false) {
+    _prefs = prefs
+    self.mode = initialMode
+    self.embedded = embedded
+  }
+
   var body: some View {
-    NavigationStack {
-      List {
-        Picker("Test mode", selection: $mode) {
-          ForEach(PracticeMode.allCases, id: \.self) { m in
-            Label(m.rawValue, systemImage: m == .type ? "keyboard" : "mic").tag(m)
-          }
-        }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-        if let next {
-          let latest = book.latestRun(mode, build: build)
-          Section {
-            VStack(alignment: .leading, spacing: 14) {
-              if let latest, latest.scores.count == PracticeRound.prompts.count {
-                Label(
-                  "All \(latest.scores.count) phrases saved", systemImage: "checkmark.circle.fill"
-                )
-                .foregroundStyle(.tint)
-                ShareLink(item: latest.report) {
-                  Label("Share \(latest.scores.count) results", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).controlSize(.large)
-                Button("Start another set") { start(next) }
-                  .frame(maxWidth: .infinity).buttonStyle(.borderless)
-              } else {
-                Text(next.prompt).font(.title2.weight(.medium))
-                  .fixedSize(horizontal: false, vertical: true)
-                Button {
-                  start(next)
-                } label: {
-                  Label(
-                    next.index == 0
-                      ? "Start \(PracticeRound.prompts.count) phrases"
-                      : "Resume · \(next.index + 1) of \(PracticeRound.prompts.count)",
-                    systemImage: mode == .type ? "keyboard" : "waveform"
-                  )
-                  .frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).controlSize(.large)
-              }
-            }.padding(.vertical, 6)
-          } footer: {
-            Text(
-              mode == .type
-                ? "Each phrase saves the final text and, for unedited typing, the original taps."
-                : "Each completed dictation saves the recognized words, cleaned text and final field. Audio is never saved."
-            )
-          }
+    Group {
+      if embedded {
+        content
+          .navigationTitle(mode == .type ? "Typing calibration" : "Speech test")
+          .navigationBarTitleDisplayMode(.inline)
+      } else {
+        NavigationStack {
+          content
+            .navigationTitle("Typing calibration")
         }
-        if mode == .type, let layout {
-          let taps = book.tapErrors(
-            build: build, layout: layout, hand: prefs.hand ?? 0, wide: false)
-          if taps.units > 0 {
-            Section {
-              let rate = Double(taps.errors) / Double(taps.units)
-              LabeledContent("Tap errors · \(layout.label)") {
-                Text("\(taps.errors) / \(taps.units) · \(rate, format: .percent.precision(.fractionLength(1)))")
-                  .monospacedDigit()
-              }
-            } footer: {
-              Text("Counts letters and spaces before autocorrect on unedited phrases from this build and layout.")
-            }
-          }
-          let patterns = book.patterns(for: layout)
-          let calibrated = prefs.patterns(for: layout) != nil
-          Section {
-            LabeledContent(layout.label, value: "\(patterns.count) scored")
-            if patterns.recurring.isEmpty {
-              Label("No repeated key mix-ups yet", systemImage: "keyboard")
-            }
-            ForEach(patterns.recurring.prefix(5), id: \.code) { pair in
-              LabeledContent(label(pair.code), value: "\(pair.hits) slips in \(pair.count) rounds")
-            }
-            Toggle(
-              "Use my key patterns",
-              isOn: Binding(
-                get: { calibrated },
-                set: { prefs.setPatterns($0 ? patterns.boosts : nil, for: layout) })
-            ).disabled(!calibrated && patterns.boosts.isEmpty)
-          } header: {
-            Text("Key calibration")
-          } footer: {
-            Text(
-              "This iPhone learns each layout separately from up to 32 eligible typing samples. Personalization only affects unknown words."
-            )
-          }
+      }
+    }
+    .background(DisplayReader(layout: $layout))
+    .onAppear { load() }
+    .fullScreenCover(item: $round, onDismiss: plan) { first in
+      PracticeEditor(round: first, build: build, save: save, prepare: prepare)
+    }
+    .confirmationDialog("Reset all calibration history and learned key patterns?", isPresented: $confirm) {
+      Button("Reset calibration", role: .destructive) {
+        if Vault.save(PracticeRound.requestKey, PracticeRound?.none),
+          Vault.save(PracticeRound.replyKey, PracticeReply?.none),
+          Vault.save(PracticeRound.speechReadyKey, UUID?.none),
+          Vault.save(PracticeRound.historyKey, PracticeBook())
+        {
+          book = PracticeBook()
+          plan()
+          prefs.keyBias = nil
+          prefs.layoutBias = nil
+          prefs.layoutBiasDisabled = nil
+          Vault.save(Vault.spatial, SpatialProfiles())
+        } else {
+          problem = true
         }
-        if !results.isEmpty {
-          Section("Recent tests") {
-            ForEach(results.prefix(10)) { row in
-              NavigationLink {
-                List {
-                  if row.comparison == nil {
-                    Section { Text(row.prompt).font(.headline) }
-                  }
-                  Section { PracticeDetails(score: row) }
-                }.navigationTitle("Build \(row.build)")
+      }
+    }
+    .alert("Could not access calibration history", isPresented: $problem) {
+      Button("Retry") { load() }
+    }
+  }
+
+  private var content: some View {
+    List {
+      if let next {
+        let latest = book.latestRun(mode, build: build)
+        Section {
+          VStack(alignment: .leading, spacing: 14) {
+            if let latest, latest.scores.count == PracticeRound.prompts.count {
+              Label(
+                "All \(latest.scores.count) phrases saved", systemImage: "checkmark.circle.fill"
+              )
+              .foregroundStyle(.tint)
+              Button {
+                start(next)
               } label: {
+                HStack(spacing: 8) {
+                  Image(systemName: mode == .type ? "keyboard" : "waveform")
+                  Text(mode == .type ? "Calibrate again" : "Start another set")
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+              }.buttonStyle(.borderedProminent).controlSize(.large)
+              ShareLink(item: latest.report) {
+                HStack(spacing: 8) {
+                  Image(systemName: "square.and.arrow.up")
+                  Text("Share \(latest.scores.count) results")
+                }
+                .frame(maxWidth: .infinity)
+              }.buttonStyle(.bordered)
+            } else {
+              if mode == .type, let layout {
+                let count = book.patterns(for: layout).count
                 HStack {
-                  Text("Phrase \(row.index+1) · Build \(row.build)")
+                  Text(layout.label).font(.subheadline.weight(.medium))
                   Spacer()
-                  Text(row.interrupted ? "Partial" : "\(row.accuracy)%").monospacedDigit()
-                    .foregroundStyle(.secondary)
+                  if count > 0 {
+                    Text("\(count) phrases").font(.subheadline).foregroundStyle(.secondary)
+                      .monospacedDigit()
+                  }
                 }
               }
+              Button {
+                start(next)
+              } label: {
+                HStack(spacing: 8) {
+                  Image(systemName: mode == .type ? "keyboard" : "waveform")
+                  Text(
+                    next.index == 0
+                      ? (mode == .type ? "Start typing calibration" : "Start \(PracticeRound.prompts.count) phrases")
+                      : "Resume · \(next.index + 1) of \(PracticeRound.prompts.count)"
+                  )
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+              }.buttonStyle(.borderedProminent).controlSize(.large)
             }
-          }
+          }.padding(.vertical, 6)
         }
-        Section {
-          if !book.scores.isEmpty {
-            ShareLink(item: book.report) {
-              Label("Share calibration summary", systemImage: "square.and.arrow.up")
-            }
-            Button("Clear calibration", role: .destructive) { confirm = true }
-          }
-        } footer: {
-          Text(
-            "The last 32 results stay on this iPhone. Sharing includes test text from both modes, timings and key mix-ups."
-          )
-        }
-      }.navigationTitle("Calibration")
-        .background(DisplayReader(layout: $layout))
-        .onAppear { load() }
-        .onChange(of: mode) { plan() }
-        .fullScreenCover(item: $round, onDismiss: plan) { first in
-          PracticeEditor(round: first, build: build, save: save, prepare: prepare)
-        }
-        .confirmationDialog("Clear all test text, scores and key patterns?", isPresented: $confirm)
-      {
-        Button("Clear calibration", role: .destructive) {
-          if Vault.save(PracticeRound.requestKey, PracticeRound?.none),
-            Vault.save(PracticeRound.replyKey, PracticeReply?.none),
-            Vault.save(PracticeRound.speechReadyKey, UUID?.none),
-            Vault.save(PracticeRound.historyKey, PracticeBook())
-          {
-            book = PracticeBook()
-            plan()
-            prefs.keyBias = nil
-            prefs.layoutBias = nil
-            Vault.save(Vault.spatial, SpatialProfiles())
+      }
+
+      if mode == .type, let layout {
+        let patterns = book.patterns(for: layout)
+        let calibrated = prefs.patterns(for: layout) != nil
+        Section("Personalization") {
+          Toggle(
+            "Adapt to my typing",
+            isOn: Binding(
+              get: { calibrated },
+              set: { on in
+                if on {
+                  prefs.layoutBiasDisabled?[layout.rawValue] = nil
+                  prefs.setPatterns(patterns.boosts, for: layout)
+                } else {
+                  var disabled = prefs.layoutBiasDisabled ?? [:]
+                  disabled[layout.rawValue] = true
+                  prefs.layoutBiasDisabled = disabled
+                  prefs.setPatterns(nil, for: layout)
+                }
+              })
+          ).disabled(!calibrated && patterns.boosts.isEmpty)
+          if patterns.recurring.isEmpty {
+            LabeledContent(
+              "Learned key patterns",
+              value: patterns.count > 0 ? "None needed" : "Not calibrated")
           } else {
-            problem = true
+            ForEach(patterns.recurring.prefix(5), id: \.code) { pair in
+              LabeledContent(label(pair.code), value: "\(pair.hits)×").monospacedDigit()
+            }
           }
         }
       }
-        .alert("Could not access calibration history", isPresented: $problem) {
-          Button("Retry") { load() }
+
+      if !results.isEmpty || !book.scores.isEmpty {
+        Section {
+          NavigationLink {
+            historyView
+          } label: {
+            LabeledContent("Calibration history", value: "\(results.count)")
+              .monospacedDigit()
+          }
+          Button("Reset calibration", role: .destructive) { confirm = true }
         }
+      }
     }
+  }
+
+  private var historyView: some View {
+    List {
+      if mode == .type, let layout {
+        let taps = book.tapErrors(
+          build: build, layout: layout, hand: prefs.hand ?? 0, wide: false)
+        if taps.units > 0 {
+          Section {
+            let rate = Double(taps.errors) / Double(taps.units)
+            LabeledContent("Raw tap errors · \(layout.label)") {
+              Text("\(taps.errors) / \(taps.units) · \(rate, format: .percent.precision(.fractionLength(1)))")
+                .monospacedDigit()
+            }
+          } footer: {
+            Text("Unedited phrases before autocorrect on this build and layout.")
+          }
+        }
+      }
+      if !results.isEmpty {
+        Section("Recent phrases") {
+          ForEach(results.prefix(10)) { row in
+            NavigationLink {
+              List {
+                if row.comparison == nil {
+                  Section { Text(row.prompt).font(.headline) }
+                }
+                Section { PracticeDetails(score: row) }
+              }.navigationTitle("Build \(row.build)")
+            } label: {
+              HStack {
+                Text("Phrase \(row.index + 1) · Build \(row.build)")
+                Spacer()
+                Text(row.interrupted ? "Partial" : "\(row.accuracy)%").monospacedDigit()
+                  .foregroundStyle(.secondary)
+              }
+            }
+          }
+        }
+      }
+      if !book.scores.isEmpty {
+        Section {
+          if let latest = book.latestRun(mode, build: build),
+            latest.scores.count == PracticeRound.prompts.count
+          {
+            ShareLink(item: latest.report) {
+              Label("Share \(latest.scores.count) results", systemImage: "square.and.arrow.up")
+            }
+          }
+          ShareLink(item: book.report) {
+            Label("Share calibration summary", systemImage: "square.and.arrow.up")
+          }
+        }
+      }
+    }
+    .navigationTitle("History")
+    .navigationBarTitleDisplayMode(.inline)
   }
 
   private func load() {
@@ -231,8 +292,11 @@ struct PracticeView: View {
     guard Vault.save(PracticeRound.historyKey, changed) else { return false }
     book = changed
     if let layout = score.signals?.layout {
+      let boosts = book.patterns(for: layout).boosts
       if prefs.patterns(for: layout) != nil {
-        prefs.setPatterns(book.patterns(for: layout).boosts, for: layout)
+        prefs.setPatterns(boosts, for: layout)
+      } else if !boosts.isEmpty && prefs.layoutBiasDisabled?[layout.rawValue] != true {
+        prefs.setPatterns(boosts, for: layout)
       }
       if let groups = score.signals?.tapGroups, !groups.isEmpty {
         var profiles = Vault.read(Vault.spatial, initial: SpatialProfiles()) ?? SpatialProfiles()

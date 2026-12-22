@@ -21,7 +21,7 @@ import Foundation
       precondition(Conventions.canEnd(value, after: ""))
     }
     for value in [
-      "", "  ", "no?", "wow!", "test.", "a,", "a:", "www.test", "example@domain.com",
+      "", "  ", "no?", "wow!", "test.", "a,", "a:", "www.test", "user@example.com",
       "https://site.org",
     ] { precondition(!Conventions.canEnd(value, after: "")) }
     precondition(!Conventions.canEnd("Foo", after: "bar"))
