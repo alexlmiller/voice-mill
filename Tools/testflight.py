@@ -54,16 +54,19 @@ def verify(ipa, cfg, *, internal=False):
                       target + " must not ship personal report recipient")
                 check(info.get("VoiceMillTimeZone", "GMT") == "GMT",
                       target + " must use neutral GMT timezone")
+            if not suffix:
                 for filename, expected in [
                     ("model.int8.onnx", "9d611f445fe4a46186080fe161be6059d87d72eb88d3a8cb00c1a06e83a6067e"),
                     ("bpe.vocab", "e118b7ad88c54db562517df49e1cffd4836d166c34fb190fd311d7f34eb238f5"),
                 ]:
                     check(hashlib.sha256((root / filename).read_bytes()).hexdigest() == expected,
                           target + " wrong formatting resource " + filename)
-            if not suffix:
                 check((root / "FormatNotices.txt").read_bytes() ==
                       (ROOT / ".build/formatter/FormatNotices.txt").read_bytes(), "Missing licenses")
             if suffix == ".keyboard":
+                for filename in ("model.int8.onnx", "bpe.vocab"):
+                    check(not (root / filename).exists(),
+                          target + " must not ship unused formatting resource " + filename)
                 check(hashlib.sha256((root / "English/context_model.bin").read_bytes()).hexdigest()
                       == "16aa7f82f71ab07e41f5f5d77e0f7298a35c09f45ebc429766af94b596f17ace",
                       "Wrong context model")
