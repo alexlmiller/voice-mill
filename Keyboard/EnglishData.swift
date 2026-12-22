@@ -16,7 +16,15 @@ enum EnglishData {
     }
     return data
   }
-  private static let following = pairs("word_followers")
+  private static let following: [String: [String]] = {
+    var out = [String: [String]]()
+    for (k, line) in pairs("word_followers") {
+      out[k] = line.split(separator: " ").compactMap {
+        $0.split(separator: ":", maxSplits: 1).first.map(String.init)
+      }
+    }
+    return out
+  }()
   // A consonant cluster alone can be ordinary English. Use the same
   // common vocabulary as the next-word bar to check its letter pairs.
   private static let commonPairs: Set<UInt16> = {
@@ -33,10 +41,15 @@ enum EnglishData {
       !commonPairs.contains(UInt16($0) << 8 | UInt16($1))
     }
   }
-  private static let frequent = pairs("frequent_pairs")
+  private static let frequent: [String: Set<String>] = {
+    var out = [String: Set<String>]()
+    for (k, line) in pairs("frequent_pairs") {
+      out[k] = Set(line.split(separator: " ").map(String.init))
+    }
+    return out
+  }()
   static func favors(_ word: String, over other: String, after previous: String) -> Bool {
-    guard let line = frequent[word + "/" + other] else { return false }
-    return line.split(separator: " ").contains(previous[...])
+    frequent[word + "/" + other]?.contains(previous) == true
   }
   static let phraseStarts = Set(lines("phrase_starts").map(String.init))
   private static let endings = pairs("strong_endings")
@@ -46,15 +59,18 @@ enum EnglishData {
   // Use the corpus order for spelling. The display list also contains
   // hand-picked suggestions, which aren't evidence for an automatic edit.
   static func continuations(_ word: String) -> [String] {
-    guard let line = following[word] else { return [] }
-    return line.split(separator: " ").compactMap {
-      $0.split(separator: ":", maxSplits: 1).first.map(String.init)
-    }
+    following[word] ?? []
   }
-  private static let emoji = pairs("emoji_predictions")
+  private static let emoji: [String: String] = {
+    var out = [String: String]()
+    for (k, line) in pairs("emoji_predictions") {
+      if let first = line.split(separator: " ").first { out[k] = String(first) }
+    }
+    return out
+  }()
   static func picture(_ typed: String) -> String? {
     guard typed.count >= 3 else { return nil }
-    return emoji[typed.lowercased()]?.split(separator: " ").first.map(String.init)
+    return emoji[typed.lowercased()]
   }
   // The corpus includes formal prose. Prefer conversational continuations
   // for a small set of common message openings, then use the ranked file.
@@ -66,10 +82,8 @@ enum EnglishData {
   ]
   static func followers(_ word: String) -> [String] {
     var choices = (conversational[word] ?? []).map { $0.lowercased() }
-    if let line = following[word] {
-      for item in line.split(separator: " ").prefix(8) {
-        if let candidate = item.split(separator: ":").first { choices.append(String(candidate)) }
-      }
+    if let items = following[word] {
+      choices.append(contentsOf: items.prefix(8))
     }
     return choices
   }
@@ -90,10 +104,9 @@ enum EnglishData {
       for word in ["I", "The", "I'm", "Hey", "How", "Thanks", "Can", "We", "Hello"] { add(word) }
     } else {
       for word in conversational[key] ?? [] { add(word) }
-      if let line = following[key], result.count < 3 {
-        for item in line.split(separator: " ") {
-          guard let word = item.split(separator: ":").first else { continue }
-          add(word == "i" || word.hasPrefix("i'") ? "I" + word.dropFirst() : String(word))
+      if let items = following[key], result.count < 3 {
+        for word in items {
+          add(word == "i" || word.hasPrefix("i'") ? "I" + word.dropFirst() : word)
           if result.count == 3 { break }
         }
       }

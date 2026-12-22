@@ -23,6 +23,7 @@ struct Preferences: Codable, Equatable {
     set { wideKeyGaps = newValue }
   }
   var autoFix: Bool?
+  var spatialDecoder: Bool?
   var reviewNext: Bool?
   var keyBias: [String]?
   var layoutBias: [String: [String]]?
@@ -117,6 +118,7 @@ struct Metrics: Codable {
   enum Vault {
     static let settings = "settings.v1"
     static let learned = "personal.v1"
+    static let spatial = "spatial.v1"
     static let stats = "counts.v1"
     private static func query(_ name: String) -> [String: Any] {
       var q: [String: Any] = [

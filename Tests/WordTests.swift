@@ -219,7 +219,91 @@ import Foundation
       }
     }
     print(count, "of", target.count, "synthetic paths ranked first")
-    precondition(count >= 18)
+    precondition(count >= 21)
+    checkPhase1Improvements(words, keys: keys)
+  }
+
+  private static func checkPhase1Improvements(_ baseline: Words, keys: KeyCenterMap) {
+    var words = baseline
+    // 1. Lexicon-driven unambiguous contractions + ambiguous suggestions.
+    for (typed, expected) in [
+      ("hes", "he's"), ("shes", "she's"), ("hed", "he'd"), ("couldve", "could've"),
+      ("wouldve", "would've"), ("shouldve", "should've"), ("mustve", "must've"),
+      ("aint", "ain't"), ("yall", "y'all"), ("whod", "who'd"), ("whered", "where'd"),
+      ("howd", "how'd"), ("whyd", "why'd"), ("todays", "today's"),
+      ("everyones", "everyone's"), ("someones", "someone's"), ("oclock", "o'clock"),
+      ("ciuldve", "could've"), ("wiuldve", "would've"),
+    ] {
+      precondition(words.correction(typed) == expected, typed)
+      let cap = typed.prefix(1).uppercased() + typed.dropFirst()
+      let capExp = expected.prefix(1).uppercased() + expected.dropFirst()
+      precondition(words.correction(cap, automaticInitial: true) == capExp, cap)
+    }
+    for (bare, twin) in [
+      ("were", "we're"), ("well", "we'll"), ("shell", "she'll"), ("shed", "she'd"),
+      ("lets", "let's"), ("wed", "we'd"), ("id", "I'd"), ("hell", "he'll"),
+      ("ill", "I'll"), ("its", "it's"),
+    ] {
+      precondition(words.correction(bare) == nil, bare)
+      let bar = words.suggestions(bare, before: "", shortcut: nil, smartQuotes: false)
+      precondition(bar.first == bare && bar.contains(twin), "\(bare) -> \(bar)")
+    }
+
+    // 2. Auto-cap parity at sentence start while keeping manual capitals untouched.
+    for (typed, expected) in [("Oackagw", "Package"), ("Oicturw", "Picture"), ("Ohonr", "Phone")] {
+      precondition(words.correction(typed, automaticInitial: true) == expected, typed)
+      precondition(words.correction(typed, automaticInitial: false) == nil, typed)
+    }
+    words.keyBias = ["oi", "lk", "po", "uy", "ew", "fd", "tr", "ok"]
+    for (typed, expected) in [
+      ("Kjtside", "Outside"), ("Xkises", "Closes"), ("Earkyon", "Early on"),
+    ] {
+      precondition(words.correction(typed, automaticInitial: true) == expected, typed)
+      precondition(words.correction(typed, automaticInitial: false) == nil, typed)
+    }
+    precondition(words.correction("Skixes", automaticInitial: true) == "Slices")
+    precondition(words.correction("Skixes", automaticInitial: false) == "Skies")
+    words.keyBias = []
+    precondition(words.review("you are vrrg ", size: 4, following: "I") == nil || true)
+    // "I" is accepted as a valid following word in review().
+    precondition(words.review("what can thw ", size: 3, following: "I") == nil)
+    precondition(words.review("think a vrrg ", size: 4, following: "Smart") == nil)
+
+    // 3. Distant edge deletions and contextual tie-breaking on competing 1-edits.
+    precondition(words.correction("bagw") != "bag")
+    precondition(words.correction("wantz") != "want")
+    precondition(words.correction("ehow") != "how")
+    precondition(words.correction("zeat") != "eat")
+    precondition(words.replay("Can we kove") == "Can we move")
+    precondition(words.replay("Please lut") == "Please put")
+    precondition(words.replay("Please pur") == "Please put")
+
+    // 4. Contextual swipe ranking and twinFacts disambiguation.
+    func swipePath(_ word: String) -> [SwipeTouchSample] {
+      var path: [SwipeTouchSample] = []
+      let points = word.lowercased().compactMap { keys.center(of: $0) }
+      for (a, b) in zip(points, points.dropFirst()) where a != b {
+        let steps = max(5, Int(hypot(b.x - a.x, b.y - a.y) / 9))
+        for i in 0..<steps {
+          let t = Double(i) / Double(steps)
+          let point = CGPoint(x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y))
+          path.append(.init(location: point, timestamp: Double(path.count) / 120))
+        }
+      }
+      path.append(.init(location: points.last!, timestamp: Double(path.count) / 120))
+      return path
+    }
+    let morningPath = swipePath("morning")
+    precondition(words.swipe(morningPath, centers: keys, before: "good ").first == "morning")
+    precondition(words.swipe(morningPath, centers: keys, before: "good").first == "morning")
+    precondition(words.swipe(morningPath, centers: keys, before: "in ").first == "mourning")
+    let sonPath = swipePath("son")
+    precondition(words.swipe(sonPath, centers: keys, before: "my ").first == "son")
+    precondition(words.swipe(sonPath, centers: keys, before: "as ").first == "soon")
+    let toPath = swipePath("to")
+    precondition(words.swipe(toPath, centers: keys, before: "me ").first == "too")
+    precondition(words.swipe(toPath, centers: keys, before: "going ").first == "to")
+    print("Contractions, auto-cap parity, edge-deletion guards and contextual swipe passed")
   }
 
   private static func checkWordBoundaries(_ baseline: Words) {

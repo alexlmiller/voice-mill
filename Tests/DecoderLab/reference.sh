@@ -13,6 +13,7 @@ cp Shared/{Feedback,Correction,Stats}.swift "$root/Shared/"
 cp Tests/{context_probe,touch_replay}.py "$root/Tests/"
 cp "$lab"/Build33/Keyboard/*.swift "$root/Keyboard/"
 cp "$lab"/Build33/Shared/*.swift "$root/Shared/"
+cp "$lab"/Build33/Vendor/Swipe/*.swift "$root/Vendor/Swipe/"
 (cd "$root" && shasum -a 256 -c "$lab/Build33/SHA256SUMS" >/dev/null)
 cd "$root"
 cp Keyboard/English/{context_model.bin,word_followers.txt,strong_endings.txt,frequent_pairs.txt,phrase_starts.txt,emoji_predictions.txt} English/

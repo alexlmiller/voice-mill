@@ -8,6 +8,7 @@ final class Typing {
     case none, its, edited
     // Only a length. The preceding word and space fit inside Tail.left.
     case review(Int)
+    case spatialReview(Int)
   }
 
   private struct Tail {
@@ -74,7 +75,9 @@ final class Typing {
   }
   func shadowPractice(_ input: PracticeTaps, control: PracticeReplay) -> ShadowReadings? {
     guard enabled, reviewNext, let words else { return nil }
-    return ShadowDecoder.decode(input, control: control, words: words)
+    let profile = spatialProfiles.profile(for: currentLayout)
+    return SpatialDecoder.shadowReadings(
+      input, control: control, words: words, profile: profile, autoCap: autoCap)
   }
   var onCorrection: ((PracticeTrace.Correction) -> Void)?
   // A letter after an accepted correction must not wait for a Keychain
@@ -104,6 +107,106 @@ final class Typing {
     words?.personalize(learned.entries.map(\.word), dictionary: dictionary)
   }
   private var last: Edit?
+  private var spatialEnabled = true
+  private var spatialProfiles = SpatialProfiles()
+  private var currentLayout: TypingLayout?
+  private var spatialBoxes = [Character: CGRect]()
+  private var spatialGrid: SpatialDecoder.Grid?
+  private var activePoints = [CGPoint?]()
+  private var pendingSpatial: SpatialDecoder.PendingWord?
+  private var bufferedSpatial = [String: TapOffset]()
+  private var bufferedSpatialCount = 0
+
+  private func rebuildSpatialGrid() {
+    guard spatialBoxes.count == 27 else {
+      spatialGrid = nil
+      return
+    }
+    spatialGrid = SpatialDecoder.Grid(
+      spatialBoxes, profile: spatialProfiles.profile(for: currentLayout))
+  }
+
+  func updateSpatialBoxes(_ boxes: [Character: CGRect]) {
+    guard boxes.count == 27, boxes != spatialBoxes else { return }
+    spatialBoxes = boxes
+    rebuildSpatialGrid()
+  }
+
+  func applyLayout(_ layout: TypingLayout?, patterns: [String]?) {
+    if layout != currentLayout {
+      flushSpatial()
+      currentLayout = layout
+      rebuildSpatialGrid()
+    }
+    applyPatterns(patterns)
+  }
+
+  // Safeguarded per-layout spatial offset learning: only high-confidence,
+  // unedited common dictionary words where every tap landed inside its own key.
+  private func recordSpatialObservation(word: String, points: [CGPoint?]) {
+    guard !practicing, learnEnabled, let layout = currentLayout, spatialBoxes.count == 27,
+      points.count == word.count, word.count >= 3
+    else { return }
+    var offsets = [(Character, Double, Double)]()
+    offsets.reserveCapacity(word.count)
+    for (ch, pt) in zip(word, points) {
+      guard let pt, let box = spatialBoxes[ch], box.width > 0, box.height > 0 else { return }
+      let nx = Double((pt.x - box.midX) / box.width)
+      let ny = Double((pt.y - box.midY) / box.height)
+      guard nx.isFinite, ny.isFinite, abs(nx) <= 0.55, abs(ny) <= 0.55 else { return }
+      offsets.append((ch, nx, ny))
+    }
+    for (ch, nx, ny) in offsets {
+      let region = SpatialProfile.region(for: ch)
+      guard !region.isEmpty else { continue }
+      var entry = bufferedSpatial[region] ?? TapOffset()
+      entry.n += 1
+      entry.dx += Int((100.0 * nx).rounded())
+      entry.dy += Int((100.0 * ny).rounded())
+      bufferedSpatial[region] = entry
+      bufferedSpatialCount += 1
+    }
+    if bufferedSpatialCount >= 30 {
+      flushSpatial(for: layout)
+    }
+  }
+
+  func flushSpatial(for layout: TypingLayout? = nil) {
+    let targetLayout = layout ?? currentLayout
+    guard !practicing, learnEnabled, let targetLayout, !bufferedSpatial.isEmpty else {
+      bufferedSpatial.removeAll(keepingCapacity: true)
+      bufferedSpatialCount = 0
+      return
+    }
+    let batch = bufferedSpatial
+    bufferedSpatial.removeAll(keepingCapacity: true)
+    bufferedSpatialCount = 0
+    let token = session
+    Self.learning.async { [weak self] in
+      guard let settings = Vault.read(Vault.settings, initial: Preferences()),
+        settings.learning != false,
+        var stored = Vault.read(Vault.spatial, initial: SpatialProfiles())
+      else { return }
+      stored.merge(batch, for: targetLayout)
+      guard Vault.save(Vault.spatial, stored) else { return }
+      DispatchQueue.main.async { [weak self, stored] in
+        guard let self, self.session == token, self.learnEnabled else { return }
+        self.spatialProfiles = stored
+        self.rebuildSpatialGrid()
+      }
+    }
+  }
+
+  func refreshSpatialProfile() {
+    guard learnEnabled || practicing else { return }
+    if let stored = Vault.read(Vault.spatial, initial: SpatialProfiles()) {
+      if stored != spatialProfiles {
+        spatialProfiles = stored
+        rebuildSpatialGrid()
+      }
+    }
+  }
+
   func applyPatterns(_ patterns: [String]?) {
     let updated = Set(patterns ?? [])
     guard words?.keyBias != updated else { return }
@@ -140,6 +243,7 @@ final class Typing {
     session = UUID()
     self.board = board
     enabled = prefs.autoFix ?? true
+    spatialEnabled = prefs.spatialDecoder ?? true
     reviewNext = prefs.reviewNext ?? true
     autoCap = prefs.autoCap ?? true
     predict = prefs.suggestions ?? true
@@ -151,6 +255,12 @@ final class Typing {
     learned =
       learnEnabled
       ? Vault.read(Vault.learned, initial: PersonalWords()) ?? PersonalWords() : PersonalWords()
+    spatialProfiles =
+      storage
+      ? Vault.read(Vault.spatial, initial: SpatialProfiles()) ?? SpatialProfiles()
+      : SpatialProfiles()
+    spatialBoxes = board.spatialBoxes
+    rebuildSpatialGrid()
     personalize()
     board.swipeEnabled = words != nil
   }
@@ -161,6 +271,8 @@ final class Typing {
     expiry?.invalidate()
     last = nil
     candidates = []
+    activePoints.removeAll(keepingCapacity: true)
+    pendingSpatial = nil
   }
   func clear() {
     resetEdit()
@@ -244,7 +356,8 @@ final class Typing {
   }
   private func typed(
     _ value: String, prior: String, after: String, field: UUID, proxy: UITextDocumentProxy,
-    carry: Carry = .none, automaticInitial: Bool = false
+    carry: Carry = .none, automaticInitial: Bool = false,
+    points: [CGPoint?] = [], pending: SpatialDecoder.PendingWord? = nil
   ) {
     let state = Edit.typed(
       Tail(
@@ -252,11 +365,15 @@ final class Typing {
         automaticInitial: automaticInitial))
     guard predict, value.first?.isLetter == true, let words else {
       remember(state)
+      activePoints = points
+      pendingSpatial = pending
       return
     }
     // Show the literal immediately. The lexicon and spelling search must
     // never stand between a key event and proxy.insertText.
     remember(state, [value])
+    activePoints = points
+    pendingSpatial = pending
     let previous = String(prior.suffix(64))
     let shortcut = shortcuts[value.lowercased()]
     let curly = smart && proxy.smartQuotesType != .no
@@ -347,7 +464,7 @@ final class Typing {
     }
     let before = p.documentContextBeforeInput ?? ""
     let after = p.documentContextAfterInput ?? ""
-    var choices = words.swipe(path, centers: centers)
+    var choices = words.swipe(path, centers: centers, before: before[...])
     // A rejected swipe must not eat the landing key.
     guard !choices.isEmpty else { return false }
     let capitalize = caps || shifted
@@ -366,12 +483,16 @@ final class Typing {
 
   // Return true only for events fully handled here. Ordinary keys still pass
   // through the controller's correction window.
-  func handle(_ key: String, proxy p: UITextDocumentProxy, tracking: Bool) -> Bool {
+  func handle(_ key: String, at point: CGPoint? = nil, proxy p: UITextDocumentProxy, tracking: Bool)
+    -> Bool
+  {
     guard !tracking, allowsWords(p), let id = KeyboardDocumentIdentifier.read(from: p) else {
       clear()
       return false
     }
     let previous = last
+    let previousPoints = activePoints
+    let previousPending = pendingSpatial
     resetEdit()
     defer { if last == nil && previous != nil { board?.offer([]) } }
     let before = p.documentContextBeforeInput ?? ""
@@ -381,10 +502,11 @@ final class Typing {
       case .typed(let span):
         guard let current = span.match(p), current.count > 1, p.autocorrectionType != .no
         else { return false }
+        let keptPoints = previousPoints.count == current.count ? Array(previousPoints.dropLast()) : []
         typed(
           String(current.dropLast()), prior: String(before.dropLast(current.count)),
           after: after, field: id, proxy: p, carry: span.carry == .its ? .its : .edited,
-          automaticInitial: span.automaticInitial)
+          automaticInitial: span.automaticInitial, points: keptPoints)
         return false
       case .corrected(let span, let original, _, let split):
         guard let typed = span.match(p) else { return false }
@@ -413,7 +535,7 @@ final class Typing {
       let space = before.last?.isWhitespace == true ? "" : " "
       p.insertText(space + key)
       if p.autocorrectionType != .no {
-        typed(key, prior: before + space, after: after, field: id, proxy: p)
+        typed(key, prior: before + space, after: after, field: id, proxy: p, points: [point])
       }
       return true
     }
@@ -425,17 +547,30 @@ final class Typing {
       let left: String
       var carry = Carry.none
       let automaticInitial: Bool
+      let nextPoints: [CGPoint?]
+      var carriedPending: SpatialDecoder.PendingWord?
       if case .typed(let span) = previous, let typed = span.match(p), typed.count < 22 {
         carry = span.carry
         automaticInitial = span.automaticInitial
         value = typed + key
         left = String(before.dropLast(typed.count))
+        nextPoints =
+          previousPoints.count == typed.count
+          ? previousPoints + [point] : Array(repeating: nil, count: typed.count) + [point]
+        if case .spatialReview = carry { carriedPending = previousPending }
       } else if before.last.map({ $0.isWhitespace || "([{\"“‘".contains($0) }) ?? true {
         if case .next(let span) = previous, span.carry != .none, span.match(p) != nil {
           carry = span.carry
+          if case .spatialReview = carry { carriedPending = previousPending }
+        } else if case .corrected(let span, _, let delim, _) = previous, delim == " ",
+          span.carry != .none, span.match(p) != nil
+        {
+          carry = span.carry
+          if case .spatialReview = carry { carriedPending = previousPending }
         }
         value = key
         left = before
+        nextPoints = [point]
         automaticInitial = first.isUppercase && board?.automaticShift == true
           && (p.autocapitalizationType ?? .sentences) == .sentences
       } else {
@@ -443,7 +578,7 @@ final class Typing {
       }
       typed(
         value, prior: left, after: after, field: id, proxy: p, carry: carry,
-        automaticInitial: automaticInitial)
+        automaticInitial: automaticInitial, points: nextPoints, pending: carriedPending)
       return false
     }
     guard key.count == 1, let delimiter = key.first, Conventions.commitsWord(delimiter) else {
@@ -452,7 +587,7 @@ final class Typing {
     guard case .typed(let span) = previous, var typed = span.match(p) else { return false }
     let shortcut = shortcuts[typed.lowercased()]
     guard enabled || shortcut != nil else { return false }
-    if key == " ", shortcut == nil, typed == "its" || typed == "Its" {
+    if !spatialEnabled, key == " ", shortcut == nil, typed == "its" || typed == "Its" {
       let cursor = Tail(field: id, prior: before + " ", word: "", after: after, carry: .its)
       remember(.next(cursor), next(typed, p))
       return false
@@ -470,6 +605,152 @@ final class Typing {
     {
       typed = String(before.suffix(typed.count + 4))
       proposed = phrase
+    } else if spatialEnabled, let words, let context = EnglishContext.bundled {
+      let grid = spatialGrid
+      let capDays = capitalizeDays(p)
+      let spatialOutcome: (replacement: String?, replaceSpan: String?, prevWord: Bool, deferPending: SpatialDecoder.PendingWord?) =
+        words.withPracticeLexicon { table, names in
+          var cfg = SpatialDecoder.Config.jointMerge
+          cfg.lookahead = canReview
+          cfg.merge = canReview
+          let decoder = SpatialDecoder(
+            table: table, context: context, names: names, config: cfg,
+            deadline: ProcessInfo.processInfo.systemUptime + 0.05)
+
+          let lower = typed.lowercased()
+          let curEligible = decoder.isEligible(typed, automaticInitial: span.automaticInitial)
+          let curTaps = curEligible ? decoder.tapCosts(for: lower, points: previousPoints, grid: grid) : []
+
+          // 1. Evaluate 1-word lookahead & extra-space merge for a preceding word.
+          var reusedOpts: [SpatialDecoder.Option]?
+          if canReview, case .spatialReview = span.carry, let pending = previousPending,
+            shortcuts[pending.lower] == nil, prior.hasSuffix(pending.emittedWord + " "),
+            span.match(p) == typed, p.documentContextBeforeInput == before
+          {
+            let leftForCur = Array(
+              (pending.historyBefore
+                + pending.emittedWord.lowercased().split(separator: " ").map(String.init))
+                .suffix(2))
+            let curOpts = curEligible ? decoder.shortlist(lower, taps: curTaps, left: leftForCur) : []
+            var (chosenFirst, pairScore) = decoder.choose(
+              lower: pending.lower, options: pending.options,
+              after: pending.historyBefore, next: curOpts)
+            let mergeResult = decoder.evaluateMerge(
+              pending: pending, nextWord: typed, nextOptions: curOpts,
+              chosenFirst: chosenFirst, pairScore: pairScore, grid: grid)
+            if let merged = mergeResult.merged {
+              let pair = pending.emittedWord + " " + typed
+              let finalMerged = capDays ? words.weekdayCapitalize(merged) : merged
+              return (finalMerged, pair, true, nil)
+            }
+            if !pending.didAutoCorrect {
+              if mergeResult.suppressFirst {
+                chosenFirst = pending.options.first(where: \.isLiteral) ?? chosenFirst
+              }
+              var renderedFirst = decoder.render(chosenFirst.text, rawWord: pending.rawWord)
+              if capDays { renderedFirst = words.weekdayCapitalize(renderedFirst) }
+              if renderedFirst != pending.rawWord {
+                let histAfterFirst = Array(
+                  (pending.historyBefore
+                    + renderedFirst.lowercased().split(separator: " ").map(String.init))
+                    .suffix(2))
+                var renderedSecond = typed
+                if curEligible {
+                  let secondOpts = decoder.shortlist(lower, taps: curTaps, left: histAfterFirst)
+                  let (chosenSecond, _) = decoder.choose(
+                    lower: lower, options: secondOpts, after: histAfterFirst, next: [])
+                  renderedSecond = decoder.render(chosenSecond.text, rawWord: typed)
+                } else if typed == "i" {
+                  renderedSecond = "I"
+                }
+                if capDays { renderedSecond = words.weekdayCapitalize(renderedSecond) }
+                let pair = pending.rawWord + " " + typed
+                return (renderedFirst + " " + renderedSecond, pair, true, nil)
+              }
+            }
+            reusedOpts = curOpts
+          }
+
+          // 2. Evaluate current word directly.
+          let hist = SpatialDecoder.historyTokens(from: prior)
+          if curEligible {
+            let opts = reusedOpts ?? decoder.shortlist(lower, taps: curTaps, left: hist)
+            let (chosen, _) = decoder.choose(lower: lower, options: opts, after: hist, next: [])
+            var rendered = decoder.render(chosen.text, rawWord: typed)
+            if capDays { rendered = words.weekdayCapitalize(rendered) }
+            if rendered != typed {
+              var mergePending: SpatialDecoder.PendingWord?
+              if canReview && span.carry != .edited && key == " "
+                && (table.spellingFrequency(of: Array(lower.utf8)) ?? 0) == 0
+              {
+                mergePending = SpatialDecoder.PendingWord(
+                  rawWord: typed, emittedWord: rendered, lower: lower,
+                  automaticInitial: span.automaticInitial, rawPoints: previousPoints,
+                  spacePoint: point, historyBefore: hist, options: opts, didAutoCorrect: true)
+              }
+              return (rendered, nil, false, mergePending)
+            }
+            if let nameFix = words.personalNameRepair(typed, automaticInitial: span.automaticInitial) {
+              return (nameFix, nil, false, nil)
+            }
+            if canReview && span.carry != .edited && key == " " {
+              let nextPending = SpatialDecoder.PendingWord(
+                rawWord: typed, emittedWord: typed, lower: lower,
+                automaticInitial: span.automaticInitial, rawPoints: previousPoints,
+                spacePoint: point, historyBefore: hist, options: opts, didAutoCorrect: false)
+              return (nil, nil, false, nextPending)
+            }
+            return (nil, nil, false, nil)
+          }
+          if typed == "i" {
+            return ("I", nil, false, nil)
+          }
+          if capDays {
+            let day = words.weekdayCapitalize(typed)
+            if day != typed { return (day, nil, false, nil) }
+          }
+          if let nameFix = words.personalNameRepair(typed, automaticInitial: span.automaticInitial) {
+            return (nameFix, nil, false, nil)
+          }
+          return (nil, nil, false, nil)
+        }
+
+      if let fix = spatialOutcome.replacement {
+        if let replaceSpan = spatialOutcome.replaceSpan { typed = replaceSpan }
+        proposed = fix
+        previousWord = spatialOutcome.prevWord
+        let carriedMerge = spatialOutcome.deferPending
+        let replacement =
+          smart && p.smartQuotesType != .no && shortcut == nil
+          ? proposed.replacingOccurrences(of: "'", with: "’") : proposed
+        let split = onCorrection != nil && shortcut == nil && !typed.contains(" ")
+          && replacement.contains(" ")
+        onCorrection?(.applied(split: split, previousWord: previousWord))
+        replace(typed, replacement + key, p)
+        let following = key == " " ? Array(next(replacement, p).prefix(2)) : []
+        let carry: Carry = carriedMerge != nil ? .spatialReview(replacement.count) : .none
+        remember(
+          .corrected(
+            Tail(
+              field: id, prior: String(before.dropLast(typed.count)), word: replacement + key,
+              after: after, carry: carry), typed, key, split: split),
+          ["Undo “" + typed + "”"] + following)
+        pendingSpatial = carriedMerge
+        return true
+      } else {
+        let lower = typed.lowercased()
+        if span.carry != .edited && typed == lower && words.isCommonDictionaryWord(lower) {
+          recordSpatialObservation(word: lower, points: previousPoints)
+        }
+        if let nextPending = spatialOutcome.deferPending {
+          let cursor = Tail(
+            field: id, prior: before + " ", word: "", after: after,
+            carry: .spatialReview(typed.count))
+          remember(.next(cursor), next(typed, p))
+          pendingSpatial = nextPending
+        }
+        return false
+      }
     } else if let correction = words?.correction(
       typed, before: prior, capitalizeDays: capitalizeDays(p),
       automaticInitial: span.automaticInitial)

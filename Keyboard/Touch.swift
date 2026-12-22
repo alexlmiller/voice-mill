@@ -190,7 +190,8 @@ extension Board {
   func clearTouches() {
     disarm()
     if moving { trackpad(false) }
-    pendingSpace = nil
+    pendingKey?.cancelPending()
+    pendingKey = nil
     touches.removeAll()
     tapOrder = TapOrder()
     gate.reset()
@@ -201,10 +202,15 @@ extension Board {
       b.face.backgroundColor = letterColor
     }
   }
+  func settlePending(at time: TimeInterval) {
+    guard !active, !moving, variantBar.isHidden else { return }
+    pendingKey?.settle(at: time)
+    settleTaps(at: time)
+  }
   func settleTaps(at time: TimeInterval) {
-    guard !active, variantBar.isHidden else { return }
+    guard !active, !moving, variantBar.isHidden else { return }
     let swipes = Set(touches.keys.filter { gate.isSwipe($0) })
-    for (id, letter) in tapOrder.settle(except: swipes) {
+    for (id, letter, point) in tapOrder.settleWithPoints(except: swipes) {
       if holding == id { disarm() }
       highlighted?.releaseLight()
       highlighted = nil
@@ -212,18 +218,17 @@ extension Board {
       gate.touchCancelled(id)
       touches[id] = nil
       gate.recordTap(at: time)
-      accessLetter(letter)
+      accessLetter(letter, at: point)
     }
   }
   func began(_ touch: UITouch, on key: Letter) {
-    guard !active else { return }
-    pendingSpace?.settleSpace(at: touch.timestamp)
+    guard !active, !moving else { return }
     let overlapping = !touches.isEmpty
-    settleTaps(at: touch.timestamp)
+    settlePending(at: touch.timestamp)
     pulse()
     let id = ObjectIdentifier(touch)
-    tapOrder.land(id, letter: key.letter)
     let point = touch.location(in: self)
+    tapOrder.land(id, letter: key.letter, at: point)
     onPracticeTouch?(point, key)
     touches[id] = [.init(location: point, timestamp: touch.timestamp)]
     gate.touchBegan(
@@ -238,7 +243,11 @@ extension Board {
     arm(touch, button: key, letter: preview.text ?? key.letter)
     let width = min(64, max(45, key.referenceFrame.width + 13))
     let x = min(max(key.referenceFrame.midX - width / 2, 1), bounds.width - width - 1)
-    preview.frame = CGRect(x: x, y: max(0, key.referenceFrame.minY - 48), width: width, height: 46)
+    let nextFrame = CGRect(x: x, y: max(0, key.referenceFrame.minY - 48), width: width, height: 46)
+    if preview.frame != nextFrame {
+      preview.frame = nextFrame
+      preview.layer.shadowPath = UIBezierPath(roundedRect: preview.bounds, cornerRadius: 10).cgPath
+    }
     preview.isHidden = false
   }
   func moved(_ touch: UITouch, samples: [UITouch]) {
@@ -264,7 +273,7 @@ extension Board {
   }
   func ended(_ touch: UITouch, on key: Letter, cancel: Bool) {
     let id = ObjectIdentifier(touch)
-    let pending = tapOrder.finish(id)
+    let pending = tapOrder.finishWithPoint(id)
     guard var path = touches.removeValue(forKey: id) else { return }
     if cancel { onPracticeCancel?() }
     if cancel || active { key.face.backgroundColor = letterColor } else { key.releaseLight() }
@@ -308,9 +317,9 @@ extension Board {
       }
     }
     gate.recordTap(at: touch.timestamp)
-    if let pending { accessLetter(pending) }
+    if let pending { accessLetter(pending.letter, at: pending.point) }
   }
-  func accessLetter(_ letter: String) { type(letter) }
+  func accessLetter(_ letter: String, at point: CGPoint? = nil) { type(letter, at: point) }
   func refreshCase() {
     for button in letters {
       button.setTitle(shifted ? button.letter.uppercased() : button.letter, for: .normal)

@@ -1,0 +1,238 @@
+import CoreGraphics
+import Foundation
+
+@main enum SpatialTests {
+  static var failures = 0
+  static func expect(_ cond: Bool, _ msg: String, file: StaticString = #file, line: UInt = #line) {
+    if !cond {
+      fputs("FAIL (\(line)): \(msg)\n", stderr)
+      failures += 1
+    }
+  }
+  static func defaultBoxes() -> [Character: CGRect] {
+    var boxes = [Character: CGRect]()
+    for g in LetterKeyLayout().defaultGeometry {
+      boxes[g.character] = g.frame
+    }
+    if let b = boxes["b"], let v = boxes["v"], let n = boxes["n"] {
+      let rowH = (boxes["a"]!.midY - boxes["q"]!.midY)
+      boxes[" "] = CGRect(
+        x: v.minX,
+        y: b.midY + rowH - b.height / 2,
+        width: (n.maxX - v.minX) * 1.4,
+        height: b.height)
+    }
+    return boxes
+  }
+
+  static func center(_ ch: Character, in boxes: [Character: CGRect]) -> CGPoint {
+    let f = boxes[ch]!
+    return CGPoint(x: f.midX, y: f.midY)
+  }
+
+  static func toward(
+    _ a: Character, _ b: Character, fraction: CGFloat, in boxes: [Character: CGRect]
+  ) -> CGPoint {
+    let pa = center(a, in: boxes)
+    let pb = center(b, in: boxes)
+    return CGPoint(x: pa.x + (pb.x - pa.x) * fraction, y: pa.y + (pb.y - pa.y) * fraction)
+  }
+
+  static func centeredPoints(for text: String, in boxes: [Character: CGRect]) -> [CGPoint?] {
+    text.lowercased().map { ch in
+      boxes[ch].map { CGPoint(x: $0.midX, y: $0.midY) }
+    }
+  }
+
+  static func main() throws {
+    let words = try Words(directory: URL(fileURLWithPath: "Keyboard/English"))
+    let lmData = try Data(
+      contentsOf: URL(fileURLWithPath: "Keyboard/English/context_model.bin"),
+      options: .alwaysMapped)
+    let context = EnglishContext(data: lmData)!
+    let boxes = defaultBoxes()
+    let grid = SpatialDecoder.Grid(boxes)!
+
+    // 1. SpatialProfile shrinkage, clamping, decay, layout isolation, and zero-text JSON.
+    var profile = SpatialProfile()
+    profile.observe(key: "a", normalizedX: 0.25, normalizedY: 0.10)
+    profile.observe(key: "a", normalizedX: 0.25, normalizedY: 0.10)
+    expect(profile.offset(for: "a") == (0, 0), "Below min observations must shrink to zero")
+    for _ in 0..<80 {
+      profile.observe(key: "a", normalizedX: 0.45, normalizedY: -0.45)
+    }
+    let off = profile.offset(for: "a")
+    expect(off.dx > 0.25 && off.dx <= 0.35, "Expected clamped positive dx, got \(off.dx)")
+    expect(off.dy < -0.25 && off.dy >= -0.35, "Expected clamped negative dy, got \(off.dy)")
+    // Outliers > 0.65 key-widths are rejected.
+    let beforeOutlier = profile.regions["asdfg"]!.n
+    profile.observe(key: "s", normalizedX: 0.85, normalizedY: 0.0)
+    expect(profile.regions["asdfg"]!.n == beforeOutlier, "Outliers must be ignored")
+    // Cap decay keeps weights bounded.
+    for _ in 0..<500 { profile.observe(key: "d", normalizedX: 0.10, normalizedY: 0.0) }
+    expect(profile.regions["asdfg"]!.n <= 400, "Profile count must stay capped")
+    // Layout isolation & zero-text serialization.
+    var profiles = SpatialProfiles()
+    profiles.merge(["asdfg": TapOffset(n: 40, dx: 800, dy: 0)], for: .outerPortrait)
+    expect(profiles.profile(for: .outerPortrait)?.offset(for: "a").dx ?? 0 > 0.05, "outerPortrait dx")
+    expect(profiles.profile(for: .innerLandscape) == nil, "Layouts must stay isolated")
+    let json = String(decoding: try JSONEncoder().encode(profiles), as: UTF8.self)
+    expect(!json.contains("hello") && !json.contains("word") && json.contains("outerPortrait"), "zero-text json")
+
+    // 2. TapOrder preserves exact landing CGPoint per touch under overlapping rollover.
+    var order = TapOrder<Int>()
+    let p1 = CGPoint(x: 11, y: 22)
+    let p2 = CGPoint(x: 88, y: 99)
+    order.land(1, letter: "t", at: p1)
+    let settled = order.settleWithPoints(except: [])
+    expect(settled.count == 1 && settled[0].1 == "t" && settled[0].2 == p1, "settled point mismatch")
+    order.land(2, letter: "h", at: p2)
+    let finished = order.finishWithPoint(2)
+    expect(finished?.letter == "h" && finished?.point == p2, "finished point mismatch")
+
+    // 3. SpatialDecoder core accuracy & safety gates.
+    func decode(
+      _ raw: String, points: [CGPoint?]? = nil, profile: SpatialProfile? = nil, online: Bool = true
+    ) -> String {
+      words.withPracticeLexicon { table, names in
+        let g = SpatialDecoder.Grid(boxes, profile: profile)!
+        let dec = SpatialDecoder(
+          table: table, context: context, names: names, config: .jointMerge,
+          deadline: ProcessInfo.processInfo.systemUptime + 2)
+        return online
+          ? dec.decodeOnline(raw, points: points, grid: g)
+          : dec.decodePhrase(raw, points: points, grid: g)
+      }
+    }
+
+    // Real-word boundary vs centered distinction: "cab" centered stays "cab";
+    // "cab" with b tapped toward n in "maybe we cab visit" becomes "can".
+    let cabPhrase = "maybe we cab visit"
+    let cabCentered = centeredPoints(for: cabPhrase, in: boxes)
+    expect(
+      decode(cabPhrase, points: cabCentered) == "maybe we cab visit",
+      "Centered real word 'cab' must not be rewritten, got: \(decode(cabPhrase, points: cabCentered))")
+    var cabBoundary = cabCentered
+    cabBoundary[11] = toward("b", "n", fraction: 0.48, in: boxes)
+    expect(
+      decode(cabPhrase, points: cabBoundary) == "maybe we can visit",
+      "Boundary-shifted 'cab' in context should become 'can', got: \(decode(cabPhrase, points: cabBoundary))")
+
+    // Contractions (unambiguous + contextual ambiguous), single-letter I, curated misspellings.
+    let c1 = decode("i dont think hes ready", points: centeredPoints(for: "i dont think hes ready", in: boxes))
+    expect(c1 == "I don't think he's ready", "contractions 1: \(c1)")
+    let c2 = decode("it couldve been better", points: centeredPoints(for: "it couldve been better", in: boxes))
+    expect(c2 == "it could've been better", "contractions 2: \(c2)")
+    let c3 = decode("this is definately right", points: centeredPoints(for: "this is definately right", in: boxes))
+    expect(c3 == "this is definitely right", "curated usual: \(c3)")
+    let c4 = decode("add the file and ill send it", points: centeredPoints(for: "add the file and ill send it", in: boxes))
+    expect(c4 == "add the file and I'll send it", "ambiguous ill->I'll: \(c4)")
+    let c5 = decode("he was feeling ill today", points: centeredPoints(for: "he was feeling ill today", in: boxes))
+    expect(c5 == "he was feeling ill today", "ambiguous ill control: \(c5)")
+    let c6 = decode("lets go to lunch", points: centeredPoints(for: "lets go to lunch", in: boxes))
+    expect(c6 == "let's go to lunch", "ambiguous lets->let's: \(c6)")
+    let c7 = decode("he lets the dog out", points: centeredPoints(for: "he lets the dog out", in: boxes))
+    expect(c7 == "he lets the dog out", "ambiguous lets control: \(c7)")
+    let c8 = decode("its going to rain", points: centeredPoints(for: "its going to rain", in: boxes))
+    expect(c8 == "it's going to rain", "ambiguous its->it's: \(c8)")
+    let c9 = decode("the dog wagged its tail", points: centeredPoints(for: "the dog wagged its tail", in: boxes))
+    expect(c9 == "the dog wagged its tail", "ambiguous its control: \(c9)")
+
+    // Duo Practice regressions: 2-letter 2-slip (kd->of), 4-letter OOV in context (aoup->soup),
+    // and space-for-bottom-row-letter merge (si day -> Sunday, mor ing -> morning).
+    let p9 = "a can of aoup and the rest kd what"
+    var p9Pts = centeredPoints(for: p9, in: boxes)
+    p9Pts[9] = toward("a", "s", fraction: 0.10, in: boxes)
+    p9Pts[27] = toward("k", "o", fraction: 0.25, in: boxes)
+    p9Pts[28] = toward("d", "f", fraction: 0.25, in: boxes)
+    let p9Out = decode(p9, points: p9Pts, online: true)
+    expect(p9Out == "a can of soup and the rest of what", "Duo aoup/kd regression: '\(p9Out)'")
+
+    let siPhrase = "the store closws early on si day"
+    var siPts = centeredPoints(for: siPhrase, in: boxes)
+    siPts[28] = CGPoint(x: boxes["n"]!.midX, y: boxes[" "]!.minY + boxes[" "]!.height * 0.15)
+    let siOut = words.withPracticeLexicon { table, names in
+      let dec = SpatialDecoder(
+        table: table, context: context, names: names, config: .jointMerge,
+        deadline: ProcessInfo.processInfo.systemUptime + 2)
+      return dec.decodeOnline(siPhrase, points: siPts, grid: grid, capitalizeDays: true)
+    }
+    expect(siOut == "the store closes early on Sunday", "Duo si day -> Sunday regression: '\(siOut)'")
+
+    // Short acronyms and texting shorthand protected.
+    for safe in ["send me tbd today", "we can gtg now", "call api here", "are u ready"] {
+      let out = decode(safe, points: centeredPoints(for: safe, in: boxes))
+      expect(out == safe, "Acronym/shorthand broke: '\(safe)' -> '\(out)'")
+    }
+
+    // 1-word lookahead on sentence-initial real-word boundary slip ("wad wondering").
+    let wadPhrase = "wad wondering if you saw it"
+    var wadPts = centeredPoints(for: wadPhrase, in: boxes)
+    wadPts[2] = toward("d", "s", fraction: 0.48, in: boxes)
+    let wadOut = decode(wadPhrase, points: wadPts, online: true)
+    expect(wadOut == "was wondering if you saw it", "Lookahead failed: '\(wadOut)'")
+
+    // Extra-space merge ("tomor row" -> "tomorrow", "to gether" -> "together").
+    let mergePhrase = "call me tomor row morning"
+    let mergeOut = decode(mergePhrase, points: centeredPoints(for: mergePhrase, in: boxes), online: true)
+    expect(mergeOut == "call me tomorrow morning", "Extra-space merge failed: '\(mergeOut)'")
+    let merge2 = decode("let us work to gether", points: centeredPoints(for: "let us work to gether", in: boxes), online: true)
+    expect(merge2 == "let us work together", "Extra-space merge 2 failed: '\(merge2)'")
+
+    // Space-graze split ("the greenbshirt", "i hatebbaking pies", "rapidlybrunning short").
+    for (raw, want) in [
+      ("the greenbshirt", "the green shirt"),
+      ("i hatebbaking pies", "I hate baking pies"),
+      ("rapidlybrunning short", "rapidly running short"),
+    ] {
+      let outNoPts = decode(raw, points: nil, online: true)
+      expect(outNoPts == want, "Space-graze split (no points) failed: '\(raw)' -> '\(outNoPts)'")
+      let outPts = decode(raw, points: centeredPoints(for: raw, in: boxes), online: true)
+      expect(outPts == want, "Space-graze split (with points) failed: '\(raw)' -> '\(outPts)'")
+    }
+
+    // Personal spatial profile shifts systematic offset back onto intended keys.
+    var rightBiased = SpatialProfile()
+    for ch in "abcdefghijklmnopqrstuvwxyz" {
+      for _ in 0..<80 { rightBiased.observe(key: ch, normalizedX: 0.30, normalizedY: 0.0) }
+    }
+    let personalPhrase = "in yhe house"
+    var personalPts = centeredPoints(for: personalPhrase, in: boxes)
+    personalPts[3] = toward("t", "y", fraction: 0.56, in: boxes)
+    let personalOut = decode(personalPhrase, points: personalPts, profile: rightBiased, online: true)
+    expect(personalOut == "in the house", "Personalized decode failed: '\(personalOut)'")
+
+    // Practice activeLive verification: SpatialDecoder.shadowReadings matches PracticeScore without controlMismatch.
+    var round = PracticeRound(.type, 0, runID: UUID())
+    round.checking = true
+    let trace = PracticeTrace(round)
+    trace.signals.autocorrectEnabled = true
+    trace.signals.reviewNextEnabled = true
+    trace.observeLayout(.outerPortrait, patterns: nil, wideKeyGaps: false, hand: 0)
+    let rawPractice = "Robin is on her way hime."
+    for (idx, ch) in rawPractice.enumerated() {
+      let lowerCh = ch.lowercased().first!
+      if let box = boxes[lowerCh] {
+        trace.land(lowerCh, at: CGPoint(x: box.midX, y: box.midY), grid: boxes)
+      }
+      trace.key(String(ch), time: Double(idx) * 0.1)
+    }
+    let reply = trace.finish(
+      neighbor: Words.neighbor, checking: true, includeEdited: true, activeLive: true,
+      correct: { words.practiceReplay($0) },
+      shadow: { taps, ctrl in
+        SpatialDecoder.shadowReadings(taps, control: ctrl, words: words, profile: nil)
+      })
+    expect(reply.signals.decoderComparison != nil, "Expected decoderComparison, skipped=\(String(describing: reply.signals.decoderSkipped))")
+    expect(reply.activeDigest != nil, "Expected activeDigest when activeLive=true")
+    let score = PracticeScore(
+      round, response: "Robin is on her way home.", elapsed: 2000, build: "45", reply: reply)
+    expect(score.signals?.decoderComparison != nil, "activeLive PracticeScore must verify cleanly, skipped=\(String(describing: score.signals?.decoderSkipped))")
+    expect(score.signals?.decoderControlMismatch != true, "activeLive must not flag controlMismatch")
+
+    // Silence unused variable warning
+    _ = grid
+    if failures > 0 { exit(1) }
+    print("SpatialTests passed")
+  }
+}

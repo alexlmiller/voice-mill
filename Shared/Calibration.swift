@@ -949,12 +949,80 @@ struct PracticeDiff: Codable, Equatable {
 
 // Practice only. Freeze a per-layout estimate after the first five prompts.
 // Individual touch positions exist only while the checked field is open.
-struct TapOffset: Codable, Equatable {
+struct TapOffset: Codable, Equatable, Sendable {
   var n = 0, dx = 0, dy = 0
   mutating func add(_ other: Self) {
     n += other.n
     dx += other.dx
     dy += other.dy
+  }
+}
+
+// Per-layout empirical-Bayes spatial offset profile (7 keyboard regions).
+// Stores only aggregate integer counts and centi-pitch sums — never text or raw coordinates.
+struct SpatialProfile: Codable, Equatable, Sendable {
+  var regions: [String: TapOffset] = [:]
+
+  static let regionKeys = ["qwert", "yuiop", "asdfg", "hjkl", "zxc", "vbnm", " "]
+
+  static func region(for key: Character) -> String {
+    regionKeys.first(where: { $0.contains(key) }) ?? ""
+  }
+
+  // Regularized offset in key-pitch units, clamped for safety.
+  func offset(for key: Character, prior: Double = 18.0) -> (dx: Double, dy: Double) {
+    guard let s = regions[Self.region(for: key)], s.n >= 3 else { return (0, 0) }
+    let denom = 100.0 * (prior + Double(s.n))
+    let dx = key == " " ? 0.0 : Double(s.dx) / denom
+    let dy = Double(s.dy) / denom
+    return (max(-0.35, min(0.35, dx)), max(-0.35, min(0.35, dy)))
+  }
+
+  mutating func observe(key: Character, normalizedX: Double, normalizedY: Double, cap: Int = 400) {
+    guard normalizedX.isFinite, normalizedY.isFinite,
+      abs(normalizedX) <= 0.65, abs(normalizedY) <= 0.65
+    else { return }
+    let r = Self.region(for: key)
+    guard !r.isEmpty else { return }
+    var entry = regions[r] ?? TapOffset()
+    if entry.n >= cap {
+      entry.n = (entry.n * 3) / 4
+      entry.dx = (entry.dx * 3) / 4
+      entry.dy = (entry.dy * 3) / 4
+    }
+    entry.n += 1
+    entry.dx += key == " " ? 0 : Int((100.0 * normalizedX).rounded())
+    entry.dy += Int((100.0 * normalizedY).rounded())
+    regions[r] = entry
+  }
+
+  mutating func merge(_ groups: [String: TapOffset], cap: Int = 400) {
+    for (region, sample) in groups where Self.regionKeys.contains(region) && sample.n > 0 {
+      var entry = regions[region] ?? TapOffset()
+      entry.add(sample)
+      while entry.n > cap {
+        entry.n = (entry.n * 3) / 4
+        entry.dx = (entry.dx * 3) / 4
+        entry.dy = (entry.dy * 3) / 4
+      }
+      regions[region] = entry
+    }
+  }
+}
+
+struct SpatialProfiles: Codable, Equatable, Sendable {
+  var layouts: [String: SpatialProfile] = [:]
+
+  func profile(for layout: TypingLayout?) -> SpatialProfile? {
+    guard let layout else { return nil }
+    return layouts[layout.rawValue]
+  }
+
+  mutating func merge(_ groups: [String: TapOffset], for layout: TypingLayout, cap: Int = 400) {
+    guard !groups.isEmpty else { return }
+    var profile = layouts[layout.rawValue] ?? SpatialProfile()
+    profile.merge(groups, cap: cap)
+    layouts[layout.rawValue] = profile
   }
 }
 
@@ -1020,7 +1088,7 @@ struct DecoderComparison: Codable {
 
   // Compare target positions, so a harmful change is visible even when
   // another word improves in the same phrase. Match DecoderLab's tie order.
-  private static func hits(_ target: [String], _ text: String) -> Set<Int> {
+  static func hits(_ target: [String], _ text: String) -> Set<Int> {
     let words = FeedbackMeter.tokens(text)
     var rows = [Array(0...words.count)]
     for (i, a) in target.enumerated() {
@@ -1065,6 +1133,194 @@ struct DecoderComparison: Codable {
     self.decoderMS = decoderMS
     evaluatedWords = readings.evaluatedWords
     protectedSplits = readings.protectedSplits
+  }
+}
+
+// Numeric-only decoder comparison recovered from first-attempt words on phrases
+// where the user backspaced, tapped a suggestion, or restarted the field.
+struct EditedDecoderComparison: Codable, Equatable {
+  let targetWords: Int
+  let capturedWords: Int
+  let editedWords: Int
+  let controlMatched: Int
+  let supplementMatched: Int
+  let gatedMatched: Int
+  let editedControlMatched: Int
+  let editedSupplementMatched: Int
+  let editedGatedMatched: Int
+  let replayMS: Int
+  let decoderMS: Int
+
+  // Align captured first-attempt words against target tokens without passing
+  // the target to any decoder. Only used for post-hoc edited-word attribution.
+  static func align(_ attempts: [String], to target: [String]) -> [Int: String] {
+    let n = attempts.count, m = target.count
+    guard n > 0, m > 0 else { return [:] }
+    var d = [Array(0...m)]
+    for i in 1...n {
+      var row = [i]
+      let a = attempts[i - 1]
+      for j in 1...m {
+        let b = target[j - 1]
+        let sub = a == b ? 0 : 1
+        row.append(min(row[j - 1] + 1, d[i - 1][j] + 1, d[i - 1][j - 1] + sub))
+      }
+      d.append(row)
+    }
+    var map = [Int: String]()
+    var i = n, j = m
+    while i > 0 && j > 0 {
+      if attempts[i - 1] == target[j - 1] {
+        map[i - 1] = target[j - 1]
+        i -= 1
+        j -= 1
+      } else if d[i][j] == d[i - 1][j - 1] + 1 {
+        map[i - 1] = target[j - 1]
+        i -= 1
+        j -= 1
+      } else if d[i][j] == d[i - 1][j] + 1 {
+        i -= 1
+      } else {
+        j -= 1
+      }
+    }
+    return map
+  }
+}
+
+private struct EditedTapRecorder {
+  struct Attempt {
+    var letters = [Character]()
+    var points = [CGPoint?]()
+    var edited = false
+    var afterSpace: CGPoint?
+  }
+
+  private var boxes: [Character: CGRect] = [:]
+  private var committed = [Attempt]()
+  private var current = Attempt()
+  private var pending = [(Character, CGPoint?)]()
+  private var replacingBackspaced = false
+
+  mutating func land(_ key: Character, at point: CGPoint, grid: @autoclosure () -> [Character: CGRect]) {
+    if boxes.isEmpty { boxes = grid() }
+    if pending.count < 512 { pending.append((key, point)) }
+  }
+
+  mutating func symbolSpace() {
+    if pending.count < 512 { pending.append((" ", nil)) }
+  }
+
+  mutating func resetAttempt() {
+    committed.removeAll()
+    current = Attempt()
+    pending.removeAll()
+    replacingBackspaced = false
+  }
+
+  mutating func recordChoice() {
+    if !current.letters.isEmpty {
+      current.edited = true
+      if !replacingBackspaced && committed.count < 64 {
+        committed.append(current)
+      }
+      current = Attempt()
+      replacingBackspaced = false
+    } else if !committed.isEmpty {
+      committed[committed.count - 1].edited = true
+    }
+  }
+
+  private mutating func takePoint(for char: Character) -> CGPoint? {
+    guard let lower = char.lowercased().first else { return nil }
+    if let first = pending.first, first.0 == lower {
+      pending.removeFirst()
+      return first.1
+    }
+    if let idx = pending.prefix(4).firstIndex(where: { $0.0 == lower }) {
+      let point = pending[idx].1
+      pending.removeSubrange(0...idx)
+      return point
+    }
+    return nil
+  }
+
+  mutating func key(_ key: String) {
+    if key == "delete" {
+      if !current.letters.isEmpty {
+        current.letters.removeLast()
+        current.points.removeLast()
+        current.edited = true
+      } else if !committed.isEmpty {
+        committed[committed.count - 1].edited = true
+        replacingBackspaced = true
+      }
+      return
+    }
+    guard key.count == 1, let ch = key.first else { return }
+    if ch == " " {
+      let space = takePoint(for: " ")
+      if !current.letters.isEmpty {
+        if replacingBackspaced {
+          replacingBackspaced = false
+        } else if committed.count < 64 {
+          current.afterSpace = space
+          committed.append(current)
+        }
+        current = Attempt()
+      }
+      return
+    }
+    if ch.isASCII && ch.isLetter {
+      let point = takePoint(for: ch)
+      if current.letters.count < 24 {
+        current.letters.append(ch)
+        current.points.append(point)
+      }
+      return
+    }
+    if !current.letters.isEmpty {
+      if replacingBackspaced {
+        replacingBackspaced = false
+      } else if committed.count < 64 {
+        committed.append(current)
+      }
+      current = Attempt()
+    } else if ch == "\n" {
+      replacingBackspaced = false
+    }
+  }
+
+  mutating func build() -> (taps: PracticeTaps, attempts: [Attempt])? {
+    if !current.letters.isEmpty && !replacingBackspaced && committed.count < 64 {
+      committed.append(current)
+      current = Attempt()
+    }
+    guard boxes.count == 27, let spaceBox = boxes[" "] else { return nil }
+    let spaceCenter = CGPoint(x: spaceBox.midX, y: spaceBox.midY)
+    var kept = [Attempt]()
+    var text = ""
+    var points = [CGPoint?]()
+    for attempt in committed {
+      guard !attempt.letters.isEmpty, attempt.letters.count == attempt.points.count,
+        attempt.points.allSatisfy({ $0 != nil })
+      else { continue }
+      let sep = kept.isEmpty ? 0 : 1
+      guard text.count + sep + attempt.letters.count <= 256 else { break }
+      if !kept.isEmpty {
+        text.append(" ")
+        points.append(kept.last?.afterSpace ?? spaceCenter)
+      }
+      for (ch, pt) in zip(attempt.letters, attempt.points) {
+        text.append(ch)
+        points.append(pt)
+      }
+      kept.append(attempt)
+    }
+    guard !kept.isEmpty else { return nil }
+    let taps = PracticeTaps(text: text, points: points, boxes: boxes)
+    guard taps.supported else { return nil }
+    return (taps, kept)
   }
 }
 
@@ -1212,6 +1468,7 @@ struct PracticeSignals: Codable {
   var tapGroups: [String: TapOffset]?
   var tapComparison: TapComparison?
   var decoderComparison: DecoderComparison?
+  var editedComparison: EditedDecoderComparison?
   var decoderControlMismatch: Bool?
   var decoderSkipped: DecoderSkip?
   var layout: TypingLayout?
@@ -1262,6 +1519,7 @@ struct PracticeReply: Codable {
   var speech: PracticeSpeech?
   // Round-specific equality check. Never copied into a score or export.
   var controlDigest: Data?
+  var activeDigest: Data?
 
   static func digest(_ id: UUID, _ text: String) -> Data {
     Data(SHA256.hash(data: Data((id.uuidString + text).utf8)))
@@ -1282,15 +1540,26 @@ final class PracticeTrace {
   private var previous: TimeInterval?
   private var clean = true
   private var study = TapStudy()
+  private var edited = EditedTapRecorder()
   func periodShortcut() {
     guard clean, round.mode == .type, sequence.hasSuffix("  ") else { return }
     study.periodShortcut(at: sequence.count - 2)
   }
   func symbolSpace() {
-    if clean && round.mode == .type { study.symbolSpace() }
+    guard round.mode == .type else { return }
+    if clean { study.symbolSpace() }
+    if signals.interrupted != true { edited.symbolSpace() }
   }
   func land(_ key: Character, at point: CGPoint, grid: @autoclosure () -> [Character: CGRect]) {
-    if clean && round.mode == .type { study.land(key, at: point, grid: grid()) }
+    guard round.mode == .type else { return }
+    let boxes = grid()
+    if clean { study.land(key, at: point, grid: boxes) }
+    if signals.interrupted != true { edited.land(key, at: point, grid: boxes) }
+  }
+  func choice() {
+    guard round.mode == .type, signals.interrupted != true else { return }
+    signals.choices += 1
+    edited.recordChoice()
   }
   init(_ round: PracticeRound) { self.round = round }
 
@@ -1355,12 +1624,14 @@ final class PracticeTrace {
     if startingOver && previous != nil {
       signals.fieldRestarted = true
       invalidateSequence()
+      edited.resetAttempt()
     }
     if let previous {
       signals.intervalMS += max(0, Int(min(300, time - previous) * 1000))
       signals.intervals += 1
     }
     previous = time
+    edited.key(key)
     if key == "delete" {
       signals.deletes += 1
       invalidateSequence()
@@ -1382,6 +1653,7 @@ final class PracticeTrace {
   func interrupted() {
     signals.interrupted = true
     invalidateSequence()
+    edited = EditedTapRecorder()
     speech = nil
   }
   func spoken(
@@ -1422,13 +1694,15 @@ final class PracticeTrace {
     signals.speechEdits = FeedbackMeter.distance(target, recognized)
   }
   func finish(
-    neighbor: (UInt8, UInt8) -> Bool, checking: Bool = true,
+    neighbor: (UInt8, UInt8) -> Bool, checking: Bool = true, includeEdited: Bool = false,
+    activeLive: Bool = false,
     correct: (String) -> PracticeReplay? = { _ in nil },
     shadow: ((PracticeTaps, PracticeReplay) -> ShadowReadings?)? = nil
   ) -> PracticeReply {
     if !checking || !round.active() { interrupted() }
     var taps: String?
     var digest: Data?
+    var liveDigest: Data?
     if round.mode == .type && clean && !sequence.isEmpty && signals.choices == 0
       && signals.swipes == 0 && signals.usedMic != true
     {
@@ -1471,9 +1745,66 @@ final class PracticeTrace {
           replayMS: Int(((split - start) * 1000).rounded()),
           decoderMS: Int(((end - split) * 1000).rounded()))
         digest = PracticeReply.digest(round.id, control.text)
+        if activeLive { liveDigest = PracticeReply.digest(round.id, readings.supplement) }
         return nil
       }
       signals.decoderSkipped = compare()
+      if includeEdited, signals.decoderComparison == nil, signals.decoderSkipped == .edited,
+        signals.interrupted != true, signals.cancelled == 0,
+        signals.autocorrectEnabled == true, signals.reviewNextEnabled == true,
+        signals.layout != nil, signals.mixedLayout != true,
+        signals.usedMic != true, signals.swipes == 0,
+        let captured = edited.build()
+      {
+        let start = ProcessInfo.processInfo.systemUptime
+        if let control = correct(captured.taps.text), practiceText(control.text) != nil {
+          let split = ProcessInfo.processInfo.systemUptime
+          if let readings = shadow(captured.taps, control),
+            practiceText(readings.supplement) != nil, practiceText(readings.gated) != nil
+          {
+            let end = ProcessInfo.processInfo.systemUptime
+            let expected = FeedbackMeter.tokens(round.target)
+            let rawTokens = captured.attempts.map { String($0.letters).lowercased() }
+            let aligned = EditedDecoderComparison.align(rawTokens, to: expected)
+            func slotWords(_ text: String) -> [Int: String] {
+              let words = FeedbackMeter.tokens(text)
+              var out = [Int: String]()
+              var cursor = 0
+              for i in captured.attempts.indices {
+                let count = control.splits[i] ?? 1
+                guard count > 0, cursor + count <= words.count else { break }
+                out[i] = words[cursor..<(cursor + count)].joined(separator: " ")
+                cursor += count
+              }
+              return out
+            }
+            let baseSlots = slotWords(control.text)
+            let suppSlots = slotWords(readings.supplement)
+            let gateSlots = slotWords(readings.gated)
+            var editedCount = 0, edBase = 0, edSupp = 0, edGate = 0
+            for (i, attempt) in captured.attempts.enumerated() where attempt.edited {
+              editedCount += 1
+              if let goal = aligned[i] {
+                if baseSlots[i] == goal { edBase += 1 }
+                if suppSlots[i] == goal { edSupp += 1 }
+                if gateSlots[i] == goal { edGate += 1 }
+              }
+            }
+            signals.editedComparison = EditedDecoderComparison(
+              targetWords: expected.count,
+              capturedWords: captured.attempts.count,
+              editedWords: editedCount,
+              controlMatched: DecoderComparison.hits(expected, control.text).count,
+              supplementMatched: DecoderComparison.hits(expected, readings.supplement).count,
+              gatedMatched: DecoderComparison.hits(expected, readings.gated).count,
+              editedControlMatched: edBase,
+              editedSupplementMatched: edSupp,
+              editedGatedMatched: edGate,
+              replayMS: Int(((split - start) * 1000).rounded()),
+              decoderMS: Int(((end - split) * 1000).rounded()))
+          }
+        }
+      }
     }
     if checking, taps != nil {
       study.score(sequence, round: round, into: &signals) { text in
@@ -1483,10 +1814,13 @@ final class PracticeTrace {
     }
     defer {
       study = TapStudy()
+      edited = EditedTapRecorder()
       sequence = ""
       speech = nil
     }
-    return PracticeReply(id: round.id, signals: signals, rawTaps: taps, speech: speech, controlDigest: digest)
+    return PracticeReply(
+      id: round.id, signals: signals, rawTaps: taps, speech: speech, controlDigest: digest,
+      activeDigest: liveDigest)
   }
 }
 
@@ -1610,7 +1944,11 @@ struct PracticeScore: Codable, Identifiable {
         if mode == .type, round.checking == true { signals?.decoderSkipped = .unverified }
         return
       }
-      if digest != PracticeReply.digest(id, response) || result.baselineErrors != typing?.errors {
+      let responseDigest = PracticeReply.digest(id, response)
+      let matchedControl = digest == responseDigest && result.baselineErrors == typing?.errors
+      let matchedActive =
+        reply?.activeDigest == responseDigest && result.supplement.errors == typing?.errors
+      if !matchedControl && !matchedActive {
         signals?.decoderComparison = nil
         signals?.decoderControlMismatch = true
         signals?.decoderSkipped = .controlMismatch

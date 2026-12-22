@@ -180,7 +180,83 @@ import Foundation
       change(test)
       excluded(test)
     }
-    print("Shadow submission, score alignment, control mismatch, opt-outs and export isolation passed")
+
+    // Edited-phrase segmented evaluation recovers tap evidence for both
+    // unedited words and backspaced/suggestion-chosen words without leaking text/points.
+    var editedRound = PracticeRound(.type, 0, runID: run)
+    editedRound.checking = true
+    let editedTrace = PracticeTrace(editedRound)
+    editedTrace.observeLayout(.outerPortrait, patterns: nil)
+    editedTrace.signals.autocorrectEnabled = true
+    editedTrace.signals.reviewNextEnabled = true
+    func tapWord(_ text: String, shifts: [Int: (Double, Double)] = [:], time: inout Double) {
+      for (i, c) in text.enumerated() {
+        let key = Character(c.lowercased())
+        if let box = grid[key] {
+          let shift = shifts[i] ?? (0, 0)
+          editedTrace.land(key, at: CGPoint(x: box.midX + shift.0, y: box.midY + shift.1), grid: grid)
+        }
+        editedTrace.key(String(c), time: time)
+        time += 0.1
+      }
+    }
+    var t = 1.0
+    tapWord("Robin is on her ", time: &t)
+    // User mistypes "way" as "wsu" (s near a, u near y), hits Space, backspaces & retypes "way home"
+    let typoShifts: [Int: (Double, Double)] = [1: (-0.44, 0), 2: (-0.44, 0)]
+    tapWord("wsu ", shifts: typoShifts, time: &t)
+    for _ in 0..<4 { editedTrace.key("delete", time: t); t += 0.1 }
+    tapWord("way ", time: &t)
+    tapWord("home", time: &t)
+    let editedReply = editedTrace.finish(
+      neighbor: Words.neighbor, includeEdited: true,
+      correct: { words.practiceReplay($0) },
+      shadow: { ShadowDecoder.decode($0, control: $1, words: words, budget: 2) })
+    precondition(editedReply.signals.decoderComparison == nil && editedReply.signals.decoderSkipped == .edited)
+    precondition(editedReply.rawTaps == nil && editedReply.controlDigest == nil)
+    let ed = editedReply.signals.editedComparison!
+    precondition(ed.targetWords == 6 && ed.capturedWords == 6 && ed.editedWords == 1, "\(ed)")
+    precondition(ed.controlMatched == 5 && ed.editedControlMatched == 0, "\(ed)")
+    precondition(ed.supplementMatched == 6 && ed.editedSupplementMatched == 1, "\(ed)")
+    precondition(ed.gatedMatched == 6 && ed.editedGatedMatched == 1, "\(ed)")
+    let editedScore = score(editedRound.target, editedRound, editedReply)
+    let editedExport = PracticeBook(scores: [editedScore]).report
+    precondition(editedExport.contains("editedComparison") && editedExport.contains("editedSupplementMatched"))
+    for secret in ["wsu", "points", "boxes", "CGPoint", "CGRect", "controlDigest"] {
+      precondition(!editedExport.contains(secret), secret)
+    }
+
+    // Choice tap captures first attempt before the user tapped the suggestion bar.
+    let choiceTrace = PracticeTrace(editedRound)
+    choiceTrace.observeLayout(.outerPortrait, patterns: nil)
+    choiceTrace.signals.autocorrectEnabled = true
+    choiceTrace.signals.reviewNextEnabled = true
+    var t2 = 1.0
+    for c in "Robin is on her " {
+      let key = Character(c.lowercased())
+      if let box = grid[key] { choiceTrace.land(key, at: CGPoint(x: box.midX, y: box.midY), grid: grid) }
+      choiceTrace.key(String(c), time: t2); t2 += 0.1
+    }
+    for (i, c) in "wsu".enumerated() {
+      let key = Character(c.lowercased())
+      let shift = typoShifts[i] ?? (0, 0)
+      if let box = grid[key] { choiceTrace.land(key, at: CGPoint(x: box.midX + shift.0, y: box.midY + shift.1), grid: grid) }
+      choiceTrace.key(String(c), time: t2); t2 += 0.1
+    }
+    choiceTrace.choice()
+    for c in " home" {
+      let key = Character(c.lowercased())
+      if let box = grid[key] { choiceTrace.land(key, at: CGPoint(x: box.midX, y: box.midY), grid: grid) }
+      choiceTrace.key(String(c), time: t2); t2 += 0.1
+    }
+    let choiceReply = choiceTrace.finish(
+      neighbor: Words.neighbor, includeEdited: true,
+      correct: { words.practiceReplay($0) },
+      shadow: { ShadowDecoder.decode($0, control: $1, words: words, budget: 2) })
+    let choiceEd = choiceReply.signals.editedComparison!
+    precondition(choiceReply.signals.choices == 1 && choiceEd.capturedWords == 6 && choiceEd.editedWords == 1, "\(choiceEd)")
+    precondition(choiceEd.editedControlMatched == 0 && choiceEd.editedSupplementMatched == 1 && choiceEd.editedGatedMatched == 1, "\(choiceEd)")
+    print("Shadow submission, score alignment, control mismatch, opt-outs, edited-phrase capture and export isolation passed")
   }
 
   static func geometry() {

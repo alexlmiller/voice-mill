@@ -61,6 +61,7 @@ input-test:
 	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/VoiceBuffer.swift Shared/LivePreview.swift Shared/Client.swift -D FORMAT_CONTEXT_ONLY Keyboard/EnglishContext.swift Shared/FormatTrial.swift App/EngineTrial.swift App/ComparisonReport.swift App/FormattingExperiment.swift Tests/RoutingTests.swift -o .build/routing-tests
 	.build/routing-tests
 	$(MAKE) shadow-test
+	$(MAKE) spatial-test
 	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Tests/WordTests.swift -o .build/words
 	.build/words
 	$(MAKE) context-slips
@@ -71,7 +72,7 @@ context-slips: context-assets
 	.build/context-slips
 	.build/context-slips --alternate
 
-.PHONY: shadow-test shadow-parity context-assets
+.PHONY: shadow-test spatial-test shadow-parity context-assets
 context-assets:
 	mkdir -p .build/English
 	cp Keyboard/English/context_model.bin Keyboard/English/word_followers.txt Keyboard/English/strong_endings.txt Keyboard/English/frequent_pairs.txt Keyboard/English/phrase_starts.txt Keyboard/English/emoji_predictions.txt .build/English/
@@ -79,6 +80,10 @@ context-assets:
 shadow-test: context-assets
 	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/KeyGrid.swift Keyboard/ShadowDecoder.swift Tests/ShadowTests.swift -o .build/shadow
 	.build/shadow
+
+spatial-test: context-assets
+	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Keyboard/TapOrder.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/ShadowDecoder.swift Keyboard/SpatialDecoder.swift Tests/SpatialTests.swift -o .build/spatial
+	.build/spatial
 
 shadow-parity: shadow-test decoder-lab-test
 	cd .build/decoder-33 && python3 -B ../../Tests/DecoderLab/shadow_parity.py

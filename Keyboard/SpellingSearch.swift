@@ -64,10 +64,25 @@ struct SpellingSearch {
       }
       v = bytes
       v.remove(at: i)
-      // Prefer retaining the initial when a neighboring key is also
-      // plausible. Repeated letters still get the full duplicate bonus.
-      let duplicate = i > 0 && bytes[i - 1] == bytes[i]
-      consider(v, duplicate ? 17 : (i == 0 && bytes.count >= 5 ? 0 : 2))
+      // Prefer retaining the initial and distinguish plausible duplicate or
+      // adjacent-key extra taps from distant stray taps at word edges.
+      let duplicate = (i > 0 && bytes[i - 1] == bytes[i])
+        || (i + 1 < bytes.count && bytes[i + 1] == bytes[i])
+      let adjacent = (i > 0 && Words.neighbor(bytes[i - 1], bytes[i]))
+        || (i + 1 < bytes.count && Words.neighbor(bytes[i + 1], bytes[i]))
+      let deleteBonus: Int
+      if duplicate {
+        deleteBonus = 17
+      } else if adjacent {
+        deleteBonus = i == 0 && bytes.count >= 5 ? 0 : 2
+      } else if i == 0 || (i == bytes.count - 1 && bytes.count >= 5) {
+        deleteBonus = -10
+      } else if i == bytes.count - 1 {
+        deleteBonus = -2
+      } else {
+        deleteBonus = 2
+      }
+      consider(v, deleteBonus)
       for letter: UInt8 in 97...122 where letter != bytes[i] {
         let nearby = Words.neighbor(bytes[i], letter)
         guard nearby || bytes.count >= 6 else { continue }
@@ -194,10 +209,31 @@ struct SpellingSearch {
 // The mapped trie folds doubles. Check each complete spelling at the
 // terminal so "later" and "latter" remain distinct.
 extension SwipeLexicon.Tables {
+  @inline(__always)
   func child(for letter: UInt8, from node: Int) -> Int? {
-    for i in Int(childStart[node])..<Int(childStart[node + 1]) {
-      let child = Int(childNode[i])
-      if nodeKey[child] + 97 == letter { return child }
+    guard letter >= 97 && letter <= 122 else { return nil }
+    let target = letter - 97
+    let start = Int(childStart[node])
+    let end = Int(childStart[node + 1])
+    if end - start <= 6 {
+      var i = start
+      while i < end {
+        let child = Int(childNode[i])
+        let k = nodeKey[child]
+        if k == target { return child }
+        if k > target { return nil }
+        i += 1
+      }
+      return nil
+    }
+    var lo = start
+    var hi = end
+    while lo < hi {
+      let mid = (lo + hi) &>> 1
+      let child = Int(childNode[mid])
+      let k = nodeKey[child]
+      if k == target { return child }
+      if k < target { lo = mid + 1 } else { hi = mid }
     }
     return nil
   }
@@ -210,11 +246,82 @@ extension SwipeLexicon.Tables {
       last = letter
       node = next
     }
-    for form in Int(formStart[node])..<Int(formStart[node + 1]) {
-      for entry in spellings(of: form) where entry.spelling.lowercased().utf8.elementsEqual(spelling) {
-        return entry.probability
+    let count = spelling.count
+    let fStart = Int(formStart[node])
+    let fEnd = Int(formStart[node + 1])
+    var form = fStart
+    while form < fEnd {
+      let sStart = Int(formSpellingStart[form])
+      let sEnd = Int(formSpellingStart[form + 1])
+      var s = sStart
+      while s < sEnd {
+        let off = Int(spellingOffset[s])
+        let len = Int(spellingOffset[s + 1]) - off
+        if len == count {
+          var matched = true
+          var j = 0
+          while j < count {
+            let raw = spellingBytes[off + j]
+            let lower = (raw >= 65 && raw <= 90) ? (raw + 32) : raw
+            if lower != spelling[j] {
+              matched = false
+              break
+            }
+            j += 1
+          }
+          if matched { return Int(spellingFrequency[s]) }
+        }
+        s += 1
       }
+      form += 1
     }
     return nil
+  }
+
+  func apostropheSpelling(of spelling: [UInt8]) -> (word: String, probability: Int)? {
+    var node = 0
+    var last: UInt8 = 0
+    for letter in spelling where letter != last {
+      guard let next = child(for: letter, from: node) else { return nil }
+      last = letter
+      node = next
+    }
+    let count = spelling.count
+    var best: (word: String, probability: Int)?
+    for form in Int(formStart[node])..<Int(formStart[node + 1]) {
+      for s in Int(formSpellingStart[form])..<Int(formSpellingStart[form + 1]) {
+        let off = Int(spellingOffset[s])
+        let len = Int(spellingOffset[s + 1]) - off
+        guard len > count else { continue }
+        var hasApos = false
+        var i = 0
+        var matched = true
+        for j in 0..<len {
+          let raw = spellingBytes[off + j]
+          if raw == 39 {
+            hasApos = true
+            continue
+          }
+          let lower = (raw >= 65 && raw <= 90) ? (raw + 32) : raw
+          if i >= count || spelling[i] != lower {
+            matched = false
+            break
+          }
+          i += 1
+        }
+        guard hasApos, matched, i == count else { continue }
+        let prob = Int(spellingFrequency[s])
+        if best == nil || prob > best!.probability {
+          let buf = UnsafeBufferPointer(start: spellingBytes + off, count: len)
+          let text = String(decoding: buf, as: UTF8.self)
+          let word =
+            (len >= 2 && (spellingBytes[off] == 105 || spellingBytes[off] == 73)
+              && spellingBytes[off + 1] == 39)
+            ? "I" + text.dropFirst() : text
+          best = (word, prob)
+        }
+      }
+    }
+    return best
   }
 }

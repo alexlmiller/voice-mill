@@ -115,7 +115,7 @@ final class KeyboardViewController: UIInputViewController {
     let current = TypingLayout.current(in: view)
     guard force || current != typingLayout else { return }
     typingLayout = current
-    typing.applyPatterns(prefs.patterns(for: current))
+    typing.applyLayout(current, patterns: prefs.patterns(for: current))
   }
   private var practiceField: UUID?
   private var marker: String? {
@@ -157,6 +157,7 @@ final class KeyboardViewController: UIInputViewController {
     practice = trace
     board.typingTest = round.mode == .type
     typing.practicing = true
+    typing.refreshSpatialProfile()
     board.onPracticeTouch = { [weak self] point, button in
       guard let self, let test = self.practiceInput(), test.round.mode == .type else { return }
       if self.board.page != 0 {
@@ -190,7 +191,8 @@ final class KeyboardViewController: UIInputViewController {
     {
       guard round.checking == true || !practice.untouched else { return }
       let reply = practice.finish(
-        neighbor: Words.neighbor, checking: round.checking == true,
+        neighbor: Words.neighbor, checking: round.checking == true, includeEdited: true,
+        activeLive: prefs.spatialDecoder ?? true,
         correct: typing.replayPractice, shadow: typing.shadowPractice)
       Vault.save(PracticeRound.replyKey, reply)
     }
@@ -211,6 +213,9 @@ final class KeyboardViewController: UIInputViewController {
       board.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
     board.onKey = { [weak self] in self?.key($0) }
+    board.onLayoutGridChanged = { [weak self] boxes in
+      self?.typing.updateSpatialBoxes(boxes)
+    }
     board.onPress = { [weak self] in self?.press() }
     board.onHold = { [weak self] in
       guard let self, self.primed, self.request == nil else { return }
@@ -247,7 +252,7 @@ final class KeyboardViewController: UIInputViewController {
       }
       guard self.request == nil, self.window == nil else { return }
       self.shortcut.clear()
-      self.practiceInput()?.signals.choices += 1
+      self.practiceInput()?.choice()
       self.typing.select(index, proxy: self.textDocumentProxy)
       self.syncKeyboard(consumed: true)
     }
@@ -802,6 +807,7 @@ final class KeyboardViewController: UIInputViewController {
   }
   override func viewWillDisappear(_ animated: Bool) {
     shortcut.clear()
+    typing.flushSpatial()
     typing.clear()
     board.clearTouches()
     board.stopErase()
@@ -936,7 +942,8 @@ final class KeyboardViewController: UIInputViewController {
         return
       }
     }
-    if !typing.handle(value, proxy: p, tracking: window != nil) { edit(value) }
+    let tapPoint = board.lastTapPoint
+    if !typing.handle(value, at: tapPoint, proxy: p, tracking: window != nil) { edit(value) }
     if period && key == " " && Conventions.canEnd(before, after: after) {
       shortcut.rememberSpace(boundary(), at: now)
     }

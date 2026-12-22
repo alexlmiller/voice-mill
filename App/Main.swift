@@ -297,6 +297,8 @@ struct Dashboard: View {
   var typingOptions: some View {
     List {
       Section {
+        option("Touch-aware autocorrect", \.spatialDecoder)
+          .disabled(prefs.autoFix == false)
         option("Use next word for corrections", \.reviewNext)
           .disabled(prefs.autoFix == false)
         option("Auto-capitalization", \.autoCap)

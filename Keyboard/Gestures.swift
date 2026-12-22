@@ -3,64 +3,73 @@ import UIKit
 final class GestureKey: BoardKey {
   weak var board: Board?
   var key = ""
-  private var first: CGPoint?
-  private var landed: TimeInterval = 0
-  private var current: CGPoint = .zero
+  private var tap: GestureTap<ObjectIdentifier>?
   private var dragTarget: UIButton?
   private var timer: Timer?
   private var original = 0
-  private var dragged = false
   override func accessibilityActivate() -> Bool {
     guard isEnabled else { return false }
     board?.type(key)
     return true
   }
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-    guard let board, !board.active, let touch = touches.first else { return }
-    if key == "space" {
-      board.settleTaps(at: touch.timestamp)
-      if board.page == 0 { board.pendingSpace = self }
-    }
-    landed = touch.timestamp
-    first = touch.location(in: board)
-    current = first!
-    if key == "space" { board.onPracticeTouch?(current, self) }
-    original = board.page
-    dragged = false
-    board.keyDown(self)
-    if key == "123" || key == "#+=" {
-      board.symbolLayer(self)
-      return
-    }
-    if key == "space" && board.search == nil {
-      timer = .scheduledTimer(withTimeInterval: 0.33, repeats: false) { [weak self] _ in
-        MainActor.assumeIsolated {
-          guard let self, self.first != nil, let board = self.board, self.window != nil,
-            !board.active
-          else { return }
-          board.trackpad(true)
-        }
+    guard let board, !board.active, !board.moving else { return }
+    for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+      board.settlePending(at: touch.timestamp)
+      guard !board.active, !board.moving else { return }
+      if superview == nil {
+        board.pulse()
+        board.type(key)
+        return
       }
-    } else if key.count == 1 {
-      board.arm(touch, button: self, letter: key)
+      guard tap == nil else { continue }
+      let p = touch.location(in: board)
+      tap = GestureTap(
+        id: ObjectIdentifier(touch), key: key, start: p, current: p, landed: touch.timestamp)
+      if GestureTap<ObjectIdentifier>.isPendingKey(key) { board.pendingKey = self }
+      if key == "space" { board.onPracticeTouch?(p, self) }
+      original = board.page
+      board.keyDown(self)
+      if key == "123" || key == "#+=" {
+        board.symbolLayer(self)
+        return
+      }
+      if key == "space" && board.search == nil {
+        timer = .scheduledTimer(withTimeInterval: 0.33, repeats: false) { [weak self] _ in
+          MainActor.assumeIsolated {
+            guard let self, self.tap != nil, let board = self.board, self.window != nil,
+              !board.active
+            else { return }
+            board.trackpad(true)
+          }
+        }
+      } else if key.count == 1 {
+        board.arm(touch, button: self, letter: key)
+      }
     }
   }
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-    guard let board, let first, let touch = touches.first else { return }
+    guard let board, var currentTap = tap,
+      let touch = touches.first(where: { ObjectIdentifier($0) == currentTap.id })
+    else { return }
     let p = touch.location(in: board)
     if key == "space" {
       if board.moving {
-        let delta = Int((p.x - current.x) / 9)
+        let delta = Int((p.x - currentTap.current.x) / 9)
         if delta != 0 {
-          current.x += CGFloat(delta) * 9
+          currentTap.current.x += CGFloat(delta) * 9
+          tap = currentTap
           board.onMove?(delta)
         }
       } else {
-        current = p
+        currentTap.current = p
+        tap = currentTap
       }
     } else if key == "shift" || key == "123" || key == "#+=" {
-      if hypot(p.x - first.x, p.y - first.y) > 12 { dragged = true }
-      guard dragged else { return }
+      currentTap.current = p
+      if hypot(p.x - currentTap.start.x, p.y - currentTap.start.y) > 12 { currentTap.dragged = true }
+      tap = currentTap
+      guard currentTap.dragged else { return }
       dragTarget?.layer.opacity = 1
       dragTarget = board.currentRows.first { key in
         if self.key == "shift" && !(key is Letter) { return false }
@@ -68,39 +77,53 @@ final class GestureKey: BoardKey {
       }
       dragTarget?.layer.opacity = 0.45
     } else {
+      currentTap.current = p
+      tap = currentTap
       _ = board.dragVariant(touch)
     }
   }
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-    finish(touches.first, cancel: false)
+    for touch in touches { finish(touch, cancel: false) }
   }
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-    finish(touches.first, cancel: true)
+    for touch in touches { finish(touch, cancel: true) }
   }
-  // A fast following letter can lift before Space. Resolve the space
-  // first, once, without taking a held trackpad gesture away from the user.
-  func settleSpace(at time: TimeInterval) {
-    guard let board, board.pendingSpace === self, let start = first, !board.moving,
-      frame.insetBy(dx: -10, dy: -13).contains(current)
-        || TapOrder<ObjectIdentifier>.spaceRoll(from: start, to: current, duration: time - landed)
+  // A fast following key can land before this touch lifts. Resolve this press
+  // first, once, without taking a held trackpad, Shift-drag, or variant picker away.
+  func settle(at time: TimeInterval) {
+    guard let board, board.pendingKey === self, let active = tap,
+      active.canSettle(
+        in: frame, at: time, moving: board.moving, variantVisible: !board.variantBar.isHidden)
     else { return }
-    first = nil
+    tap = nil
     timer?.invalidate()
-    board.pendingSpace = nil
+    timer = nil
+    if board.holding == active.id { board.disarm() }
+    board.pendingKey = nil
     board.keyUp(self)
-    board.type("space")
+    board.type(key, at: active.start)
   }
-  private func finish(_ touch: UITouch?, cancel: Bool) {
-    guard let start = first else { return }
-    first = nil
+  func cancelPending() {
+    if let id = tap?.id, board?.holding == id { board?.disarm() }
+    tap = nil
     timer?.invalidate()
+    timer = nil
+    dragTarget?.layer.opacity = 1
+    dragTarget = nil
+    board?.keyUp(self)
+  }
+  private func finish(_ touch: UITouch, cancel: Bool) {
+    guard let active = tap, active.id == ObjectIdentifier(touch) else { return }
+    tap = nil
+    timer?.invalidate()
+    timer = nil
     guard let board else { return }
-    if board.pendingSpace === self { board.pendingSpace = nil }
+    if board.pendingKey === self { board.pendingKey = nil }
     board.keyUp(self)
     dragTarget?.layer.opacity = 1
     defer { dragTarget = nil }
     if key == "123" || key == "#+=" {
-      if dragged || cancel {
+      if active.dragged || cancel {
         let value = dragTarget?.title(for: .normal)
         if !cancel, let value { board.type(value) }
         board.page = original
@@ -114,22 +137,18 @@ final class GestureKey: BoardKey {
       return
     }
     let variant = board.takeVariant(touch)
-    guard !cancel, !board.active, let touch else { return }
+    guard !cancel, !board.active else { return }
     if let variant {
       if !variant.isEmpty { board.type(variant) }
       return
     }
-    if key == "shift" && dragged {
+    if key == "shift" && active.dragged {
       if let letter = dragTarget as? Letter { board.type(letter.letter.uppercased()) }
       return
     }
     let end = touch.location(in: board)
-    if frame.insetBy(dx: -10, dy: -13).contains(end)
-      || (key == "space"
-        && TapOrder<ObjectIdentifier>.spaceRoll(
-          from: start, to: end, duration: touch.timestamp - landed))
-    {
-      board.type(key)
+    if active.shouldCommit(in: frame, at: end, time: touch.timestamp) {
+      board.type(key, at: active.start)
     }
   }
 }

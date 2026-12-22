@@ -41,23 +41,68 @@ enum SwipeBeamSearch {
         pruning: SwipeModelSettings.Pruning
     ) -> [Ending] {
         let frames = emissions.count / symbols
-        var slot = [Int32](repeating: -1, count: lexicon.nodeCount)
+        // Open-addressed table sized to the active frontier instead of allocating
+        // 4 bytes per lexicon node (~1.08 MB for the 270k-node English trie) per swipe.
+        var tableSize = 256
+        let minSize = max(256, pruning.beam * 16)
+        while tableSize < minSize { tableSize &<<= 1 }
+        var mask = tableSize - 1
+        var tableKeys = [Int32](repeating: -1, count: tableSize)
+        var tableVals = [Int32](repeating: -1, count: tableSize)
+        var touched = [Int]()
+        touched.reserveCapacity(minSize / 2)
+
         var current = [Entry(node: 0, blank: 0, key: -.infinity, score: 0)]
         var next: [Entry] = []
+        next.reserveCapacity(minSize / 2)
         let gamma = Float(pruning.gamma)
         let beta = Float(pruning.beta)
+        let lengthPow: [Float] = (0..<64).map { d in pow(d > 1 ? Float(d) : 1, gamma) }
+
+        @inline(__always) func hashSlot(_ node: Int32, _ m: Int) -> Int {
+            Int((UInt32(bitPattern: node) &* 2_654_435_761) &>> 16) & m
+        }
+
+        func rehash() {
+            tableSize &<<= 1
+            mask = tableSize - 1
+            tableKeys = [Int32](repeating: -1, count: tableSize)
+            tableVals = [Int32](repeating: -1, count: tableSize)
+            touched.removeAll(keepingCapacity: true)
+            for idx in next.indices {
+                let k = next[idx].node
+                var pos = hashSlot(k, mask)
+                while tableKeys[pos] != -1 { pos = (pos + 1) & mask }
+                tableKeys[pos] = k
+                tableVals[pos] = Int32(idx)
+                touched.append(pos)
+            }
+        }
+
         for frame in 0..<frames {
             let emission = frame * symbols
             next.removeAll(keepingCapacity: true)
             func accumulate(_ node: Int, blank: Float, key: Float) {
-                let index = Int(slot[node])
-                if index < 0 {
-                    slot[node] = Int32(next.count)
-                    next.append(Entry(node: Int32(node), blank: blank, key: key, score: 0))
-                    return
+                let k = Int32(node)
+                if (next.count + 1) * 2 >= tableSize { rehash() }
+                var pos = hashSlot(k, mask)
+                while true {
+                    let existing = tableKeys[pos]
+                    if existing == k {
+                        let index = Int(tableVals[pos])
+                        next[index].blank = addLog(next[index].blank, blank)
+                        next[index].key = addLog(next[index].key, key)
+                        return
+                    }
+                    if existing == -1 {
+                        tableKeys[pos] = k
+                        tableVals[pos] = Int32(next.count)
+                        touched.append(pos)
+                        next.append(Entry(node: k, blank: blank, key: key, score: 0))
+                        return
+                    }
+                    pos = (pos + 1) & mask
                 }
-                next[index].blank = addLog(next[index].blank, blank)
-                next[index].key = addLog(next[index].key, key)
             }
             for entry in current {
                 let node = Int(entry.node)
@@ -71,12 +116,15 @@ enum SwipeBeamSearch {
                     accumulate(child, blank: -.infinity, key: before + emissions[emission + key + 1])
                 }
             }
+            for pos in touched {
+                tableKeys[pos] = -1
+            }
+            touched.removeAll(keepingCapacity: true)
             for index in next.indices {
                 let node = Int(next[index].node)
-                slot[node] = -1
                 let depth = Int(lexicon.nodeDepth[node])
-                let length: Float = depth > 1 ? Float(depth) : 1
-                next[index].score = addLog(next[index].blank, next[index].key) / pow(length, gamma) + beta * Float(depth)
+                let denom = depth < lengthPow.count ? lengthPow[depth] : pow(depth > 1 ? Float(depth) : 1, gamma)
+                next[index].score = addLog(next[index].blank, next[index].key) / denom + beta * Float(depth)
             }
             if next.count > pruning.beam {
                 next.sort { $0.score > $1.score }

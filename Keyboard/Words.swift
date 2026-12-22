@@ -50,13 +50,42 @@ struct Words: Sendable {
     custom = try? decoder.personalLexicon(Array(next.values))
   }
 
-  func swipe(_ path: [SwipeTouchSample], centers: KeyCenterMap) -> [String] {
+  private static func swipeHistory(from before: Substring) -> [String] {
+    var history = [String]()
+    for part in previousWords(before).reversed() {
+      let token = part.hasSuffix(",") ? part.dropLast() : part
+      let word = token.lowercased().replacingOccurrences(of: "’", with: "'")
+      guard !word.isEmpty, word.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "'") }) else {
+        break
+      }
+      history.insert(word, at: 0)
+      if token != part { break }
+    }
+    return history
+  }
+
+  func swipe(_ path: [SwipeTouchSample], centers: KeyCenterMap, before: Substring = "") -> [String] {
     guard let scores = decoder.emissions(for: path, keys: centers) else { return [] }
-    let options = decoder.candidates(
-      emissions: scores, personal: custom, contextLift: nil, hasWordsBefore: false,
-      doublingKeys: { self.decoder.doublingKeys(path: path, keyPath: $0, keys: centers) },
-      landingLosses: decoder.landingLosses(path: path, keys: centers),
-      lift: decoder.lift(path: path, keys: centers))
+    let history = Self.swipeHistory(from: before)
+    let landing = decoder.landingLosses(path: path, keys: centers)
+    let lift = decoder.lift(path: path, keys: centers)
+    let options: [SwipeCandidate]
+    if let model = EnglishContext.bundled {
+      options = decoder.candidates(
+        emissions: scores, personal: custom,
+        contextLift: { model.contextLift($0, after: history) },
+        hasWordsBefore: !history.isEmpty,
+        doublingKeys: { self.decoder.doublingKeys(path: path, keyPath: $0, keys: centers) },
+        twinFacts: { SwipeTwinFacts(logFrequency: model.unigramLogFrequency($0)) },
+        landingLosses: landing,
+        lift: lift)
+    } else {
+      options = decoder.candidates(
+        emissions: scores, personal: custom, contextLift: nil, hasWordsBefore: false,
+        doublingKeys: { self.decoder.doublingKeys(path: path, keyPath: $0, keys: centers) },
+        landingLosses: landing,
+        lift: lift)
+    }
     var seen = Set<String>()
     var results = [String]()
     for option in options {
@@ -67,7 +96,7 @@ struct Words: Sendable {
     return results
   }
 
-  private static let usual = [
+  static let usual = [
     "od": "of", "ia": "is", "tge": "the", "thsi": "this", "taht": "that", "hte": "the",
     "yuo": "you", "ypu": "you", "definately": "definitely",
     "recieve": "receive", "wont": "won't", "dont": "don't", "cant": "can't", "didnt": "didn't",
@@ -80,13 +109,44 @@ struct Words: Sendable {
     "werent": "weren't", "whats": "what's", "wheres": "where's", "whos": "who's",
     "heres": "here's", "thatll": "that'll", "itll": "it'll", "theyd": "they'd", "youd": "you'd",
   ]
+  private static let contractionSuffixes = ["n't", "'re", "'ve", "'ll", "'d", "'m"]
+  private static let contractionSpecials: Set<String> = ["o'clock", "y'all", "ma'am", "c'mon"]
+
+  static func isUnambiguousContraction(_ word: String, probability: Int) -> Bool {
+    let lower = word.lowercased()
+    if probability >= 65
+      && (contractionSuffixes.contains(where: { lower.hasSuffix($0) })
+        || contractionSpecials.contains(lower))
+    {
+      return true
+    }
+    if lower.hasSuffix("'s"), !lower.hasSuffix("s's") {
+      if probability >= 140 { return true }
+      // Common non-plural possessives/contractions like today's, everyone's, someone's.
+      let stem = String(lower.dropLast(2))
+      if probability >= 102 && ["today", "everyone", "someone", "everything", "nobody",
+        "else", "something", "everybody", "anyone", "tonight", "nothing", "children",
+        "women", "company", "country", "family", "child", "life", "wife", "woman"].contains(stem)
+      {
+        return true
+      }
+    }
+    return false
+  }
   // A missing apostrophe isn't a missed letter key. Match the same
   // contractions as the exact path, with one neighboring slip in the stem.
   private static let contractions = Dictionary(
-    grouping: usual.filter { $0.value.contains("'") && $0.key.utf8.count >= 5 },
+    grouping: (usual.filter { $0.value.contains("'") && $0.key.utf8.count >= 5 }).merging(
+      [
+        "couldve": "could've", "wouldve": "would've", "shouldve": "should've",
+        "mustve": "must've", "mightve": "might've", "mustnt": "mustn't",
+        "neednt": "needn't", "everyones": "everyone's", "someones": "someone's",
+        "todays": "today's", "whered": "where'd", "therell": "there'll", "thered": "there'd",
+      ],
+      uniquingKeysWith: { first, _ in first }),
     by: { $0.key.utf8.count })
 
-  private static func nearbyContraction(_ input: [UInt8]) -> String? {
+  static func nearbyContraction(_ input: [UInt8]) -> String? {
     guard let forms = contractions[input.count] else { return nil }
     var choice: String?
     for (key, expansion) in forms
@@ -967,17 +1027,21 @@ struct Words: Sendable {
   func review(_ prior: Substring, size: Int, following: String)
     -> (word: String, automatic: Bool)?
   {
+    let isPronounI = following == "I"
+    let nextLower = isPronounI ? "i" : following
     guard (2...5).contains(size), prior.last == " ", prior.count > size + 1,
-      (2...8).contains(following.utf8.count), following.utf8.allSatisfy({ (97...122).contains($0) }),
-      names[following] == nil else { return nil }
+      isPronounI
+        || ((2...8).contains(following.utf8.count)
+          && following.utf8.allSatisfy({ (97...122).contains($0) })),
+      names[nextLower] == nil else { return nil }
     let before = prior.dropLast(size + 1)
     let word = String(prior.dropLast().suffix(size))
     guard before.last == " ", canReview(word) else { return nil }
     return decoder.lexicon.withTables { table -> (String, Bool)? in
-      guard table.spellingFrequency(of: Array(following.utf8)) != nil else { return nil }
+      guard isPronounI || table.spellingFrequency(of: Array(nextLower.utf8)) != nil else { return nil }
       let single = SpellingSearch.singleEdit(Array(word.utf8), in: table, keyBias: keyBias)
       guard let result = contextual(word, before: before, in: table, single: single, options: [],
-        following: following), let fix = result.1.first else { return nil }
+        following: nextLower), let fix = result.1.first else { return nil }
       return (fix, result.0 != nil)
     }
   }
@@ -986,6 +1050,40 @@ struct Words: Sendable {
   // give a practice experiment a reference to the live typing controller.
   func withPracticeLexicon<T>(_ body: (SwipeLexicon.Tables, [String: String]) -> T) -> T {
     decoder.lexicon.withTables { body($0, names) }
+  }
+
+  func weekdayCapitalize(_ word: String) -> String {
+    days.contains(word) ? word.capitalized : word
+  }
+
+  func savedName(for lower: String) -> String? {
+    names[lower]
+  }
+
+  func isCommonDictionaryWord(_ word: String, minFrequency: Int = 120) -> Bool {
+    guard (3...22).contains(word.utf8.count), word.utf8.allSatisfy({ $0 >= 97 && $0 <= 122 }) else {
+      return false
+    }
+    return decoder.lexicon.withTables { table in
+      (table.spellingFrequency(of: Array(word.utf8)) ?? 0) >= minFrequency
+    }
+  }
+
+  func personalNameRepair(_ typed: String, automaticInitial: Bool) -> String? {
+    guard !explicitNames.isEmpty else { return nil }
+    let lower = typed.lowercased()
+    guard (5...22).contains(lower.utf8.count), lower.utf8.allSatisfy({ $0 >= 97 && $0 <= 122 }),
+      names[lower] == nil, typed == lower || automaticInitial
+    else { return nil }
+    let bytes = Array(lower.utf8)
+    return decoder.lexicon.withTables { table in
+      guard table.spellingFrequency(of: bytes) == nil else { return nil }
+      if let joined = joinedName(bytes, frequency: { table.spellingFrequency(of: $0) }) {
+        return joined
+      }
+      let single = SpellingSearch.singleEdit(bytes, in: table, keyBias: keyBias)
+      return nearbyName(bytes, alternatives: single.scores)
+    }
   }
 
   // Shared by the offline benchmark and the two practice simulations.
@@ -1092,6 +1190,12 @@ struct Words: Sendable {
         guard typed == lower, let word = Self.shortEnding(bytes, before: before) else { return nil }
         return (word, [word])
       }
+      if let apos = table.apostropheSpelling(of: bytes),
+        Self.isUnambiguousContraction(apos.word, probability: apos.probability)
+      {
+        let fix = cased(apos.word)
+        return (fix, [fix])
+      }
       let single = SpellingSearch.singleEdit(bytes, in: table, keyBias: keyBias)
       var distance = 1
       var ranked = single.ranked
@@ -1141,11 +1245,11 @@ struct Words: Sendable {
       {
         return (pick.word, [pick.word, String(lower.dropFirst())])
       }
-      if typed == lower, strongest >= 65, !keyBias.isEmpty,
+      if ordinary, strongest >= 65, !keyBias.isEmpty,
         let shorter = ranked.first, ranked.margin > 0, shorter.key.utf8.count + 1 == bytes.count,
         let word = shiftInsteadOfDeletion(bytes, deletion: shorter, frequency: frequency)
       {
-        return (word, [word, shorter.key])
+        return (cased(word), [cased(word), cased(shorter.key)])
       }
       if strongest < 65, bytes.count >= 5 {
         if let phrase = Self.splitPhrase(bytes, frequency: frequency) {
@@ -1157,19 +1261,19 @@ struct Words: Sendable {
         let two = SpellingSearch.find(bytes, in: table, distance: .two)
         ranked = two.edits.ranked
         distance = 2
-        if ranked.isEmpty, typed == lower, let word = displacedStart(bytes, frequency: frequency) {
-          return (word, [word])
+        if ranked.isEmpty, ordinary, let word = displacedStart(bytes, frequency: frequency) {
+          return (cased(word), [cased(word)])
         }
         // The second letter must agree. Retain the established first/last
         // repair and set aside any new five-letter reading until all the
         // other spelling and space repairs have had their chance.
         var shortPair: String?
-        if ranked.isEmpty, typed == lower || bytes.count == 5,
+        if ranked.isEmpty, ordinary || bytes.count == 5,
           let pick = Self.pairedSlip(bytes, first: 0, frequency: frequency),
           pick.word.utf8.dropFirst().first == bytes[1]
         {
-          if typed == lower, bytes.count > 5 || (pick.word.utf8.last != bytes.last && pick.score >= 150) {
-            return (pick.word, [pick.word])
+          if ordinary, bytes.count > 5 || (pick.word.utf8.last != bytes.last && pick.score >= 150) {
+            return (cased(pick.word), [cased(pick.word)])
           }
           if bytes.count == 5, join == nil, pick.score >= 150, pick.unique, single.scores.isEmpty,
             !Self.plausibleSplit(bytes, frequency: frequency)
@@ -1178,16 +1282,16 @@ struct Words: Sendable {
           }
         }
         // Only a repeated, learned slip justifies three edits on a short word.
-        let repeated = bytes.count == 5 && typed == lower && !keyBias.isEmpty
+        let repeated = bytes.count == 5 && ordinary && !keyBias.isEmpty
           && Set(bytes).count < bytes.count
         if ranked.isEmpty && (bytes.count >= 6 || repeated || shortPair != nil) {
           three = SpellingSearch.find(bytes, in: table, distance: .three)
         }
-        if ranked.isEmpty, typed == lower, !keyBias.isEmpty {
+        if ranked.isEmpty, ordinary, !keyBias.isEmpty {
           let split = shiftedSplit(bytes, frequency: frequency)
           let shifted = learnedShift(bytes, candidates: three?.spatial ?? SpellingCandidates(), frequency: frequency)
-          if let split, let shifted { return (nil, [split, shifted]) }
-          if let choice = split ?? shifted { return (choice, [choice]) }
+          if let split, let shifted { return (nil, [cased(split), cased(shifted)]) }
+          if let choice = split ?? shifted { return (cased(choice), [cased(choice)]) }
         }
         // A swap can rescue a short token only after the ordinary adjacent
         // search has no candidates. Never displace an existing correction.
@@ -1273,7 +1377,20 @@ struct Words: Sendable {
       }
       let certain: Bool
       switch distance {
-      case 1: certain = ranked.winner(minimum: minimum, lead: 9) != nil
+      case 1:
+        var lead = 9
+        if first.key.utf8.count + 1 == bytes.count,
+          ranked.ordered.dropFirst().contains(where: { $0.key.utf8.count == bytes.count && $0.value >= 120 })
+        {
+          let cut = zip(bytes, first.key.utf8).prefix(while: { $0 == $1 }).count
+          let atEdge = cut == 0 || cut == bytes.count - 1
+          let touchesAdjacent =
+            (cut > 0 && (bytes[cut - 1] == bytes[cut] || Self.neighbor(bytes[cut - 1], bytes[cut])))
+            || (cut + 1 < bytes.count
+              && (bytes[cut + 1] == bytes[cut] || Self.neighbor(bytes[cut + 1], bytes[cut])))
+          if atEdge && !touchesAdjacent { lead = 18 }
+        }
+        certain = ranked.winner(minimum: minimum, lead: lead) != nil
       case 2 where bytes.count == 5:
         certain = ranked.winner(minimum: 150, lead: 24) != nil
       case 2:
@@ -1297,7 +1414,7 @@ struct Words: Sendable {
         options.insert(pick.word, at: 0)
       }
       if distance == 1, typed == lower, bytes.count <= 12, alternative == nil,
-        !certain || first.key.utf8.count < bytes.count,
+        !certain || ranked.ordered.count >= 2,
         let fix = contextualEdit(lower, before: before, known: false, single: single)
       {
         return (fix, [fix] + options.filter { $0 != fix })
@@ -1367,13 +1484,25 @@ extension Words {
       add(fix, verbatim: explicitNames.contains(fix.lowercased()))
     }
     if let split = matches?.options.first, split.contains(" ") { add(split) }
-    // "Ill" and "Well" are words in their own right. Let the user choose
-    // a known contraction without changing the literal on Space.
-    if matches == nil, shortcut == nil, names[lower] == nil, lower.hasSuffix("ll"),
+    // Valid bare spellings with common apostrophe twins ("well"/"we'll",
+    // "were"/"we're", "shell"/"she'll", "shed"/"she'd", "lets"/"let's",
+    // "ill"/"I'll", "id"/"I'd", "its"/"it's") stay literal on Space while
+    // offering the contraction in the suggestion bar.
+    if matches == nil, shortcut == nil, names[lower] == nil,
+      (2...16).contains(lower.utf8.count), lower.utf8.allSatisfy({ (97...122).contains($0) }),
       typed.dropFirst() == lower.dropFirst()
     {
-      let option = String(lower.dropLast(2)) + "'ll"
-      if !EnglishData.continuations(option).isEmpty { add(option == "i'll" ? "I'll" : option) }
+      let contraction: String? = decoder.lexicon.withTables { table in
+        guard let apos = table.apostropheSpelling(of: Array(lower.utf8)),
+          apos.probability >= 115
+        else { return nil }
+        let aposLower = apos.word.lowercased()
+        if !aposLower.hasSuffix("'s") || ["its", "lets", "hows"].contains(lower) {
+          return apos.word
+        }
+        return nil
+      }
+      if let contraction { add(contraction) }
     }
     // A real word can still be a slip. Never overwrite one just because
     // its neighbor is a common continuation.

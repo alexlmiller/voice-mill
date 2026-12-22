@@ -26,7 +26,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
   let trail = CAShapeLayer()
   var touches = [ObjectIdentifier: [SwipeTouchSample]]()
   var tapOrder = TapOrder<ObjectIdentifier>()
-  weak var pendingSpace: GestureKey?
+  weak var pendingKey: GestureKey?
   weak var highlighted: Letter?
   weak var shiftKey: BoardKey?
   var letters = [Letter]()
@@ -36,6 +36,9 @@ final class Board: UIView, UIInputViewAudioFeedback {
     $0.userInterfaceStyle == .dark ? UIColor(white: 0.267, alpha: 1) : .white
   }
   var onKey: ((String) -> Void)?
+  private(set) var lastTapPoint: CGPoint?
+  private(set) var spatialBoxes = [Character: CGRect]()
+  var onLayoutGridChanged: (([Character: CGRect]) -> Void)?
   var onPress: (() -> Void)?
   var onHold: (() -> Void)?
   var onRelease: ((Bool) -> Void)?
@@ -197,7 +200,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
       b.tintColor = accent
       addSubview(b)
     }
-    mic.addTarget(self, action: #selector(prime), for: .touchDown)
+    mic.addTarget(self, action: #selector(prime(_:event:)), for: .touchDown)
     mic.addTarget(self, action: #selector(unprime), for: [.touchCancel, .touchUpOutside])
     mic.addTarget(self, action: #selector(tapMic), for: .touchUpInside)
     cancel.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
@@ -289,7 +292,9 @@ final class Board: UIView, UIInputViewAudioFeedback {
     RunLoop.main.add(value, forMode: .common)
     return value
   }
-  @objc private func prime() {
+  @objc private func prime(_ button: UIButton, event: UIEvent) {
+    let time = event.touches(for: button)?.first?.timestamp ?? ProcessInfo.processInfo.systemUptime
+    settlePending(at: time)
     endPress()
     guard !active, let onPress else { return }
     onPress()
@@ -318,6 +323,15 @@ final class Board: UIView, UIInputViewAudioFeedback {
   }
   @objc private func globe(_ button: UIButton, event: UIEvent) { onGlobe?(button, event) }
   @objc private func startErase(_ button: UIButton, event: UIEvent) {
+    let time = event.touches(for: button)?.first?.timestamp ?? ProcessInfo.processInfo.systemUptime
+    settlePending(at: time)
+    guard !active, !moving else { return }
+    if button.superview == nil {
+      pulse()
+      type("delete")
+      return
+    }
+    keyDown(button)
     stopErase()
     original = eraseContext?()?.0
     origin = event.touches(for: button)?.first?.location(in: self)
@@ -459,6 +473,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
           || text.count == 1
         {
           let special = GestureKey(type: .custom)
+          special.isMultipleTouchEnabled = true
           special.key = text
           special.board = self
           b = special
@@ -466,7 +481,19 @@ final class Board: UIView, UIInputViewAudioFeedback {
         } else {
           b = BoardKey(type: .custom)
           if text == "shift" { shiftKey = b }
-          b.addTarget(self, action: #selector(keyDown(_:)), for: .touchDown)
+          if text != "delete" {
+            b.addAction(
+              UIAction { [weak self, weak b] _ in
+                guard let self, let b, !self.active, !self.moving else { return }
+                self.settlePending(at: ProcessInfo.processInfo.systemUptime)
+                if b.superview == nil {
+                  self.pulse()
+                  self.type(text)
+                  return
+                }
+                self.keyDown(b)
+              }, for: .touchDown)
+          }
           b.addTarget(
             self, action: #selector(keyUp(_:)),
             for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
@@ -520,8 +547,8 @@ final class Board: UIView, UIInputViewAudioFeedback {
     onResize?()
     setNeedsLayout()
   }
-  func type(_ key: String) {
-    guard !active else { return }
+  func type(_ key: String, at point: CGPoint? = nil) {
+    guard !active, !moving else { return }
     if search != nil && !["exit", "emoji", "ABC", "123", "#+=", "shift"].contains(key) {
       if key == "delete" {
         if search?.isEmpty == false { search?.removeLast() }
@@ -566,8 +593,11 @@ final class Board: UIView, UIInputViewAudioFeedback {
         key == "space"
         ? " "
         : key == "return" ? "\n" : page == 0 && shifted && key.count == 1 ? key.uppercased() : key
+      lastTapPoint = (page == 0 && (key == "space" || (key.count == 1 && key.first?.isLetter == true)))
+        ? point : nil
+      defer { lastTapPoint = nil }
       onKey?(output)
-      guard (page == 1 || page == 2) && ["space", "return", "'", "’"].contains(key) else { return }
+      guard GestureTap<ObjectIdentifier>.rebuildsOnCommit(key: key, page: page) else { return }
       page = 0
     }
     if search == nil && !manual { shifted = caps || automatic }
@@ -631,10 +661,24 @@ final class Board: UIView, UIInputViewAudioFeedback {
       }
     }
     if letters.count == 26 {
-      centers = KeyCenterMap(
-        geometry: letters.map {
-          PredictionKeyGeometry(character: Character($0.letter), frame: $0.referenceFrame)
-        })
+      var boxes = [Character: CGRect]()
+      boxes.reserveCapacity(27)
+      for button in letters {
+        if let ch = button.letter.lowercased().first {
+          boxes[ch] = button.frame
+        }
+      }
+      if let sp = currentRows.first(where: { ($0 as? GestureKey)?.key == "space" }) {
+        boxes[" "] = sp.frame
+      }
+      if boxes != spatialBoxes {
+        spatialBoxes = boxes
+        centers = KeyCenterMap(
+          geometry: letters.map {
+            PredictionKeyGeometry(character: Character($0.letter), frame: $0.referenceFrame)
+          })
+        if boxes.count == 27 { onLayoutGridChanged?(boxes) }
+      }
     }
   }
 }

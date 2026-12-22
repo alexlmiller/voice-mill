@@ -759,6 +759,17 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>41485B1837518099BB7CFB58</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Keyboard/SpatialDecoder.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>4152AAB3CFD872B864D0449E</key>
 		<dict>
 			<key>isa</key>
@@ -1643,6 +1654,7 @@
 				<string>AA2592F422D27073A64E0E70</string>
 				<string>A5A27040212636946BE0F728</string>
 				<string>877A44A7E90909AFBBEAC5A2</string>
+				<string>41485B1837518099BB7CFB58</string>
 				<string>5EECC4AE80082618B89AFA7F</string>
 				<string>905E170088EEF93715805D0C</string>
 				<string>D68BD19F0BA66763DCC39F36</string>
@@ -1770,6 +1782,13 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>8946CD69860BD3DB5AA9A6B6</key>
+		<dict>
+			<key>fileRef</key>
+			<string>41485B1837518099BB7CFB58</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>894C3FADF99F0737083788D8</key>
 		<dict>
 			<key>fileRef</key>
@@ -1786,7 +1805,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>44</string>
+				<string>46</string>
 				<key>DEBUG_INFORMATION_FORMAT</key>
 				<string>dwarf</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -2375,6 +2394,7 @@
 				<string>1A423F1CC7BE8A56036E089D</string>
 				<string>B0F5A2B4099E24B20265C3B4</string>
 				<string>70DC8850F1AAEF895C47851A</string>
+				<string>8946CD69860BD3DB5AA9A6B6</string>
 				<string>9E04B7208C9A881C0A53D6B0</string>
 				<string>6ED7E2C98EDADCCA9925264A</string>
 				<string>A3AC1C9620886B11D3455349</string>
@@ -2973,7 +2993,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>44</string>
+				<string>46</string>
 				<key>DEBUG_INFORMATION_FORMAT</key>
 				<string>dwarf-with-dsym</string>
 				<key>DEVELOPMENT_TEAM</key>

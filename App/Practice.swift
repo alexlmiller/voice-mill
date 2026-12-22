@@ -186,6 +186,7 @@ struct PracticeView: View {
             plan()
             prefs.keyBias = nil
             prefs.layoutBias = nil
+            Vault.save(Vault.spatial, SpatialProfiles())
           } else {
             problem = true
           }
@@ -229,8 +230,15 @@ struct PracticeView: View {
     changed.add(score)
     guard Vault.save(PracticeRound.historyKey, changed) else { return false }
     book = changed
-    if let layout = score.signals?.layout, prefs.patterns(for: layout) != nil {
-      prefs.setPatterns(book.patterns(for: layout).boosts, for: layout)
+    if let layout = score.signals?.layout {
+      if prefs.patterns(for: layout) != nil {
+        prefs.setPatterns(book.patterns(for: layout).boosts, for: layout)
+      }
+      if let groups = score.signals?.tapGroups, !groups.isEmpty {
+        var profiles = Vault.read(Vault.spatial, initial: SpatialProfiles()) ?? SpatialProfiles()
+        profiles.merge(groups, for: layout)
+        Vault.save(Vault.spatial, profiles)
+      }
     }
     return true
   }

@@ -1,0 +1,1235 @@
+import CoreGraphics
+import Foundation
+
+// Unified touch-coordinate Bayesian decoder combining Gaussian tap likelihoods,
+// physical length-change costs, trie beam splits, apostrophe contractions,
+// 1-word lookahead, extra-space merging, and spatial/contextual safety gates.
+struct SpatialDecoder {
+  struct Config: Sendable {
+    var sigmaX: Double = 0.34
+    var sigmaY: Double = 0.32
+    var lmWeight: Double = 1.0
+    var realWordMaxTap: Double = 2.6
+    var realWordMaxTotal: Double = 4.2
+    var shortUnkMaxTap: Double = 3.2
+    var margin: Double = 1.5
+    var realWordBonus: Double = 4.0
+    var unkBonus: Double = 1.0
+    var lookahead: Bool = true
+    var merge: Bool = true
+    var ambiguousContractions: Bool = false
+    var ambiguousContractionMargin: Double = 1.8
+    var contractions: Bool = true
+    var hybridFallback: Bool = false
+
+    static let strict = Config(
+      realWordMaxTap: 1.8,
+      realWordMaxTotal: 3.0,
+      shortUnkMaxTap: 2.5,
+      margin: 1.8,
+      realWordBonus: 4.5,
+      unkBonus: 1.2,
+      lookahead: false,
+      merge: false
+    )
+
+    static let balanced = Config(
+      realWordMaxTap: 2.8,
+      realWordMaxTotal: 4.5,
+      shortUnkMaxTap: 3.4,
+      margin: 1.5,
+      realWordBonus: 4.0,
+      unkBonus: 1.0,
+      lookahead: false,
+      merge: false
+    )
+
+    static let jointMerge = Config(
+      realWordMaxTap: 2.2,
+      realWordMaxTotal: 3.5,
+      shortUnkMaxTap: 3.2,
+      margin: 1.5,
+      realWordBonus: 4.5,
+      unkBonus: 1.0,
+      lookahead: true,
+      merge: true,
+      ambiguousContractions: true,
+      ambiguousContractionMargin: 1.8
+    )
+
+    static let jointMergeStrict = Config(
+      realWordMaxTap: 1.8,
+      realWordMaxTotal: 3.0,
+      shortUnkMaxTap: 2.4,
+      margin: 1.6,
+      realWordBonus: 4.5,
+      unkBonus: 1.1,
+      lookahead: true,
+      merge: true,
+      ambiguousContractions: true,
+      ambiguousContractionMargin: 2.2
+    )
+  }
+
+  // Flat 27-slot relative negative log-likelihood array: 0..<26 = a...z, 26 = space.
+  struct TapCosts: Sendable {
+    let values: [Double]
+    let hasPoint: Bool
+
+    @inline(__always) subscript(ascii: UInt8) -> Double {
+      if ascii >= 97 && ascii <= 122 { return values[Int(ascii - 97)] }
+      if ascii == 32 { return values[26] }
+      return 12.0
+    }
+
+    @inline(__always) var space: Double { values[26] }
+
+    static let hardTable: [TapCosts] = (0..<26).map { i in
+      let hit = UInt8(97 + i)
+      var vals = [Double](repeating: 12.0, count: 27)
+      for j in 0..<26 {
+        let other = UInt8(97 + j)
+        if other == hit { vals[j] = 0.0 }
+        else if Words.neighbor(hit, other) { vals[j] = 4.5 }
+      }
+      if "cvbnm".utf8.contains(hit) { vals[26] = 4.5 }
+      return TapCosts(values: vals, hasPoint: false)
+    }
+
+    static func hard(for ascii: UInt8) -> TapCosts {
+      if ascii >= 97 && ascii <= 122 { return hardTable[Int(ascii - 97)] }
+      return TapCosts(values: [Double](repeating: 12.0, count: 27), hasPoint: false)
+    }
+  }
+
+  struct Grid: Sendable {
+    // 27 slots: 0..<26 = a...z, 26 = space.
+    let midX: [Double]
+    let midY: [Double]
+    let halfFlatX: [Double]
+    let dx: Double
+    let dy: Double
+    let spaceTopY: Double
+
+    init?(_ boxes: [Character: CGRect], profile: SpatialProfile? = nil) {
+      guard let w = boxes["w"], let e = boxes["e"], let s = boxes["s"] else { return nil }
+      let pdx = Double(e.midX - w.midX)
+      let pdy = Double(s.midY - w.midY)
+      guard pdx.isFinite, pdy.isFinite, pdx > 0, pdy > 0 else { return nil }
+      dx = pdx
+      dy = pdy
+      var xs = [Double](repeating: 0, count: 27)
+      var ys = [Double](repeating: 0, count: 27)
+      var flats = [Double](repeating: 0, count: 27)
+      for i in 0..<26 {
+        let ch = Character(UnicodeScalar(97 + i)!)
+        guard let b = boxes[ch], b.midX.isFinite, b.midY.isFinite, b.width > 0, b.height > 0 else {
+          return nil
+        }
+        let off = profile?.offset(for: ch) ?? (dx: 0, dy: 0)
+        xs[i] = Double(b.midX) + off.dx * pdx
+        ys[i] = Double(b.midY) + off.dy * pdy
+        flats[i] = max(0, Double(b.width) - pdx) / 2.0
+      }
+      guard let sp = boxes[" "], sp.midX.isFinite, sp.midY.isFinite, sp.width > 0, sp.height > 0
+      else { return nil }
+      let spOff = profile?.offset(for: " ") ?? (dx: 0, dy: 0)
+      xs[26] = Double(sp.midX) + spOff.dx * pdx
+      ys[26] = Double(sp.midY) + spOff.dy * pdy
+      flats[26] = max(0, Double(sp.width) - pdx) / 2.0
+      spaceTopY = Double(sp.minY)
+      midX = xs
+      midY = ys
+      halfFlatX = flats
+    }
+
+    func costs(_ hit: UInt8, at p: CGPoint, sigmaX: Double = 0.34, sigmaY: Double = 0.32) -> TapCosts? {
+      guard p.x.isFinite, p.y.isFinite else { return nil }
+      let px = Double(p.x), py = Double(p.y)
+      let invX = 1.0 / (sigmaX * dx)
+      let invY = 1.0 / (sigmaY * dy)
+      var raw = [Double](repeating: 0, count: 27)
+      for i in 0..<27 {
+        let rx = max(0.0, abs(px - midX[i]) - halfFlatX[i]) * invX
+        let ry = (py - midY[i]) * invY
+        raw[i] = 0.5 * (rx * rx + ry * ry)
+      }
+      let hitIdx = (hit >= 97 && hit <= 122) ? Int(hit - 97) : (hit == 32 ? 26 : -1)
+      guard hitIdx >= 0 else { return nil }
+      let base = raw[hitIdx]
+      guard base.isFinite else { return nil }
+      var out = [Double](repeating: 0, count: 27)
+      for i in 0..<27 {
+        out[i] = min(16.0, max(-3.0, raw[i] - base))
+      }
+      return TapCosts(values: out, hasPoint: true)
+    }
+  }
+
+  struct Option: Sendable {
+    let text: String           // lowercased or properly cased contraction ("I'm", "he's")
+    let parts: [String]        // lowercased LM tokens
+    let cost: Double
+    let maxTap: Double
+    let isLiteral: Bool
+    let isContraction: Bool
+    let isAmbiguousContraction: Bool
+    let bonus: Double
+  }
+
+  private static let ambiguousContractionKeys: Set<String> = [
+    "were", "well", "its", "ill", "lets", "shed", "shell", "wed", "id", "hell",
+  ]
+
+  let table: SwipeLexicon.Tables
+  let context: EnglishContext
+  let names: [String: String]
+  let config: Config
+  let deadline: TimeInterval
+
+  @inline(__always)
+  private func frequency(_ word: String) -> Int {
+    table.spellingFrequency(of: Array(word.utf8)) ?? 0
+  }
+
+  @inline(__always)
+  private func frequencyBytes(_ bytes: [UInt8]) -> Int {
+    table.spellingFrequency(of: bytes) ?? 0
+  }
+
+  // Physical spatial edit distance with duplicate, adjacent-brush, distant-stray,
+  // transposition, and 2-length-edit support for long words.
+  func editCost(
+    _ src: [UInt8], _ dst: [UInt8], _ taps: [TapCosts], allowTransposition: Bool = true
+  ) -> (cost: Double, maxTap: Double) {
+    let n = src.count, m = dst.count
+    if n == m {
+      var cost = 0.0, mx = 0.0, diffs = 0
+      var d0 = -1, d1 = -1
+      for i in 0..<n where src[i] != dst[i] {
+        if diffs == 0 { d0 = i } else if diffs == 1 { d1 = i }
+        diffs += 1
+        let c = taps[i][dst[i]]
+        cost += c
+        if c > mx { mx = c }
+      }
+      if allowTransposition && diffs == 2 && d0 + 1 == d1 && src[d0] == dst[d1] && src[d1] == dst[d0] {
+        return (min(cost, 4.2), min(mx, 2.5))
+      }
+      return (cost, mx)
+    }
+    if n == m + 1 {
+      // 1-letter deletion (extra tap at index `gap` in src).
+      var best = Double.infinity, bestMx = Double.infinity
+      for gap in 0..<n {
+        let g = src[gap]
+        let dup = (gap > 0 && src[gap - 1] == g) || (gap + 1 < n && src[gap + 1] == g)
+        let adjPrev = gap > 0 && Words.neighbor(src[gap - 1], g)
+        let adjNext = gap + 1 < n && Words.neighbor(src[gap + 1], g)
+        let gapCost: Double
+        let gapMax: Double
+        if dup {
+          gapCost = 3.2; gapMax = 2.0
+        } else if adjPrev || adjNext {
+          let p1 = adjPrev ? taps[gap][src[gap - 1]] : 12.0
+          let p2 = adjNext ? taps[gap][src[gap + 1]] : 12.0
+          let prox = min(p1, p2)
+          gapCost = min(5.5, 2.5 + prox * 0.5)
+          gapMax = gapCost
+        } else {
+          gapCost = 6.5; gapMax = 6.5
+        }
+        var cost = gapCost, mx = gapMax
+        for i in 0..<m {
+          let s = i >= gap ? i + 1 : i
+          if src[s] != dst[i] {
+            let c = taps[s][dst[i]]
+            cost += c
+            if c > mx { mx = c }
+          }
+        }
+        if cost < best { best = cost; bestMx = mx }
+      }
+      return (best, bestMx)
+    }
+    if n + 1 == m {
+      // 1-letter insertion (omitted tap at index `gap` in dst).
+      var best = Double.infinity, bestMx = Double.infinity
+      for gap in 0..<m {
+        let repeated = gap > 0 && dst[gap] == dst[gap - 1]
+        let internalGap = gap > 0 && gap + 1 < m
+        let gapCost: Double = repeated ? 4.5 : (internalGap ? 5.5 : 6.5)
+        let gapMax: Double = repeated ? 2.5 : (internalGap ? 3.5 : 4.5)
+        var cost = gapCost, mx = gapMax
+        for i in 0..<n {
+          let d = i >= gap ? i + 1 : i
+          if src[i] != dst[d] {
+            let c = taps[i][dst[d]]
+            cost += c
+            if c > mx { mx = c }
+          }
+        }
+        if cost < best { best = cost; bestMx = mx }
+      }
+      return (best, bestMx)
+    }
+    // Allow 2-letter length edits on longer words (e.g. intermittenrtx -> intermittent).
+    guard abs(n - m) == 2 && n >= 7 else { return (.infinity, .infinity) }
+    var dp = [[Double]](repeating: [Double](repeating: 1e9, count: m + 1), count: n + 1)
+    dp[0][0] = 0
+    for i in 0...n {
+      let jLo = max(0, i - 3), jHi = min(m, i + 3)
+      for j in jLo...jHi {
+        let cur = dp[i][j]
+        if cur >= 1e8 { continue }
+        if i < n && j < m {
+          let sub = src[i] == dst[j] ? 0.0 : taps[i][dst[j]]
+          if cur + sub < dp[i + 1][j + 1] { dp[i + 1][j + 1] = cur + sub }
+        }
+        if i < n {
+          let g = src[i]
+          let dup = (i > 0 && src[i - 1] == g) || (i + 1 < n && src[i + 1] == g)
+          let delCost = dup ? 3.2 : 4.8
+          if cur + delCost < dp[i + 1][j] { dp[i + 1][j] = cur + delCost }
+        }
+        if j < m {
+          let rep = j > 0 && dst[j] == dst[j - 1]
+          let insCost = rep ? 4.2 : 5.2
+          if cur + insCost < dp[i][j + 1] { dp[i][j + 1] = cur + insCost }
+        }
+      }
+    }
+    let finalCost = dp[n][m]
+    return finalCost < 1e8 ? (finalCost, 6.0) : (.infinity, .infinity)
+  }
+
+  private struct BeamState: Hashable {
+    let head: String
+    let tail: [UInt8]
+    let node: Int
+  }
+
+  private static func isSpaceRow(_ b: UInt8) -> Bool {
+    b == 99 || b == 118 || b == 98 || b == 110 || b == 109 // c, v, b, n, m
+  }
+
+  private func extend(_ src: [UInt8], _ taps: [TapCosts], pool: inout [String: (Double, Double)]) {
+    var beam: [(BeamState, Double, Double)] = [(BeamState(head: "", tail: [], node: 0), 0.0, 0.0)]
+    var options = [(UInt8, Double)]()
+    options.reserveCapacity(12)
+    for (idx, tap) in taps.enumerated() {
+      var next = [BeamState: (Double, Double)]()
+      options.removeAll(keepingCapacity: true)
+      for i in 0..<26 {
+        let v = tap.values[i]
+        if v < 6.0 { options.append((UInt8(97 + i), v)) }
+      }
+      let spCost = tap.space
+      let grazeSpace = Self.isSpaceRow(src[idx]) && spCost < 9.0
+      for (state, cost, mx) in beam {
+        let boundary = state.head.isEmpty && !state.tail.isEmpty
+          && (state.tail == [105] || frequencyBytes(state.tail) >= 75)
+        if boundary && (spCost < 6.0 || grazeSpace) {
+          let effSp = grazeSpace ? min(spCost, 5.5) : spCost
+          let headStr = String(decoding: state.tail, as: UTF8.self)
+          let k = BeamState(head: headStr, tail: [], node: 0)
+          let nc = cost + effSp
+          if nc < (next[k]?.0 ?? .infinity) { next[k] = (nc, max(mx, effSp)) }
+        }
+        for (letter, loss) in options {
+          let child = state.tail.last == letter ? state.node : table.child(for: letter, from: state.node)
+          if let child {
+            var nt = state.tail
+            nt.append(letter)
+            let k = BeamState(head: state.head, tail: nt, node: child)
+            let nc = cost + loss
+            if nc < (next[k]?.0 ?? .infinity) { next[k] = (nc, max(mx, loss)) }
+          }
+          if boundary, let first = table.child(for: letter, from: 0) {
+            let headStr = String(decoding: state.tail, as: UTF8.self)
+            let k = BeamState(head: headStr, tail: [letter], node: first)
+            let splitPen = headStr == "i" ? 4.2 : 5.0
+            let nc = cost + splitPen + loss
+            if nc < (next[k]?.0 ?? .infinity) { next[k] = (nc, max(mx, max(splitPen, loss))) }
+          }
+        }
+      }
+      guard !next.isEmpty else { return }
+      // Preserve both unsplit and split hypotheses so split paths are not starved by lower-cost single-word prefixes.
+      var unsplit = [(BeamState, Double, Double)]()
+      var split = [(BeamState, Double, Double)]()
+      for (k, v) in next {
+        if k.head.isEmpty { unsplit.append((k, v.0, v.1)) } else { split.append((k, v.0, v.1)) }
+      }
+      unsplit.sort {
+        $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.tail.lexicographicallyPrecedes($1.0.tail)
+      }
+      split.sort {
+        if $0.1 != $1.1 { return $0.1 < $1.1 }
+        if $0.0.head != $1.0.head { return $0.0.head < $1.0.head }
+        return $0.0.tail.lexicographicallyPrecedes($1.0.tail)
+      }
+      beam = Array(unsplit.prefix(24)) + Array(split.prefix(16))
+    }
+    for (state, cost, mx) in beam where !state.tail.isEmpty && frequencyBytes(state.tail) >= 60 {
+      let tailStr = String(decoding: state.tail, as: UTF8.self)
+      let cand = state.head.isEmpty ? tailStr : state.head + " " + tailStr
+      if cost < (pool[cand]?.0 ?? .infinity) { pool[cand] = (cost, mx) }
+    }
+  }
+
+  private func lmScore(_ opt: Option, after history: [String]) -> (value: Double, maxOrder: Int, nextHistory: [String]) {
+    var value = opt.bonus - opt.cost
+    var maxOrder = 1
+    var h = history
+    for part in opt.parts {
+      var (lp, ord) = context.logProbabilityAndOrder(part, after: h)
+      // Real dictionary words missing from the 107k LM unigram table shouldn't drop to the OOV cliff.
+      if ord == 1 && context.unigramLogCount(part) == nil && frequency(part) > 0 {
+        lp += 2.8
+      }
+      value += config.lmWeight * lp
+      if ord > maxOrder { maxOrder = ord }
+      h = Array(h.suffix(1)) + [part]
+    }
+    return (value, maxOrder, h)
+  }
+
+  func shortlist(_ lower: String, taps: [TapCosts], left: [String]) -> [Option] {
+    let bytes = Array(lower.utf8)
+    let lexF = frequencyBytes(bytes)
+    let isKnown = lexF > 0
+    let inCorpus = context.unigramLogCount(lower) != nil
+    let hasTouch = taps.allSatisfy(\.hasPoint)
+
+    var pool = [String: (cost: Double, maxTap: Double, isContraction: Bool, isAmbiguous: Bool)]()
+    pool[lower] = (0.0, 0.0, false, false)
+
+    // Single-letter typos (e.g. "o" -> "i", "s" -> "a") only with genuine spatial touch evidence.
+    // Keep "u" intact because people intentionally type it as shorthand.
+    if bytes.count == 1 {
+      if hasTouch && lower != "a" && lower != "i" && lower != "u" {
+        for target in ["a", "i"] {
+          let c = taps[0][target.utf8.first!]
+          if c <= 2.8 {
+            pool[target] = (c, c, false, false)
+          }
+        }
+      }
+      let bonus = (lower == "a" || lower == "i") ? 6.0 : 3.5
+      return pool.map { text, info in
+        Option(
+          text: text, parts: [text], cost: info.cost, maxTap: info.maxTap,
+          isLiteral: text == lower, isContraction: false, isAmbiguousContraction: false,
+          bonus: text == lower ? bonus : 0.0)
+      }
+    }
+
+    // 1. Exact apostrophe contractions from bundled lexicon + usual map.
+    if config.contractions {
+      if let apos = table.apostropheSpelling(of: bytes) {
+        if !isKnown && Words.isUnambiguousContraction(apos.word, probability: apos.probability) {
+          pool[apos.word] = (0.0, 0.0, true, false)
+        } else if isKnown && config.ambiguousContractions && apos.probability >= 130
+          && Self.ambiguousContractionKeys.contains(lower)
+        {
+          pool[apos.word] = (0.5, 0.5, false, true)
+        }
+      }
+      if let usual = Words.usual[lower], usual != lower {
+        pool[usual] = (0.0, 0.0, true, false)
+      }
+      if !isKnown, let near = Words.nearbyContraction(bytes) {
+        pool[near] = (2.5, 2.5, true, false)
+      }
+    }
+
+    // Without touch coordinates, don't rewrite short (2-3 letter) tokens beyond exact contractions.
+    if !hasTouch && bytes.count <= 3 {
+      let bonus = isKnown ? config.realWordBonus : config.unkBonus
+      return pool.map { text, info in
+        Option(
+          text: text, parts: text.lowercased().split(separator: " ").map(String.init),
+          cost: info.cost, maxTap: info.maxTap, isLiteral: text == lower,
+          isContraction: info.isContraction, isAmbiguousContraction: info.isAmbiguous,
+          bonus: text == lower ? bonus : 0.0)
+      }
+    }
+
+    // 2. Spelling candidates from trie search.
+    let single = SpellingSearch.singleEdit(bytes, in: table, keyBias: [])
+    var candidates = Set(single.scores.keys)
+    if !isKnown {
+      let two = SpellingSearch.find(bytes, in: table, distance: .two)
+      let three = SpellingSearch.find(bytes, in: table, distance: .three)
+      candidates.formUnion(two.edits.scores.keys)
+      candidates.formUnion(two.swaps.scores.keys)
+      candidates.formUnion(three.edits.scores.keys)
+      candidates.formUnion(three.spatial.scores.keys)
+    }
+
+    for cand in candidates where cand != lower {
+      let cf = frequency(cand)
+      guard cf > 0 else { continue }
+      let candBytes = Array(cand.utf8)
+      // Protect known words from non-spatial length edits and transposition bypasses.
+      if isKnown && candBytes.count != bytes.count { continue }
+      // Don't delete a letter from a 2-letter token (e.g. ij -> i) or turn a 3-letter unknown into an obscure 2-letter abbr (gtg -> gt).
+      if !isKnown && bytes.count == 2 && candBytes.count == 1 { continue }
+      if !isKnown && bytes.count == 3 && candBytes.count == 2 && cf < 120 { continue }
+      let (cost, maxTap) = editCost(bytes, candBytes, taps, allowTransposition: !isKnown)
+      guard cost <= 16.0 else { continue }
+      if isKnown {
+        guard hasTouch, maxTap <= config.realWordMaxTap, cost <= config.realWordMaxTotal else {
+          continue
+        }
+      } else if hasTouch && bytes.count <= 3 {
+        let cap = inCorpus ? config.shortUnkMaxTap : 5.5
+        guard maxTap <= cap else { continue }
+      }
+      if cost < (pool[cand]?.cost ?? .infinity) {
+        pool[cand] = (cost, maxTap, false, false)
+      }
+    }
+
+    // 3. Direct exact missing-space and space-graze splits for unknown tokens.
+    if !isKnown && bytes.count >= 4 {
+      let n = bytes.count
+      for k in 1..<n {
+        let leftB = Array(bytes[0..<k])
+        let rightB = Array(bytes[k..<n])
+        if (leftB == [105] || frequencyBytes(leftB) >= 75) && frequencyBytes(rightB) >= 60 {
+          let cand = String(decoding: leftB, as: UTF8.self) + " " + String(decoding: rightB, as: UTF8.self)
+          let c = leftB == [105] ? 4.2 : 5.0
+          if c < (pool[cand]?.cost ?? .infinity) { pool[cand] = (c, c, false, false) }
+        }
+        if k + 1 < n && Self.isSpaceRow(bytes[k]) {
+          let rightAfter = Array(bytes[(k + 1)..<n])
+          if (leftB == [105] || frequencyBytes(leftB) >= 60) && frequencyBytes(rightAfter) >= 60 {
+            let cand = String(decoding: leftB, as: UTF8.self) + " " + String(decoding: rightAfter, as: UTF8.self)
+            let c = hasTouch ? min(taps[k].space, 5.2) : 5.0
+            if c < (pool[cand]?.cost ?? .infinity) { pool[cand] = (c, c, false, false) }
+          }
+        }
+      }
+    }
+
+    // 4. Spatial trie beam (multi-slip + missed space / space-graze splits).
+    let nearSplit = hasTouch && taps.contains(where: { $0.space < 5.0 })
+    let nearBoundary = hasTouch && taps.contains(where: { t in
+      var second = 16.0
+      for i in 0..<26 {
+        let v = t.values[i]
+        if v > 0 && v < second { second = v }
+      }
+      return second <= config.realWordMaxTap
+    })
+    if (bytes.count >= 3 && (!isKnown || nearSplit || nearBoundary))
+      || (bytes.count == 2 && !isKnown)
+    {
+      var beamPool = [String: (Double, Double)]()
+      extend(bytes, taps, pool: &beamPool)
+      for (cand, val) in beamPool where cand != lower {
+        if isKnown {
+          guard hasTouch, val.1 <= config.realWordMaxTap, val.0 <= config.realWordMaxTotal else {
+            continue
+          }
+        } else if hasTouch && bytes.count <= 3 {
+          let cf = cand.contains(" ") ? 0 : frequency(cand)
+          if bytes.count == 2 && (cand.utf8.count != 2 || cf < 175) { continue }
+          let cap = inCorpus ? (bytes.count == 2 ? max(config.shortUnkMaxTap, 3.8) : config.shortUnkMaxTap) : 5.5
+          guard val.1 <= cap else { continue }
+        }
+        if val.0 < (pool[cand]?.cost ?? .infinity) {
+          pool[cand] = (val.0, val.1, false, false)
+        }
+      }
+    }
+
+    // Length-aware prior bonus: real dictionary words get realWordBonus; corpus-seen OOV tokens
+    // keep unkBonus; genuinely unknown 5+ letter non-words incur an OOV length prior penalty so
+    // mid-frequency real words (diction, motivational, chocolate) cleanly defeat non-word typos.
+    let bonus: Double
+    if Words.usual[lower] != nil {
+      bonus = 0.0
+    } else if isKnown {
+      bonus = config.realWordBonus
+    } else if inCorpus {
+      bonus = bytes.count <= 3 ? max(config.unkBonus, 2.2) : config.unkBonus
+    } else if bytes.count >= 7 {
+      // Longer unrecognized strings have exponentially lower prior probability of being a real OOV word;
+      // scaling with excess length also puts 2-word splits (which pay two LM terms) on equal footing.
+      bonus = -3.8 - 0.85 * Double(min(bytes.count - 7, 8))
+    } else if bytes.count == 6 {
+      bonus = -2.2
+    } else if bytes.count == 5 {
+      bonus = -0.8
+    } else if bytes.count == 4 {
+      bonus = -0.3
+    } else {
+      bonus = config.unkBonus
+    }
+    let ranked = pool.map { text, info -> (Option, Double) in
+      let parts = text.lowercased().split(separator: " ").map(String.init)
+      let opt = Option(
+        text: text,
+        parts: parts,
+        cost: info.cost,
+        maxTap: info.maxTap,
+        isLiteral: text == lower,
+        isContraction: info.isContraction,
+        isAmbiguousContraction: info.isAmbiguous,
+        bonus: text == lower ? bonus : 0.0
+      )
+      return (opt, lmScore(opt, after: left).value)
+    }.sorted { (-$0.1, $0.0.text) < (-$1.1, $1.0.text) }
+
+    return ranked.enumerated().compactMap { i, item in
+      i < 8 || item.0.isLiteral ? item.0 : nil
+    }
+  }
+
+  // Choose the winning option for position `i`, optionally factoring in 1-word lookahead.
+  func choose(
+    lower: String, options: [Option], after history: [String], next: [Option]
+  ) -> (chosen: Option, bestScore: Double) {
+    guard let literal = options.first(where: \.isLiteral) else {
+      let fallback = Option(
+        text: lower, parts: [lower], cost: 0, maxTap: 0, isLiteral: true,
+        isContraction: false, isAmbiguousContraction: false, bonus: 0)
+      return (fallback, 0)
+    }
+    let isKnown = frequency(lower) > 0
+    let scored = options.map { item -> (opt: Option, score: Double, hasContext: Bool) in
+      let (v, leftOrd, h) = lmScore(item, after: history)
+      var bestCont = 0.0
+      var rightOrd = 1
+      if config.lookahead && !next.isEmpty {
+        bestCont = -.infinity
+        for nxt in next {
+          let (nv, nOrd, _) = lmScore(nxt, after: h)
+          if nv > bestCont {
+            bestCont = nv
+            rightOrd = nOrd
+          }
+        }
+      }
+      return (item, v + bestCont, leftOrd >= 2 || rightOrd >= 2)
+    }.sorted { (-$0.score, $0.opt.text) < (-$1.score, $1.opt.text) }
+
+    let top = scored[0]
+    guard !top.opt.isLiteral else { return (literal, top.score) }
+    let runnerUpScore = scored.count > 1 ? scored[1].score : -.infinity
+    let literalEntry = scored.first { $0.opt.isLiteral }!
+    let lead = top.score - runnerUpScore
+    let gainOverLiteral = top.score - literalEntry.score
+
+    // Unambiguous contraction or curated misspelling (e.g. hes -> he's, dont -> don't, definately -> definitely)
+    if top.opt.isContraction {
+      if lead >= 0.5 || !isKnown || Words.usual[lower] != nil { return (top.opt, top.score) }
+      return (literal, literalEntry.score)
+    }
+
+    // Ambiguous contraction (e.g. were -> we're, well -> we'll, its -> it's)
+    if top.opt.isAmbiguousContraction {
+      if top.hasContext && lead >= config.margin && gainOverLiteral >= config.ambiguousContractionMargin {
+        return (top.opt, top.score)
+      }
+      return (literal, literalEntry.score)
+    }
+
+    // Single-letter gate ("o" -> "i", "s" -> "a"): strict context + strong margin.
+    if lower.utf8.count == 1 {
+      guard top.hasContext, lead >= max(config.margin, 2.0) else {
+        return (literal, literalEntry.score)
+      }
+      return (top.opt, top.score)
+    }
+
+    // Real-word safety gate: require genuine spatial boundary ambiguity AND multi-word context!
+    if isKnown {
+      guard top.hasContext, top.opt.maxTap <= config.realWordMaxTap,
+        top.opt.cost <= config.realWordMaxTotal, lead >= config.margin
+      else { return (literal, literalEntry.score) }
+      return (top.opt, top.score)
+    }
+
+    // Short (2-3 letter) unknown token gate: require multi-word context so centered/isolated
+    // abbreviations (brb, tbd, api, lmk, sql, vpn) are never rewritten on unigram backoff.
+    if lower.utf8.count <= 3 {
+      guard top.hasContext, lead >= config.margin else {
+        return (literal, literalEntry.score)
+      }
+      return (top.opt, top.score)
+    }
+
+    // 4-letter unknown token gate: protect centered 4-letter abbreviations (tldr, repo, etc.)
+    // when there is no contextual support and the edit cost is high.
+    if lower.utf8.count == 4 && !top.hasContext && top.opt.maxTap > 3.5 {
+      return (literal, literalEntry.score)
+    }
+
+    // Standard 4+ letter unknown typo gate.
+    // When both #1 and #2 are real candidates that decisively beat an OOV non-word literal,
+    // require a smaller inter-candidate lead rather than leaving an obvious non-word untouched.
+    let runnerUpIsLiteral = scored.count > 1 && scored[1].opt.isLiteral
+    let requiredLead: Double =
+      (!runnerUpIsLiteral && gainOverLiteral >= 2.5 && context.unigramLogCount(lower) == nil)
+      ? min(config.margin, 0.5)
+      : config.margin
+    guard gainOverLiteral >= config.margin, lead >= requiredLead else {
+      return (literal, literalEntry.score)
+    }
+    return (top.opt, top.score)
+  }
+
+  private struct Phrase {
+    var words = [String]()
+    var gaps = [String]()
+    var offsets = [Int]()
+
+    init(_ text: String) {
+      var start = text.startIndex
+      for m in text.matches(of: /[A-Za-z’']+/) {
+        gaps.append(String(text[start..<m.range.lowerBound]))
+        words.append(String(text[m.range]))
+        offsets.append(text.distance(from: text.startIndex, to: m.range.lowerBound))
+        start = m.range.upperBound
+      }
+      gaps.append(String(text[start...]))
+    }
+  }
+
+  // Decode a full phrase with optional per-character touch points and grid.
+  func decodePhrase(
+    _ raw: String, points: [CGPoint?]?, grid: Grid?,
+    fallbackWords: Words? = nil, autoCap: Bool = true
+  ) -> String {
+    let phrase = Phrase(raw)
+    guard !phrase.words.isEmpty else { return raw }
+
+    var choices = [[Option]]()
+    var eligible = [Bool]()
+    var isAutoCapFlags = [Bool]()
+    var left = [String]()
+
+    for (i, word) in phrase.words.enumerated() {
+      if ProcessInfo.processInfo.systemUptime >= deadline { return raw }
+      if phrase.gaps[i].contains(where: { $0 != " " }) { left = [] }
+      let lower = word.lowercased()
+      let isAsciiAlpha = lower.utf8.allSatisfy { $0 >= 97 && $0 <= 122 }
+      let isSentenceStart = i == 0 || phrase.gaps[i].contains(where: { ".!?\n".contains($0) })
+      let isAuto = autoCap && isSentenceStart && word.first?.isUppercase == true
+        && word.dropFirst() == word.dropFirst().lowercased()
+      let prevGap = phrase.gaps[i]
+      let nextGap = phrase.gaps[i + 1]
+      let attachedToSymbol: Bool = {
+        if let last = prevGap.last, last.isNumber || "@/\\_.:".contains(last) { return true }
+        if let first = nextGap.first, first.isNumber || "@/\\_".contains(first) { return true }
+        // Domain segment like erac.com (dot followed immediately by another word)
+        if nextGap == "." && i + 1 < phrase.words.count { return true }
+        return false
+      }()
+      let okWord = isAsciiAlpha && lower.count >= 1 && lower.count <= 18
+        && !attachedToSymbol && (word == lower || isAuto) && names[lower] == nil
+
+      isAutoCapFlags.append(isAuto)
+      if okWord {
+        var taps = [TapCosts]()
+        taps.reserveCapacity(lower.utf8.count)
+        for (j, hit) in lower.utf8.enumerated() {
+          if let points, let grid, phrase.offsets[i] + j < points.count,
+            let pt = points[phrase.offsets[i] + j],
+            let c = grid.costs(hit, at: pt, sigmaX: config.sigmaX, sigmaY: config.sigmaY)
+          {
+            taps.append(c)
+          } else {
+            taps.append(TapCosts.hard(for: hit))
+          }
+        }
+        eligible.append(true)
+        choices.append(shortlist(lower, taps: taps, left: left))
+      } else {
+        eligible.append(false)
+        choices.append([])
+      }
+      left = Array(left.suffix(1)) + [lower]
+    }
+
+    var out = ""
+    var history = [String]()
+    var skipNext = false
+
+    for i in phrase.words.indices {
+      if skipNext {
+        skipNext = false
+        continue
+      }
+      let gap = phrase.gaps[i]
+      if gap.contains(where: { $0 != " " }) { history = [] }
+      out += gap
+      let word = phrase.words[i]
+      let lower = word.lowercased()
+
+      if !eligible[i] {
+        // Handle single-letter "i" -> "I" when standalone.
+        if word == "i" && config.contractions {
+          out += "I"
+          history = Array((history + ["i"]).suffix(2))
+        } else {
+          out += word
+          history = Array((history + [lower]).suffix(2))
+        }
+        continue
+      }
+
+      let hasNext = i + 1 < phrase.words.count && phrase.gaps[i + 1] == " "
+      let nextOpts = (hasNext && eligible[i + 1]) ? choices[i + 1] : []
+      var (chosen, pairScore) = choose(lower: lower, options: choices[i], after: history, next: nextOpts)
+
+      // Extra-space merge: compete `word_i + word_{i+1}` against the best two-token reading.
+      if config.merge && hasNext && phrase.words[i + 1] == phrase.words[i + 1].lowercased() {
+        let nextWord = phrase.words[i + 1]
+        let nextLower = nextWord.lowercased()
+        let nextAlpha = nextLower.utf8.allSatisfy { $0 >= 97 && $0 <= 122 }
+        if nextAlpha && names[lower] == nil && names[nextLower] == nil {
+          let joined = lower + nextLower
+          if joined.utf8.count <= 18 && frequency(joined) >= 60
+            && (frequency(lower) == 0 || frequency(nextLower) == 0)
+          {
+            // Slightly lower merge penalty if space touch was near the top edge of Space.
+            var mergeCost = 6.0
+            let spaceOffset = phrase.offsets[i] + word.count
+            if let points, let grid, spaceOffset < points.count, let spPt = points[spaceOffset] {
+              let distFromTop = (Double(spPt.y) - grid.spaceTopY) / grid.dy
+              if distFromTop < 0.25 { mergeCost = 4.8 }
+            }
+            let (jLP, _) = context.logProbabilityAndOrder(joined, after: history)
+            let bestTwoScore: Double
+            if !nextOpts.isEmpty {
+              bestTwoScore = pairScore
+            } else {
+              let (_, _, h1) = lmScore(chosen, after: history)
+              let (nLP, _) = context.logProbabilityAndOrder(nextLower, after: h1)
+              bestTwoScore = pairScore + config.lmWeight * nLP
+            }
+            let gain = config.lmWeight * jLP - mergeCost - bestTwoScore
+            if gain >= config.margin {
+              let rendered = word.first?.isUppercase == true
+                ? joined.prefix(1).uppercased() + joined.dropFirst() : joined
+              out += rendered
+              history = Array((history + [joined]).suffix(2))
+              skipNext = true
+              continue
+            }
+            if gain > -config.margin {
+              chosen = choices[i].first(where: \.isLiteral) ?? chosen
+            }
+          }
+        }
+      }
+
+      var finalText = chosen.text
+      if chosen.isLiteral, config.hybridFallback, let fallbackWords {
+        // Hybrid fallback: only rescue unrecognized 4+ letter typos when SpatialDecoder abstained;
+        // never override known words, corpus tokens, or short abbreviations.
+        let isUnk4Plus = lower.utf8.count >= 4 && frequency(lower) == 0 && context.unigramLogCount(lower) == nil
+        if isUnk4Plus,
+          let fix = fallbackWords.correction(word, before: out[...], automaticInitial: isAutoCapFlags[i])
+        {
+          finalText = fix
+        }
+      }
+      if config.contractions {
+        if finalText == "i" {
+          finalText = "I"
+        } else if finalText.hasPrefix("i ") {
+          finalText = "I" + finalText.dropFirst()
+        }
+      }
+      let rendered: String
+      if finalText.hasPrefix("I'") || finalText == "I" || finalText.hasPrefix("I ") {
+        rendered = finalText
+      } else if word.first?.isUppercase == true && !finalText.isEmpty {
+        rendered = finalText.prefix(1).uppercased() + finalText.dropFirst()
+      } else {
+        rendered = finalText
+      }
+      out += rendered
+      let parts = finalText.lowercased().split(separator: " ").map(String.init)
+      history = Array((history + parts).suffix(2))
+    }
+    out += phrase.gaps.last ?? ""
+    return out
+  }
+
+  // MARK: - Live Streaming & Practice Comparison API
+
+  struct PendingWord: Sendable {
+    let rawWord: String
+    let emittedWord: String
+    let lower: String
+    let automaticInitial: Bool
+    let rawPoints: [CGPoint?]
+    let spacePoint: CGPoint?
+    let historyBefore: [String]
+    let options: [Option]
+    let didAutoCorrect: Bool
+  }
+
+  // Extract up to 2 preceding ASCII tokens before the current word, stopping at
+  // sentence/clause boundaries so LM history matches Phrase decoding.
+  static func historyTokens(from before: Substring) -> [String] {
+    let tail = before.suffix(64)
+    var tokens = [String]()
+    var i = tail.endIndex
+    while i > tail.startIndex && tokens.count < 2 {
+      let prev = tail.index(before: i)
+      let ch = tail[prev]
+      if ch == " " {
+        i = prev
+        continue
+      }
+      guard ch.isASCII && (ch.isLetter || ch == "'" || ch == "’") else { break }
+      var start = prev
+      while start > tail.startIndex {
+        let p = tail.index(before: start)
+        let c = tail[p]
+        if c.isASCII && (c.isLetter || c == "'" || c == "’") {
+          start = p
+        } else {
+          break
+        }
+      }
+      let tok = String(tail[start..<i]).lowercased()
+      tokens.append(tok)
+      i = start
+      if i > tail.startIndex && tail[tail.index(before: i)] != " " { break }
+    }
+    return tokens.reversed()
+  }
+
+  func isEligible(_ word: String, automaticInitial: Bool) -> Bool {
+    let lower = word.lowercased()
+    guard (1...18).contains(lower.utf8.count),
+      lower.utf8.allSatisfy({ $0 >= 97 && $0 <= 122 }),
+      word == lower || (automaticInitial && word.first?.isUppercase == true
+        && word.dropFirst() == lower.dropFirst()),
+      names[lower] == nil
+    else { return false }
+    return true
+  }
+
+  func tapCosts(for lower: String, points: [CGPoint?], grid: Grid?) -> [TapCosts] {
+    var taps = [TapCosts]()
+    taps.reserveCapacity(lower.utf8.count)
+    for (j, hit) in lower.utf8.enumerated() {
+      if let grid, j < points.count, let pt = points[j],
+        let c = grid.costs(hit, at: pt, sigmaX: config.sigmaX, sigmaY: config.sigmaY)
+      {
+        taps.append(c)
+      } else {
+        taps.append(TapCosts.hard(for: hit))
+      }
+    }
+    return taps
+  }
+
+  func render(_ chosenText: String, rawWord: String) -> String {
+    var text = chosenText
+    if config.contractions {
+      if text == "i" {
+        text = "I"
+      } else if text.hasPrefix("i ") {
+        text = "I" + text.dropFirst()
+      }
+    }
+    if text.hasPrefix("I'") || text == "I" || text.hasPrefix("I ") { return text }
+    if rawWord.first?.isUppercase == true && !text.isEmpty {
+      return text.prefix(1).uppercased() + text.dropFirst()
+    }
+    return text
+  }
+
+  private static let bottomRowBytes: [UInt8] = [99, 118, 98, 110, 109] // c, v, b, n, m
+
+  func evaluateMerge(
+    pending: PendingWord, nextWord: String, nextOptions: [Option],
+    chosenFirst: Option, pairScore: Double, grid: Grid?
+  ) -> (merged: String?, suppressFirst: Bool) {
+    guard config.merge, nextWord == nextWord.lowercased() else { return (nil, false) }
+    let nextLower = nextWord.lowercased()
+    guard nextLower.utf8.allSatisfy({ $0 >= 97 && $0 <= 122 }),
+      names[pending.lower] == nil, names[nextLower] == nil
+    else { return (nil, false) }
+
+    let f1 = frequency(pending.lower)
+    let f2 = frequency(nextLower)
+    let bestTwoScore: Double
+    if !nextOptions.isEmpty {
+      bestTwoScore = pairScore
+    } else {
+      let (_, _, h1) = lmScore(chosenFirst, after: pending.historyBefore)
+      let (nLP, _) = context.logProbabilityAndOrder(nextLower, after: h1)
+      bestTwoScore = pairScore + config.lmWeight * nLP
+    }
+
+    // 1. Exact extra-space merge (e.g. "tomor row" -> "tomorrow", "to gether" -> "together").
+    let joined = pending.lower + nextLower
+    var bestGain = -Double.infinity
+    var bestMerged: String?
+    if joined.utf8.count <= 18 && frequency(joined) >= 60 && (f1 == 0 || f2 == 0) {
+      var mergeCost = 6.0
+      if let grid, let spPt = pending.spacePoint {
+        let distFromTop = (Double(spPt.y) - grid.spaceTopY) / grid.dy
+        if distFromTop < 0.25 { mergeCost = 4.8 }
+      }
+      let (jLP, _) = context.logProbabilityAndOrder(joined, after: pending.historyBefore)
+      let gain = config.lmWeight * jLP - mergeCost - bestTwoScore
+      if gain > bestGain {
+        bestGain = gain
+        bestMerged = joined
+      }
+    }
+
+    // 2. Space-for-bottom-row-letter merge (e.g. "su day" / "si day" -> "sunday",
+    // "mor ing" -> "morning", "be ause" -> "because") when Space landed near c/v/b/n/m.
+    let totalLen = pending.lower.utf8.count + 1 + nextLower.utf8.count
+    if totalLen <= 18 && (f1 < 120 || f2 < 120),
+      let grid, let spPt = pending.spacePoint,
+      let spCosts = grid.costs(32, at: spPt, sigmaX: config.sigmaX, sigmaY: config.sigmaY)
+    {
+      let bothKnown = f1 > 0 && f2 > 0
+      // Account for 1x realWordBonus when a real merged word competes against two known halves.
+      let mergeBonus = bothKnown ? config.realWordBonus : 0.0
+      let leftBytes = Array(pending.lower.utf8)
+      let rightBytes = Array(nextLower.utf8)
+      let leftTaps = tapCosts(for: pending.lower, points: pending.rawPoints, grid: grid)
+
+      for ch in Self.bottomRowBytes {
+        let spChCost = spCosts[ch]
+        guard spChCost <= 6.5 else { continue }
+        var candBytes = leftBytes
+        candBytes.append(ch)
+        candBytes.append(contentsOf: rightBytes)
+
+        // 2a. Exact bottom-row replacement (e.g. su + n + day -> sunday).
+        if frequencyBytes(candBytes) >= 80 {
+          let cand = String(decoding: candBytes, as: UTF8.self)
+          let (jLP, jOrd) = context.logProbabilityAndOrder(cand, after: pending.historyBefore)
+          if !bothKnown || jOrd >= 2 {
+            let gain = config.lmWeight * jLP + mergeBonus - spChCost - bestTwoScore
+            if gain > bestGain {
+              bestGain = gain
+              bestMerged = cand
+            }
+          }
+        }
+
+        // 2b. Bottom-row replacement + 1 neighbor slip in left half (e.g. si + n + day -> sunday).
+        if leftBytes.count <= 5 && leftTaps.count == leftBytes.count {
+          for i in 0..<leftBytes.count {
+            let orig = leftBytes[i]
+            for alt: UInt8 in 97...122 where alt != orig && Words.neighbor(orig, alt) {
+              let subCost = leftTaps[i][alt]
+              guard subCost <= 4.5 else { continue }
+              candBytes[i] = alt
+              if frequencyBytes(candBytes) >= 100 {
+                let cand = String(decoding: candBytes, as: UTF8.self)
+                let (jLP, jOrd) = context.logProbabilityAndOrder(cand, after: pending.historyBefore)
+                if jOrd >= 2 {
+                  let gain = config.lmWeight * jLP + mergeBonus - (spChCost + subCost) - bestTwoScore
+                  if gain > bestGain {
+                    bestGain = gain
+                    bestMerged = cand
+                  }
+                }
+              }
+              candBytes[i] = orig
+            }
+          }
+        }
+      }
+    }
+
+    if let bestMerged, bestGain >= config.margin {
+      let rendered = pending.rawWord.first?.isUppercase == true
+        ? bestMerged.prefix(1).uppercased() + bestMerged.dropFirst() : bestMerged
+      return (rendered, false)
+    }
+    return (nil, bestGain > -config.margin)
+  }
+
+  private static let weekdays: Set<String> = [
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  ]
+
+  // Exact online streaming pass matching live Typing.swift: commit confident Word 1
+  // fixes at Space 1; defer literal Word 1 across Space 1 for 1-word lookahead and merge.
+  func decodeOnline(
+    _ raw: String, points: [CGPoint?]?, grid: Grid?, autoCap: Bool = true,
+    capitalizeDays: Bool = false
+  ) -> String {
+    let phrase = Phrase(raw)
+    guard !phrase.words.isEmpty else { return raw }
+
+    func applyWeekday(_ text: String) -> String {
+      capitalizeDays && Self.weekdays.contains(text) && names[text] == nil ? text.capitalized : text
+    }
+
+    var out = ""
+    var history = [String]()
+    var pending: PendingWord?
+
+    func flushPending(as text: String? = nil) {
+      guard let p = pending else { return }
+      pending = nil
+      let rendered = applyWeekday(text ?? render(p.lower, rawWord: p.rawWord))
+      out += rendered
+      let parts = rendered.lowercased().split(separator: " ").map(String.init)
+      history = Array((history + parts).suffix(2))
+    }
+
+    for i in phrase.words.indices {
+      if ProcessInfo.processInfo.systemUptime >= deadline { return raw }
+      let gap = phrase.gaps[i]
+      let word = phrase.words[i]
+      let lower = word.lowercased()
+      let isSentenceStart = i == 0 || gap.contains(where: { ".!?\n".contains($0) })
+      let isAuto = autoCap && isSentenceStart && word.first?.isUppercase == true
+        && word.dropFirst() == word.dropFirst().lowercased()
+      let nextGap = phrase.gaps[i + 1]
+      let attachedToSymbol: Bool = {
+        if let last = gap.last, last.isNumber || "@/\\_.:".contains(last) { return true }
+        if let first = nextGap.first, first.isNumber || "@/\\_".contains(first) { return true }
+        if nextGap == "." && i + 1 < phrase.words.count { return true }
+        return false
+      }()
+      let okWord = !attachedToSymbol && isEligible(word, automaticInitial: isAuto)
+
+      // Compute current word shortlist using the history before current word.
+      var wordPoints = [CGPoint?]()
+      if let points {
+        wordPoints.reserveCapacity(word.count)
+        for j in 0..<word.count {
+          let idx = phrase.offsets[i] + j
+          wordPoints.append(idx < points.count ? points[idx] : nil)
+        }
+      }
+
+      var reusedOpts: [Option]?
+      if let p = pending {
+        if gap == " " {
+          let leftForCur = Array(
+            (p.historyBefore + p.emittedWord.lowercased().split(separator: " ").map(String.init))
+              .suffix(2))
+          let curOpts = okWord ? shortlist(lower, taps: tapCosts(for: lower, points: wordPoints, grid: grid), left: leftForCur) : []
+          var (chosenFirst, pairScore) = choose(
+            lower: p.lower, options: p.options, after: p.historyBefore, next: curOpts)
+          let mergeResult = evaluateMerge(
+            pending: p, nextWord: word, nextOptions: curOpts,
+            chosenFirst: chosenFirst, pairScore: pairScore, grid: grid)
+          if let merged = mergeResult.merged {
+            pending = nil
+            let finalMerged = applyWeekday(merged)
+            out += finalMerged
+            history = Array((history + [finalMerged.lowercased()]).suffix(2))
+            continue
+          }
+          if p.didAutoCorrect {
+            flushPending(as: p.emittedWord)
+            out += gap
+            reusedOpts = curOpts
+          } else {
+            if mergeResult.suppressFirst {
+              chosenFirst = p.options.first(where: \.isLiteral) ?? chosenFirst
+            }
+            let renderedFirst = render(chosenFirst.text, rawWord: p.rawWord)
+            flushPending(as: renderedFirst)
+            out += gap
+            if renderedFirst == p.emittedWord { reusedOpts = curOpts }
+          }
+        } else {
+          flushPending(as: p.emittedWord)
+          if gap.contains(where: { $0 != " " }) { history = [] }
+          out += gap
+        }
+      } else {
+        if gap.contains(where: { $0 != " " }) { history = [] }
+        out += gap
+      }
+
+      if !okWord {
+        if word == "i" && config.contractions {
+          out += "I"
+          history = Array((history + ["i"]).suffix(2))
+        } else {
+          out += word
+          history = Array((history + [lower]).suffix(2))
+        }
+        continue
+      }
+
+      let opts: [Option]
+      if let reusedOpts {
+        opts = reusedOpts
+      } else {
+        let taps = tapCosts(for: lower, points: wordPoints, grid: grid)
+        opts = shortlist(lower, taps: taps, left: history)
+      }
+      let (immediate, _) = choose(lower: lower, options: opts, after: history, next: [])
+      let renderedImmediate = applyWeekday(render(immediate.text, rawWord: word))
+      let canDefer = (config.lookahead || config.merge)
+        && i + 1 < phrase.words.count && nextGap == " "
+        && (immediate.isLiteral || (config.merge && frequency(lower) == 0))
+      if canDefer {
+        let spaceIdx = phrase.offsets[i] + word.count
+        let spPt = (points != nil && spaceIdx < points!.count) ? points![spaceIdx] : nil
+        pending = PendingWord(
+          rawWord: word, emittedWord: renderedImmediate, lower: lower, automaticInitial: isAuto,
+          rawPoints: wordPoints, spacePoint: spPt, historyBefore: history, options: opts,
+          didAutoCorrect: !immediate.isLiteral)
+      } else {
+        out += renderedImmediate
+        let parts = renderedImmediate.lowercased().split(separator: " ").map(String.init)
+        history = Array((history + parts).suffix(2))
+      }
+    }
+    flushPending(as: pending?.emittedWord)
+    out += phrase.gaps.last ?? ""
+    return out
+  }
+
+  static func shadowReadings(
+    _ input: PracticeTaps, control: PracticeReplay, words: Words,
+    profile: SpatialProfile? = nil, autoCap: Bool = true,
+    budget: TimeInterval = ShadowReadings.budget
+  ) -> ShadowReadings? {
+    let end = ProcessInfo.processInfo.systemUptime + budget
+    guard let context = EnglishContext.bundled, input.supported, control.text.count <= 256,
+      input.points.count == input.text.count,
+      let grid = Grid(input.boxes, profile: profile)
+    else { return nil }
+    return words.withPracticeLexicon { table, names in
+      let joint = SpatialDecoder(
+        table: table, context: context, names: names, config: .jointMerge, deadline: end)
+      let strict = SpatialDecoder(
+        table: table, context: context, names: names, config: .jointMergeStrict, deadline: end)
+      let supp = joint.decodeOnline(
+        input.text, points: input.points, grid: grid, autoCap: autoCap, capitalizeDays: autoCap)
+      guard ProcessInfo.processInfo.systemUptime < end else { return nil }
+      let gated = strict.decodeOnline(
+        input.text, points: input.points, grid: grid, autoCap: autoCap, capitalizeDays: autoCap)
+      guard ProcessInfo.processInfo.systemUptime < end else { return nil }
+      let rawTokens = FeedbackMeter.tokens(input.text)
+      let suppTokens = FeedbackMeter.tokens(supp)
+      let gatedTokens = FeedbackMeter.tokens(gated)
+      let suppChanges = FeedbackMeter.distance(rawTokens, suppTokens)
+      let gatedChanges = FeedbackMeter.distance(rawTokens, gatedTokens)
+      return ShadowReadings(
+        supplement: supp, gated: gated,
+        supplementChanges: suppChanges, gatedChanges: gatedChanges,
+        evaluatedWords: rawTokens.count, protectedSplits: control.splits.count)
+    }
+  }
+}

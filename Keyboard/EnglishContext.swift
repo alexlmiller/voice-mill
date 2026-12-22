@@ -39,16 +39,60 @@ struct EnglishContext: Sendable {
     word.utf8.reduce(prefix) { ($0 ^ UInt64($1)) &* 1099511628211 }
   }
 
+  // Sorted 64-bit FNV-1a hashes are uniformly distributed across 0...UInt64.max.
+  // Estimate the index via one full-width multiply, gallop to bracket, then finish
+  // with binary search. Zero extra RAM and bit-exact with plain binary search.
   private func lookup(_ key: UInt64, at offset: Int) -> Double? {
     let stride = offset == Self.unigrams ? 9 : 10
     let end = offset == Self.unigrams ? Self.bigrams : offset == Self.bigrams ? Self.trigrams : data.count
+    let count = (end - offset) / stride
+    guard count > 0 else { return nil }
     return data.withUnsafeBytes { bytes in
-      var low = 0, high = (end - offset) / stride
+      @inline(__always) func hashAt(_ index: Int) -> UInt64 {
+        UInt64(littleEndian: bytes.loadUnaligned(fromByteOffset: offset + index * stride, as: UInt64.self))
+      }
+      @inline(__always) func valueAt(_ index: Int) -> Double {
+        Double(bytes[offset + index * stride + stride - 1]) * 16 / 255
+      }
+      var low = 0, high = count
+      let est = Int(UInt64(count - 1).multipliedFullWidth(by: key).high)
+      let estVal = hashAt(est)
+      if estVal == key { return valueAt(est) }
+      if estVal < key {
+        low = est + 1
+        var step = 1
+        while low < count {
+          let probe = min(count - 1, low + step)
+          let probeVal = hashAt(probe)
+          if probeVal == key { return valueAt(probe) }
+          if probeVal < key {
+            low = probe + 1
+            step &*= 2
+          } else {
+            high = probe
+            break
+          }
+        }
+      } else {
+        high = est
+        var step = 1
+        while high > 0 {
+          let probe = max(0, high - step)
+          let probeVal = hashAt(probe)
+          if probeVal == key { return valueAt(probe) }
+          if probeVal > key {
+            high = probe
+            step &*= 2
+          } else {
+            low = probe + 1
+            break
+          }
+        }
+      }
       while low < high {
-        let mid = (low + high) / 2
-        let pos = offset + mid * stride
-        let found = UInt64(littleEndian: bytes.loadUnaligned(fromByteOffset: pos, as: UInt64.self))
-        if found == key { return Double(bytes[pos + stride - 1]) * 16 / 255 }
+        let mid = low + (high - low) / 2
+        let found = hashAt(mid)
+        if found == key { return valueAt(mid) }
         if found < key { low = mid + 1 } else { high = mid }
       }
       return nil
@@ -73,15 +117,34 @@ struct EnglishContext: Sendable {
   }
 
   // Shared backoff for DecoderLab replay, including a fresh sentence.
-  func logProbability(_ word: String, after history: [String]) -> Double {
+  func logProbabilityAndOrder(_ word: String, after history: [String]) -> (value: Double, order: Int) {
     let count = lookup(Self.hash(word), at: Self.unigrams) ?? 0
     if let last = history.last {
       let older = history.dropLast().last ?? "<s>"
-      return score(word, older: older, last: last, count: count).value
+      return score(word, older: older, last: last, count: count)
     }
     let start = (Self.hash("<s>") ^ 255) &* 1099511628211
-    if let v = lookup(Self.hash(word, from: start), at: Self.bigrams) { return v - 16 }
-    return count - log(Double(Self.tokens)) + log(0.4)
+    if let v = lookup(Self.hash(word, from: start), at: Self.bigrams) { return (v - 16, 2) }
+    return (count - log(Double(Self.tokens)) + log(0.4), 1)
+  }
+
+  func logProbability(_ word: String, after history: [String]) -> Double {
+    logProbabilityAndOrder(word, after: history).value
+  }
+
+  func unigramLogCount(_ word: String) -> Double? {
+    lookup(Self.hash(word), at: Self.unigrams)
+  }
+
+  func unigramLogFrequency(_ word: String) -> Double {
+    let key = word.lowercased().replacingOccurrences(of: "’", with: "'")
+    return lookup(Self.hash(key), at: Self.unigrams) ?? 0
+  }
+
+  func contextLift(_ word: String, after history: [String]) -> Double {
+    let key = word.lowercased().replacingOccurrences(of: "’", with: "'")
+    let count = lookup(Self.hash(key), at: Self.unigrams) ?? 0
+    return logProbability(key, after: history) - (count - log(Double(Self.tokens)))
   }
 
   func supportsJoin(_ a: String, _ b: String, _ c: String, _ d: String) -> Bool {
