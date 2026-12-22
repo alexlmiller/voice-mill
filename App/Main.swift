@@ -405,11 +405,6 @@ struct Dashboard: View {
 
       Section {
         Toggle("Track corrections locally", isOn: $prefs.tracking)
-        if prefs.tracking {
-          Toggle("Track formatting suggestions", isOn: Binding(
-            get: { prefs.compareFormatting == true },
-            set: { prefs.compareFormatting = $0 }))
-        }
         if ReportStore.available {
           Toggle(
             isOn: Binding(

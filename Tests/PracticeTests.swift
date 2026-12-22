@@ -449,6 +449,37 @@ import Foundation
     precondition(bad.rawErrors == 0 && bad.adjustedErrors == 1)
     precondition(bad.correctedErrors == 0 && bad.adjustedCorrectedErrors == 1)
     precondition(!book.report.contains("tapTraining") && !book.report.contains("CGPoint"))
+
+    // Edited training phrases (deletes > 0) still learn tapGroups from unedited aligned words,
+    // while edited held-out phrases (index >= 5) and interrupted phrases remain nil.
+    func editedReplay(_ ticket: PracticeRound, interrupt: Bool = false) -> PracticeReply {
+      let trace = PracticeTrace(ticket)
+      trace.observeLayout(.outerPortrait, patterns: nil)
+      var deletedOnce = false
+      for (i, c) in ticket.target.lowercased().enumerated() {
+        if c.isPunctuation {
+          trace.key(String(c), time: Double(i))
+          continue
+        }
+        if !deletedOnce && c == " " {
+          deletedOnce = true
+          trace.land("x", at: CGPoint(x: grid["x"]!.midX, y: 25), grid: grid)
+          trace.key("x", time: Double(i) - 0.2)
+          trace.key("delete", time: Double(i) - 0.1)
+        }
+        let x = grid[c]!.midX + 12
+        trace.land(c, at: CGPoint(x: x, y: 25), grid: grid)
+        trace.key(String(c), time: Double(i))
+      }
+      if interrupt { trace.interrupted() }
+      return trace.finish(neighbor: { _, _ in true })
+    }
+    let editedTrain = editedReplay(first)
+    precondition(editedTrain.signals.deletes == 1 && editedTrain.rawTaps == nil)
+    precondition(editedTrain.signals.tapGroups != nil && !editedTrain.signals.tapGroups!.isEmpty)
+    precondition(editedTrain.signals.tapGroups!.values.allSatisfy { $0.n >= 3 })
+    precondition(editedReplay(first, interrupt: true).signals.tapGroups == nil)
+    precondition(editedReplay(held).signals.tapGroups == nil)
     print("Practice-only touch comparison, held-out benefits, harms and layout isolation passed")
   }
 

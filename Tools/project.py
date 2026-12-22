@@ -1,6 +1,7 @@
 """Regenerate the standalone Xcode project after adding sources."""
 from pathlib import Path
 import plistlib as pl, hashlib, json, os
+os.chdir(Path(__file__).resolve().parent.parent)
 
 def dump(path, content):
     Path(path).write_bytes(pl.dumps(content))
@@ -67,10 +68,10 @@ products=[]
 for t in targets:
     products.append(add(t+"product","FileReference",path=product(t),explicitFileType="wrapper.application" if t=="App" else "wrapper.app-extension",sourceTree="BUILT_PRODUCTS_DIR",includeInIndex=0))
 for t in targets:
-    sources=[str(p) for d in [t,"Shared"]+(["Vendor/Parakeet","Vendor/Nemotron"] if t in ("App", "Speech") else ["Vendor/Swipe"]) for p in sorted(Path(d).glob("*.swift")) if not (t=="Speech" and d=="Shared" and p.name!="Contract.swift")]
+    sources=[str(p) for d in [t,"Shared"]+(["Vendor/Parakeet","Vendor/Nemotron"] if t in ("App", "Speech") else ["Vendor/Swipe"]) for p in sorted(Path(d).glob("*.swift")) if not (t=="Speech" and d=="Shared" and p.name!="Contract.swift") and not (t=="Keyboard" and d=="Shared" and p.name=="FormatTrial.swift")]
     resources={"App":{"App/Assets.xcassets":"folder.assetcatalog","App/Notices.txt":"text","App/PrivacyInfo.xcprivacy":"text.xml"},"Keyboard":{"Keyboard/MicrophoneCapture.html":"text.html","Keyboard/English":"folder"},"Speech":{".build/models/parakeet":"folder",".build/models/nemotron":"folder"}}[t]
     frameworks={}
-    if t!="Speech":
+    if t=="App":
         resources.update({".build/formatter/model.int8.onnx":"file",".build/formatter/bpe.vocab":"file"})
         frameworks={".build/formatter/"+s+".xcframework":"wrapper.xcframework" for s in ("sherpa-onnx","onnxruntime")}
     if t=="App":
@@ -91,8 +92,11 @@ for t in targets:
     deps=[]
     settings=dict(PRODUCT_NAME=name(t),PRODUCT_BUNDLE_IDENTIFIER="$(VOICEMILL_BASE_ID)"+("" if t=="App" else "."+t.lower()),INFOPLIST_FILE=t+"/Info.plist",LD_RUNPATH_SEARCH_PATHS="$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks")
     settings["PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]"]="$(VOICEMILL_PROFILE_"+t.upper()+")"
-    if t!="Speech":
+    if t=="App":
         settings["OTHER_LDFLAGS"]="$(inherited) -lc++ -lz -framework Accelerate -framework CoreML"
+        settings["CODE_SIGN_ENTITLEMENTS"]=t+"/Shared.entitlements"
+    elif t=="Keyboard":
+        settings["OTHER_LDFLAGS"]="$(inherited) -framework Accelerate"
         settings["CODE_SIGN_ENTITLEMENTS"]=t+"/Shared.entitlements"
     if t=="App":
         settings.update(ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",

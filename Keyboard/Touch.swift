@@ -6,6 +6,7 @@ import UIKit
 // and popups. A and L have slots wider than their caps.
 class BoardKey: UIButton {
   let face = UIView()
+  var watermark: UILabel?
   private(set) var referenceFrame = CGRect.zero
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -24,6 +25,7 @@ class BoardKey: UIButton {
     if face.frame != inset {
       face.layer.cornerRadius = min(12, inset.height * 0.25, inset.width * 0.30)
       face.frame = inset
+      watermark?.frame = face.bounds.insetBy(dx: 6, dy: 0)
       setNeedsLayout()
     }
   }
@@ -43,13 +45,13 @@ final class Letter: BoardKey {
   private var flash = 0
   func light() {
     flash &+= 1
-    face.backgroundColor = .systemTeal.withAlphaComponent(0.75)
+    face.backgroundColor = board?.letterHighlightColor ?? .systemTeal
   }
   func releaseLight() {
     // A rapid pair of landings can settle in a single display frame.
     // Leave each key lit independently even as the shared popup moves.
     let token = flash
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.065) { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) { [weak self] in
       guard let self, token == self.flash else { return }
       self.face.backgroundColor = self.board?.letterColor
     }
@@ -171,11 +173,21 @@ extension Board {
       }
     }
   }
+  func prepareHaptics() {
+    if haptics {
+      impact.prepare()
+      lastHapticPrepare = ProcessInfo.processInfo.systemUptime
+    }
+  }
   func pulse() {
     UIDevice.current.playInputClick()
     if haptics {
-      impact.impactOccurred(intensity: 0.72)
-      impact.prepare()
+      let now = ProcessInfo.processInfo.systemUptime
+      if now - lastHapticPrepare > 0.8 {
+        impact.prepare()
+      }
+      impact.impactOccurred(intensity: 0.48)
+      lastHapticPrepare = now
     }
   }
   @objc func keyDown(_ button: UIButton) {
@@ -234,8 +246,11 @@ extension Board {
     gate.touchBegan(
       id, at: point, time: touch.timestamp, pitch: centers.pitch.width,
       isEligible: swipeEnabled && !overlapping)
-    preview.layer.backgroundColor =
-      UIColor.secondarySystemGroupedBackground.resolvedColor(with: traitCollection).cgColor
+    if previewStyle != traitCollection.userInterfaceStyle {
+      previewStyle = traitCollection.userInterfaceStyle
+      preview.layer.backgroundColor =
+        UIColor.secondarySystemGroupedBackground.resolvedColor(with: traitCollection).cgColor
+    }
     key.light()
     previewID &+= 1
     highlighted = key
@@ -246,7 +261,10 @@ extension Board {
     let nextFrame = CGRect(x: x, y: max(0, key.referenceFrame.minY - 48), width: width, height: 46)
     if preview.frame != nextFrame {
       preview.frame = nextFrame
-      preview.layer.shadowPath = UIBezierPath(roundedRect: preview.bounds, cornerRadius: 10).cgPath
+      if previewShadowSize != nextFrame.size {
+        previewShadowSize = nextFrame.size
+        preview.layer.shadowPath = UIBezierPath(roundedRect: preview.bounds, cornerRadius: 10).cgPath
+      }
     }
     preview.isHidden = false
   }
@@ -283,7 +301,7 @@ extension Board {
         preview.isHidden = true
       } else if !preview.isHidden {
         let expected = previewID
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.075) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.055) { [weak self] in
           guard let self, self.previewID == expected else { return }
           self.preview.isHidden = true
         }
@@ -321,12 +339,14 @@ extension Board {
   }
   func accessLetter(_ letter: String, at point: CGPoint? = nil) { type(letter, at: point) }
   func refreshCase() {
+    let font = letterFont
     for button in letters {
-      button.setTitle(shifted ? button.letter.uppercased() : button.letter, for: .normal)
-      button.titleLabel?.font = letterFont
+      let title = shifted ? button.letter.uppercased() : button.letter
+      if button.title(for: .normal) != title { button.setTitle(title, for: .normal) }
+      if button.titleLabel?.font != font { button.titleLabel?.font = font }
     }
-    shiftKey?.setImage(
-      UIImage(systemName: caps ? "capslock.fill" : shifted ? "shift.fill" : "shift"), for: .normal)
+    let img = caps ? Self.capsImage : shifted ? Self.shiftFillImage : Self.shiftImage
+    if shiftKey?.image(for: .normal) !== img { shiftKey?.setImage(img, for: .normal) }
     shiftKey?.tintColor = shifted ? .black : .label
     shiftKey?.face.backgroundColor = shifted ? .white : modifierColor
   }

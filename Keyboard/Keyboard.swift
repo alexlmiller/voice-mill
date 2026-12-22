@@ -37,6 +37,22 @@ final class KeyboardViewController: UIInputViewController {
     self?.view.insertSubview(page, at: 0)
   })
   private var prefs = Preferences()
+  private var fullAccess = false
+  private var pendingSync = false
+  private struct SyncKey: Equatable {
+    let field: UUID?
+    let beforeTail: String
+    let afterHead: String
+    let selectedEmpty: Bool
+    let isSecure: Bool
+    let kind: UIKeyboardType
+    let action: UIReturnKeyType
+    let autoCap: UITextAutocapitalizationType
+    let hasText: Bool
+    let enablesReturn: Bool
+    let suggest: Bool
+  }
+  private var lastSyncKey: SyncKey?
   private var shortcut = PeriodShortcut()
   private var focused: UUID?
   private var counted = false
@@ -46,7 +62,6 @@ final class KeyboardViewController: UIInputViewController {
   private var storeReady = false
   private var pendingRetry = false
   private var request: UUID?
-  private var formatting: Task<Void, Never>?
   private var target: Boundary?
   private let draft = InlineDraft()
   private var previewMode: PreviewMode?
@@ -98,12 +113,12 @@ final class KeyboardViewController: UIInputViewController {
   }
   private func updateTryHandshake() {
     guard let marker, marker.hasPrefix(PracticeRound.tryPrefix) else { return }
-    if hasFullAccess {
+    if fullAccess {
       Vault.save(PracticeRound.tryConnectedKey, marker)
     }
   }
   private func clearTryHandshake() {
-    guard hasFullAccess, let marker, marker.hasPrefix(PracticeRound.tryPrefix),
+    guard fullAccess, let marker, marker.hasPrefix(PracticeRound.tryPrefix),
       (Vault.read(PracticeRound.tryConnectedKey, initial: String?.none) ?? nil) == marker
     else { return }
     Vault.save(PracticeRound.tryConnectedKey, String?.none)
@@ -155,7 +170,7 @@ final class KeyboardViewController: UIInputViewController {
   }
   private func beginPractice() {
     if currentPractice != nil { return }
-    guard hasFullAccess, let marker, marker.hasPrefix(PracticeRound.prefix), let field,
+    guard fullAccess, let marker, marker.hasPrefix(PracticeRound.prefix), let field,
       textDocumentProxy.isSecureTextEntry != true,
       let round = Vault.read(PracticeRound.requestKey, initial: PracticeRound?.none) ?? nil,
       round.accepts(marker)
@@ -167,6 +182,11 @@ final class KeyboardViewController: UIInputViewController {
         prefs.autoFix != false && textDocumentProxy.autocorrectionType != .no
       trace.signals.reviewNextEnabled = trace.signals.autocorrectEnabled == true
         && prefs.reviewNext != false && (textDocumentProxy.keyboardType ?? .default) == .default
+    } else if round.mode == .speak {
+      #if !VOICE_MILL_FIXTURE
+        engine.prepare(nemotron: prefs.speechEngine == .nemotron)
+        capture.prepare()
+      #endif
     }
     let previous = Vault.read(PracticeRound.replyKey, initial: PracticeReply?.none) ?? nil
     if previous?.id == round.id || textDocumentProxy.hasText { trace.interrupted() }
@@ -323,13 +343,14 @@ final class KeyboardViewController: UIInputViewController {
   }
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
+    lastSyncKey = nil
+    pendingSync = false
+    fullAccess = hasFullAccess
     board.nextKeyboard = needsInputModeSwitchKey
-    let settings = hasFullAccess ? Vault.read(Vault.settings, initial: Preferences()) : nil
+    let settings = fullAccess ? Vault.read(Vault.settings, initial: Preferences()) : nil
     prefs = settings ?? Preferences()
-    #if !VOICE_MILL_FIXTURE
-      if hasFullAccess { engine.prepare(nemotron: prefs.speechEngine == .nemotron) }
-    #endif
     typing.setup(board, prefs, storage: settings != nil)
+    board.prepareHaptics()
     updateTypingLayout(force: true)
     board.hand = prefs.hand ?? 0
     focused = field
@@ -382,7 +403,7 @@ final class KeyboardViewController: UIInputViewController {
         }
       #endif
     #else
-      guard hasFullAccess else {
+      guard fullAccess else {
         let calibrating = marker?.hasPrefix(PracticeRound.prefix) == true
         let trying = marker?.hasPrefix(PracticeRound.tryPrefix) == true
         board.show(
@@ -392,7 +413,6 @@ final class KeyboardViewController: UIInputViewController {
         typing.refresh(textDocumentProxy)
         return
       }
-      capture.prepare()
       storeReady = settings != nil
       board.show(storeReady ? "" : "Tracking unavailable")
       typing.refresh(textDocumentProxy)
@@ -830,6 +850,8 @@ final class KeyboardViewController: UIInputViewController {
     if height?.constant != preferred { height?.constant = preferred }
   }
   override func viewWillDisappear(_ animated: Bool) {
+    pendingSync = false
+    lastSyncKey = nil
     shortcut.clear()
     typing.flushSpatial()
     typing.clear()
@@ -843,8 +865,6 @@ final class KeyboardViewController: UIInputViewController {
     playback.release()
     finishPractice()
     clearTryHandshake()
-    formatting?.cancel()
-    formatting = nil
     super.viewWillDisappear(animated)
   }
 
@@ -857,10 +877,13 @@ final class KeyboardViewController: UIInputViewController {
       selected: textDocumentProxy.selectedText ?? "")
   }
   private func press() {
-    guard !board.typingTest, request == nil, hasFullAccess, boundary() != nil else { return }
+    guard !board.typingTest, request == nil, fullAccess, boundary() != nil else { return }
     down = Date()
     first = nil
     primed = true
+    #if !VOICE_MILL_FIXTURE
+      engine.prepare(nemotron: prefs.speechEngine == .nemotron)
+    #endif
     capture.primePress()
   }
   private func unprime() {
@@ -889,13 +912,30 @@ final class KeyboardViewController: UIInputViewController {
     default: return false
     }
   }
+  private func scheduleSync() {
+    guard !pendingSync else { return }
+    pendingSync = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.pendingSync else { return }
+      self.pendingSync = false
+      self.syncKeyboard()
+    }
+  }
   private func syncKeyboard(consumed: Bool = false, suggest: Bool = true) {
+    pendingSync = false
     let p = textDocumentProxy
     let document = field
     let changed = focused != document
+    let isSecure = p.isSecureTextEntry == true
+    let kind = p.keyboardType ?? .default
+    let autoCap = p.autocapitalizationType ?? .sentences
+    let before = p.documentContextBeforeInput ?? ""
+    let after = p.documentContextAfterInput ?? ""
+    let selectedEmpty = p.selectedText?.isEmpty != false
+    var action = p.returnKeyType ?? .default
+    let hasText = p.hasText
+    let enablesReturn = p.enablesReturnKeyAutomatically == true
     if changed {
-      formatting?.cancel()
-      formatting = nil
       finishPractice()
       focused = document
       beginPractice()
@@ -903,7 +943,7 @@ final class KeyboardViewController: UIInputViewController {
       typing.clear()
       shortcut.clear()
       board.resetPage()
-      if !hasFullAccess {
+      if !fullAccess {
         let calibrating = marker?.hasPrefix(PracticeRound.prefix) == true
         let trying = marker?.hasPrefix(PracticeRound.tryPrefix) == true
         board.show(
@@ -912,44 +952,67 @@ final class KeyboardViewController: UIInputViewController {
             : trying ? "Allow Full Access in Settings" : "")
       }
     }
+    if let test = currentPractice, test.round.mode == .type, test.round.runID != nil {
+      action = test.round.isLast ? .done : .next
+    }
+    let key = SyncKey(
+      field: document,
+      beforeTail: String(before.suffix(16)),
+      afterHead: String(after.prefix(8)),
+      selectedEmpty: selectedEmpty,
+      isSecure: isSecure,
+      kind: kind,
+      action: action,
+      autoCap: autoCap,
+      hasText: hasText,
+      enablesReturn: enablesReturn,
+      suggest: suggest)
+    if !consumed && !changed && key == lastSyncKey { return }
+    lastSyncKey = key
     let mode: LetterCase
-    switch p.autocapitalizationType ?? .sentences {
+    switch autoCap {
     case .none: mode = .off
     case .words: mode = .words
     case .allCharacters: mode = .all
     default: mode = .sentences
     }
-    let before = p.documentContextBeforeInput ?? ""
-    let automatic = ordinary && prefs.autoCap != false && Conventions.upper(before, mode: mode)
-    var action = p.returnKeyType ?? .default
-    if let test = currentPractice, test.round.mode == .type, test.round.runID != nil {
-      action = test.round.isLast ? .done : .next
-    }
+    let isOrdinary = !isSecure && (kind == .default || kind == .asciiCapable || kind == .twitter)
+    let automatic = isOrdinary && prefs.autoCap != false && Conventions.upper(before, mode: mode)
     board.context(
-      automatic: automatic, consumed: consumed || changed, kind: p.keyboardType ?? .default,
-      action: action, hasText: p.hasText,
-      enablesReturnAutomatically: p.enablesReturnKeyAutomatically == true)
+      automatic: automatic, consumed: consumed || changed, kind: kind,
+      action: action, hasText: hasText,
+      enablesReturnAutomatically: enablesReturn)
     #if !(DEBUG && targetEnvironment(simulator) && VOICE_MILL_FIXTURE && VOICE_MILL_LIVE)
-      if suggest && request == nil && window == nil { typing.refresh(p) }
+      if suggest && request == nil && window == nil {
+        typing.refresh(p, field: document, before: before, after: after, selectedEmpty: selectedEmpty, isSecure: isSecure, kind: kind)
+      }
     #endif
   }
   private func typeKey(_ key: String) {
     let p = textDocumentProxy
     let now = ProcessInfo.processInfo.systemUptime
-    let prose = ordinary && p.selectedText?.isEmpty != false
+    let isSecure = p.isSecureTextEntry == true
+    let kind = p.keyboardType ?? .default
+    let selected = p.selectedText ?? ""
+    let selectedEmpty = selected.isEmpty
+    let isOrdinary = !isSecure && (kind == .default || kind == .asciiCapable || kind == .twitter)
+    let prose = isOrdinary && selectedEmpty
     let before = p.documentContextBeforeInput ?? ""
     let after = p.documentContextAfterInput ?? ""
+    let docID = field
     if let test = key == "\n" ? currentPractice : practiceInput(), test.round.mode == .type {
-      let replacing = p.selectedText?.isEmpty == false
+      let replacing = !selectedEmpty
       if replacing { test.invalidateSequence() }
       let empty = before.isEmpty && after.isEmpty && (replacing || !p.hasText)
       test.key(key, time: now, startingOver: empty)
     }
     let period = prose && prefs.period != false
     defer { syncKeyboard(consumed: true) }
+    let currentBoundary: Boundary? =
+      period && (key == " " || key == "delete") && !isSecure
+      ? docID.map { Boundary(field: $0, before: before, after: after, selected: selected) } : nil
     let step = shortcut.action(
-      key, at: period && (key == " " || key == "delete") ? boundary() : nil,
-      before: before, after: after, now: now)
+      key, at: currentBoundary, before: before, after: after, now: now)
     if step == .period {
       currentPractice?.periodShortcut()
       typing.clear()
@@ -977,13 +1040,19 @@ final class KeyboardViewController: UIInputViewController {
       }
     }
     let tapPoint = board.lastTapPoint
-    if !typing.handle(value, at: tapPoint, proxy: p, tracking: window != nil) { edit(value) }
+    if !typing.handle(
+      value, at: tapPoint, proxy: p, tracking: window != nil,
+      field: docID, before: before, after: after, selectedEmpty: selectedEmpty,
+      isSecure: isSecure, kind: kind)
+    {
+      edit(value)
+    }
     if period && key == " " && Conventions.canEnd(before, after: after) {
       shortcut.rememberSpace(boundary(), at: now)
     }
   }
   private func start() {
-    guard hasFullAccess else {
+    guard fullAccess else {
       unprime()
       board.show("Enable Full Access")
       return
@@ -994,11 +1063,12 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     close()
-    formatting?.cancel()
-    formatting = nil
     if !primed {
       down = Date()
       first = nil
+      #if !VOICE_MILL_FIXTURE
+        engine.prepare(nemotron: prefs.speechEngine == .nemotron)
+      #endif
     }
     primed = false
     target = anchor
@@ -1245,9 +1315,6 @@ final class KeyboardViewController: UIInputViewController {
       board.show(storeReady ? "" : "Tracking unavailable")
       return
     }
-    if ordinary, prefs.compareFormatting == true {
-      compareInsertion(text)
-    }
     window = Correction(field: anchor.field, before: before, after: after, inserted: result)
     observedID = UUID()
     board.show("Feedback", feedback: true)
@@ -1265,38 +1332,6 @@ final class KeyboardViewController: UIInputViewController {
     update { totals = $0.score(observation, review) }
     if let totals { record { row, attempt in attempt.score(&row, totals: totals) } }
     reportAttempt = nil
-  }
-  // Run only after Stop and successful insertion. No host text or replacement path.
-  private func compareInsertion(_ text: String) {
-    formatting?.cancel()
-    formatting = Task(priority: .utility) { [weak self] in
-      let began = Date()
-      let trial = try? await FormatTrial.compare(text)
-      guard !Task.isCancelled, let self, self.counted,
-        let current = Vault.read(Vault.settings, initial: Preferences()),
-        current.tracking, current.compareFormatting == true else { return }
-      self.update { stats in
-        var counts = stats.formatting ?? FormatCounts()
-        guard let trial else {
-          counts.skippedInputs = (counts.skippedInputs ?? 0) + 1
-          stats.formatting = counts
-          return
-        }
-        counts.comparisons += 1
-        if !trial.edgeAccepted { counts.edgeSkipped += 1 }
-        counts.joins += trial.joins
-        counts.stops += trial.stops
-        counts.paragraphs += trial.paragraphs
-        switch trial.apple {
-        case .complete: counts.paragraphChecks += 1
-        case .unavailable: counts.unavailable += 1
-        case .rejected: counts.rejected += 1
-        case .short: break
-        }
-        counts.times = Array((counts.times + [Self.ms(Date(), began)]).suffix(100))
-        stats.formatting = counts
-      }
-    }
   }
 
   private func update(_ change: (inout Metrics) -> Void) {
@@ -1340,15 +1375,15 @@ final class KeyboardViewController: UIInputViewController {
   }
   override func textDidChange(_ textInput: (any UITextInput)?) {
     super.textDidChange(textInput)
-    syncKeyboard()
     if let target, !matchesTarget(target) { failForChangedField() }
+    scheduleSync()
     verifySoon()
   }
   override func selectionDidChange(_ textInput: (any UITextInput)?) {
     super.selectionDidChange(textInput)
-    syncKeyboard()
     if draft.active, let target, !matchesTarget(target) { failForChangedField() }
     if pendingRetry && boundary() != target { fail("Field changed", discard: true) }
+    scheduleSync()
     verifySoon()
   }
   private func erase(_ suffix: String) {

@@ -1722,6 +1722,7 @@ final class PracticeTrace {
     }
 
     var replay: (input: String, output: String)?
+    var builtEdited: (taps: PracticeTaps, attempts: [EditedTapRecorder.Attempt])?
     if checking, round.mode == .type, round.runID != nil, let shadow {
       func compare() -> DecoderSkip? {
         if signals.interrupted == true { return .interrupted }
@@ -1759,6 +1760,7 @@ final class PracticeTrace {
         signals.usedMic != true, signals.swipes == 0,
         let captured = edited.build()
       {
+        builtEdited = captured
         let start = ProcessInfo.processInfo.systemUptime
         if let control = correct(captured.taps.text), practiceText(control.text) != nil {
           let split = ProcessInfo.processInfo.systemUptime
@@ -1814,6 +1816,49 @@ final class PracticeTrace {
         if let replay, replay.input == text { return replay.output }
         return correct(text)?.text
       }
+    }
+    // Learn spatial tap offsets from unedited target-aligned words inside edited
+    // training phrases so users who press Backspace during calibration still train
+    // their per-layout SpatialProfile.
+    if checking, round.mode == .type, round.runID != nil, round.index < TapStudy.split,
+      signals.tapGroups == nil, signals.interrupted != true, signals.cancelled == 0,
+      signals.layout != nil, signals.mixedLayout != true,
+      signals.usedMic != true, signals.swipes == 0,
+      let captured = builtEdited ?? edited.build()
+    {
+      let boxes = captured.taps.boxes
+      let expected = FeedbackMeter.tokens(round.target)
+      let rawTokens = captured.attempts.map { String($0.letters).lowercased() }
+      let aligned = EditedDecoderComparison.align(rawTokens, to: expected)
+      var sums = [String: TapOffset]()
+      for (i, attempt) in captured.attempts.enumerated() where !attempt.edited {
+        guard let goal = aligned[i], goal.count == attempt.letters.count,
+          attempt.letters.count == attempt.points.count,
+          goal.allSatisfy({ $0.isASCII && $0.isLetter })
+        else { continue }
+        let mismatches = zip(rawTokens[i], goal).filter { $0 != $1 }.count
+        guard mismatches <= 1 else { continue }
+        for (wanted, point) in zip(goal, attempt.points) {
+          guard let point, let box = boxes[wanted], box.width > 0, box.height > 0 else { continue }
+          let x = (point.x - box.midX) / box.width
+          let y = (point.y - box.midY) / box.height
+          guard x.isFinite, y.isFinite, abs(x) <= 0.65, abs(y) <= 0.65 else { continue }
+          let region = SpatialProfile.region(for: wanted)
+          guard !region.isEmpty else { continue }
+          sums[region, default: TapOffset()].add(
+            TapOffset(n: 1, dx: Int((100 * x).rounded()), dy: Int((100 * y).rounded())))
+        }
+        if let sp = attempt.afterSpace, let box = boxes[" "], box.width > 0, box.height > 0 {
+          let x = (sp.x - box.midX) / box.width
+          let y = (sp.y - box.midY) / box.height
+          if x.isFinite, y.isFinite, abs(x) <= 0.65, abs(y) <= 0.65 {
+            sums[" ", default: TapOffset()].add(
+              TapOffset(n: 1, dx: 0, dy: Int((100 * y).rounded())))
+          }
+        }
+      }
+      let groups = sums.filter { $0.value.n >= 3 }
+      if !groups.isEmpty { signals.tapGroups = groups }
     }
     defer {
       study = TapStudy()

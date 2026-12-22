@@ -11,6 +11,8 @@ struct SpatialDecoder {
     var lmWeight: Double = 1.0
     var realWordMaxTap: Double = 2.6
     var realWordMaxTotal: Double = 4.2
+    var rareWordMaxTap: Double = 6.8
+    var rareWordMaxTotal: Double = 7.0
     var shortUnkMaxTap: Double = 3.2
     var margin: Double = 1.5
     var realWordBonus: Double = 4.0
@@ -25,6 +27,8 @@ struct SpatialDecoder {
     static let strict = Config(
       realWordMaxTap: 1.8,
       realWordMaxTotal: 3.0,
+      rareWordMaxTap: 2.5,
+      rareWordMaxTotal: 3.0,
       shortUnkMaxTap: 2.5,
       margin: 1.8,
       realWordBonus: 4.5,
@@ -36,6 +40,8 @@ struct SpatialDecoder {
     static let balanced = Config(
       realWordMaxTap: 2.8,
       realWordMaxTotal: 4.5,
+      rareWordMaxTap: 5.5,
+      rareWordMaxTotal: 5.8,
       shortUnkMaxTap: 3.4,
       margin: 1.5,
       realWordBonus: 4.0,
@@ -47,6 +53,8 @@ struct SpatialDecoder {
     static let jointMerge = Config(
       realWordMaxTap: 2.2,
       realWordMaxTotal: 3.5,
+      rareWordMaxTap: 6.8,
+      rareWordMaxTotal: 7.0,
       shortUnkMaxTap: 3.2,
       margin: 1.5,
       realWordBonus: 4.5,
@@ -60,6 +68,8 @@ struct SpatialDecoder {
     static let jointMergeStrict = Config(
       realWordMaxTap: 1.8,
       realWordMaxTotal: 3.0,
+      rareWordMaxTap: 3.2,
+      rareWordMaxTotal: 3.5,
       shortUnkMaxTap: 2.4,
       margin: 1.6,
       realWordBonus: 4.5,
@@ -187,6 +197,12 @@ struct SpatialDecoder {
   let config: Config
   let deadline: TimeInterval
 
+  private enum LexiconTier {
+    case unknown
+    case rare
+    case common
+  }
+
   @inline(__always)
   private func frequency(_ word: String) -> Int {
     table.spellingFrequency(of: Array(word.utf8)) ?? 0
@@ -195,6 +211,19 @@ struct SpatialDecoder {
   @inline(__always)
   private func frequencyBytes(_ bytes: [UInt8]) -> Int {
     table.spellingFrequency(of: bytes) ?? 0
+  }
+
+  // Classify lexicon entries into common words, rare words, and unknown/noise strings.
+  // Entries with lexFreq < 55 and absent from the 107k LM (~36k typo/junk strings like
+  // "wwll", "tuis", "soms", "ghat") are treated as unknown so they neither block
+  // corrections nor receive the real-word prior.
+  private func lexiconTier(_ lower: String, bytes: [UInt8]) -> (tier: LexiconTier, unigram: Double?) {
+    let lexF = frequencyBytes(bytes)
+    let uni = context.unigramLogCount(lower)
+    guard lexF > 0 else { return (.unknown, uni) }
+    if lexF < 55 && uni == nil { return (.unknown, nil) }
+    if lexF >= 110 || (uni ?? 0) >= 4.0 { return (.common, uni) }
+    return (.rare, uni)
   }
 
   // Physical spatial edit distance with duplicate, adjacent-brush, distant-stray,
@@ -384,8 +413,9 @@ struct SpatialDecoder {
     var h = history
     for part in opt.parts {
       var (lp, ord) = context.logProbabilityAndOrder(part, after: h)
-      // Real dictionary words missing from the 107k LM unigram table shouldn't drop to the OOV cliff.
-      if ord == 1 && context.unigramLogCount(part) == nil && frequency(part) > 0 {
+      // Real dictionary words missing from the 107k LM unigram table shouldn't drop to the OOV cliff,
+      // but exclude bottom-bucket lexicon noise (< 55) so typo entries never receive an OOV boost.
+      if ord == 1 && context.unigramLogCount(part) == nil && frequency(part) >= 55 {
         lp += 2.8
       }
       value += config.lmWeight * lp
@@ -397,9 +427,9 @@ struct SpatialDecoder {
 
   func shortlist(_ lower: String, taps: [TapCosts], left: [String]) -> [Option] {
     let bytes = Array(lower.utf8)
-    let lexF = frequencyBytes(bytes)
-    let isKnown = lexF > 0
-    let inCorpus = context.unigramLogCount(lower) != nil
+    let (tier, uni) = lexiconTier(lower, bytes: bytes)
+    let isKnown = tier != .unknown
+    let inCorpus = uni != nil
     let hasTouch = taps.allSatisfy(\.hasPoint)
 
     var pool = [String: (cost: Double, maxTap: Double, isContraction: Bool, isAmbiguous: Bool)]()
@@ -446,7 +476,14 @@ struct SpatialDecoder {
 
     // Without touch coordinates, don't rewrite short (2-3 letter) tokens beyond exact contractions.
     if !hasTouch && bytes.count <= 3 {
-      let bonus = isKnown ? config.realWordBonus : config.unkBonus
+      let bonus: Double
+      if tier == .common {
+        bonus = config.realWordBonus
+      } else if tier == .rare {
+        bonus = (uni ?? 0) < 2.0 ? 1.5 : 2.8
+      } else {
+        bonus = config.unkBonus
+      }
       return pool.map { text, info in
         Option(
           text: text, parts: text.lowercased().split(separator: " ").map(String.init),
@@ -456,39 +493,88 @@ struct SpatialDecoder {
       }
     }
 
-    // 2. Spelling candidates from trie search.
-    let single = SpellingSearch.singleEdit(bytes, in: table, keyBias: [])
-    var candidates = Set(single.scores.keys)
-    if !isKnown {
+    // 2. Spelling candidates.
+    // Known words only permit same-length spatial substitutions (plus adjacent
+    // transpositions on rare words like "ont" -> "not"); probe only keys within
+    // tapCap directly instead of running ~450 blind single-edit lookups.
+    if isKnown {
+      if hasTouch {
+        let tapCap =
+          tier == .common
+          ? config.realWordMaxTap
+          : max(config.realWordMaxTap, config.rareWordMaxTap)
+        var mutated = bytes
+        for i in 0..<bytes.count {
+          let orig = bytes[i]
+          let tap = taps[i]
+          for j in 0..<26 {
+            let alt = UInt8(97 + j)
+            guard alt != orig else { continue }
+            let c = tap.values[j]
+            guard c <= tapCap else { continue }
+            if c > config.realWordMaxTap && !Words.neighbor(orig, alt) { continue }
+            mutated[i] = alt
+            let cf = frequencyBytes(mutated)
+            guard cf > 0 else { continue }
+            if c > config.realWordMaxTap && cf < 135 { continue }
+            let cand = String(decoding: mutated, as: UTF8.self)
+            guard cf >= 55 || context.unigramLogCount(cand) != nil else { continue }
+            if c < (pool[cand]?.cost ?? .infinity) {
+              pool[cand] = (c, c, false, false)
+            }
+          }
+          mutated[i] = orig
+        }
+        if tier == .rare && config.rareWordMaxTap > config.realWordMaxTap && bytes.count >= 3 {
+          for i in 0..<(bytes.count - 1) where bytes[i] != bytes[i + 1] {
+            mutated.swapAt(i, i + 1)
+            let cf = frequencyBytes(mutated)
+            if cf >= 135 {
+              let cand = String(decoding: mutated, as: UTF8.self)
+              let c = 4.2
+              if c < (pool[cand]?.cost ?? .infinity) {
+                pool[cand] = (c, max(config.realWordMaxTap + 0.1, 2.5), false, false)
+              }
+            }
+            mutated.swapAt(i, i + 1)
+          }
+        }
+      }
+    } else {
+      let single = SpellingSearch.singleEdit(bytes, in: table, keyBias: [])
+      var candidates = Set(single.scores.keys)
       let two = SpellingSearch.find(bytes, in: table, distance: .two)
       let three = SpellingSearch.find(bytes, in: table, distance: .three)
       candidates.formUnion(two.edits.scores.keys)
       candidates.formUnion(two.swaps.scores.keys)
       candidates.formUnion(three.edits.scores.keys)
       candidates.formUnion(three.spatial.scores.keys)
-    }
 
-    for cand in candidates where cand != lower {
-      let cf = frequency(cand)
-      guard cf > 0 else { continue }
-      let candBytes = Array(cand.utf8)
-      // Protect known words from non-spatial length edits and transposition bypasses.
-      if isKnown && candBytes.count != bytes.count { continue }
-      // Don't delete a letter from a 2-letter token (e.g. ij -> i) or turn a 3-letter unknown into an obscure 2-letter abbr (gtg -> gt).
-      if !isKnown && bytes.count == 2 && candBytes.count == 1 { continue }
-      if !isKnown && bytes.count == 3 && candBytes.count == 2 && cf < 120 { continue }
-      let (cost, maxTap) = editCost(bytes, candBytes, taps, allowTransposition: !isKnown)
-      guard cost <= 16.0 else { continue }
-      if isKnown {
-        guard hasTouch, maxTap <= config.realWordMaxTap, cost <= config.realWordMaxTotal else {
-          continue
+      for cand in candidates where cand != lower {
+        let cf = frequency(cand)
+        guard cf >= 55 || (cf > 0 && context.unigramLogCount(cand) != nil) else { continue }
+        let candBytes = Array(cand.utf8)
+        // Don't delete a letter from a 2-letter token (e.g. ij -> i) or turn a 3-letter unknown into an obscure 2-letter abbr (gtg -> gt).
+        if bytes.count == 2 && candBytes.count == 1 { continue }
+        if bytes.count == 3 && candBytes.count == 2 && cf < 120 { continue }
+        let (cost, maxTap) = editCost(bytes, candBytes, taps, allowTransposition: true)
+        guard cost <= 16.0 else { continue }
+        if hasTouch && bytes.count <= 3 {
+          let isSingleNeighborSub =
+            candBytes.count == bytes.count && {
+              var diff = 0
+              for idx in 0..<bytes.count where bytes[idx] != candBytes[idx] {
+                if !Words.neighbor(bytes[idx], candBytes[idx]) { return false }
+                diff += 1
+              }
+              return diff == 1
+            }()
+          let cap = inCorpus ? config.shortUnkMaxTap : (isSingleNeighborSub ? 7.8 : 5.5)
+          guard maxTap <= cap else { continue }
         }
-      } else if hasTouch && bytes.count <= 3 {
-        let cap = inCorpus ? config.shortUnkMaxTap : 5.5
-        guard maxTap <= cap else { continue }
-      }
-      if cost < (pool[cand]?.cost ?? .infinity) {
-        pool[cand] = (cost, maxTap, false, false)
+        if cost < (pool[cand]?.cost ?? .infinity) {
+          pool[cand] = (cost, maxTap, false, false)
+        }
       }
     }
 
@@ -546,14 +632,16 @@ struct SpatialDecoder {
       }
     }
 
-    // Length-aware prior bonus: real dictionary words get realWordBonus; corpus-seen OOV tokens
-    // keep unkBonus; genuinely unknown 5+ letter non-words incur an OOV length prior penalty so
-    // mid-frequency real words (diction, motivational, chocolate) cleanly defeat non-word typos.
+    // Length-aware prior bonus: common dictionary words get realWordBonus; rare lexicon words
+    // get a tapered prior; corpus-seen OOV tokens keep unkBonus; genuinely unknown 5+ letter
+    // non-words incur an OOV length prior penalty so mid-frequency real words defeat non-word typos.
     let bonus: Double
     if Words.usual[lower] != nil {
       bonus = 0.0
-    } else if isKnown {
+    } else if tier == .common {
       bonus = config.realWordBonus
+    } else if tier == .rare {
+      bonus = (uni ?? 0) < 2.0 ? 1.5 : 2.8
     } else if inCorpus {
       bonus = bytes.count <= 3 ? max(config.unkBonus, 2.2) : config.unkBonus
     } else if bytes.count >= 7 {
@@ -568,6 +656,13 @@ struct SpatialDecoder {
       bonus = -0.3
     } else {
       bonus = config.unkBonus
+    }
+    if pool.count == 1 {
+      return [
+        Option(
+          text: lower, parts: [lower], cost: 0.0, maxTap: 0.0,
+          isLiteral: true, isContraction: false, isAmbiguousContraction: false, bonus: bonus)
+      ]
     }
     let ranked = pool.map { text, info -> (Option, Double) in
       let parts = text.lowercased().split(separator: " ").map(String.init)
@@ -599,8 +694,10 @@ struct SpatialDecoder {
         isContraction: false, isAmbiguousContraction: false, bonus: 0)
       return (fallback, 0)
     }
-    let isKnown = frequency(lower) > 0
-    let scored = options.map { item -> (opt: Option, score: Double, hasContext: Bool) in
+    let (tier, _) = lexiconTier(lower, bytes: Array(lower.utf8))
+    let isKnown = tier != .unknown
+    let scored = options.map {
+      item -> (opt: Option, score: Double, hasContext: Bool, leftOrd: Int, rightOrd: Int) in
       let (v, leftOrd, h) = lmScore(item, after: history)
       var bestCont = 0.0
       var rightOrd = 1
@@ -610,11 +707,17 @@ struct SpatialDecoder {
           let (nv, nOrd, _) = lmScore(nxt, after: h)
           if nv > bestCont {
             bestCont = nv
-            rightOrd = nOrd
+            if nxt.parts.count == 1 {
+              rightOrd = nOrd
+            } else if let first = nxt.parts.first {
+              rightOrd = context.logProbabilityAndOrder(first, after: h).order
+            } else {
+              rightOrd = 1
+            }
           }
         }
       }
-      return (item, v + bestCont, leftOrd >= 2 || rightOrd >= 2)
+      return (item, v + bestCont, leftOrd >= 2 || rightOrd >= 2, leftOrd, rightOrd)
     }.sorted { (-$0.score, $0.opt.text) < (-$1.score, $1.opt.text) }
 
     let top = scored[0]
@@ -646,10 +749,37 @@ struct SpatialDecoder {
       return (top.opt, top.score)
     }
 
-    // Real-word safety gate: require genuine spatial boundary ambiguity AND multi-word context!
-    if isKnown {
+    // Real-word safety gate: common words require genuine spatial boundary ambiguity AND
+    // multi-word context; rare lexicon words (e.g. "ans", "ont", "wad", "tye") can also
+    // correct a 1-neighbor-key slip to a genuinely common word when the literal has zero
+    // contextual support and the replacement wins decisively in context.
+    if tier == .common {
       guard top.hasContext, top.opt.maxTap <= config.realWordMaxTap,
         top.opt.cost <= config.realWordMaxTotal, lead >= config.margin
+      else { return (literal, literalEntry.score) }
+      return (top.opt, top.score)
+    }
+    if tier == .rare {
+      if top.opt.maxTap <= config.realWordMaxTap && top.opt.cost <= config.realWordMaxTotal {
+        guard top.hasContext, lead >= config.margin else {
+          return (literal, literalEntry.score)
+        }
+        return (top.opt, top.score)
+      }
+      // Require actual neighboring-word context (never <s> alone): when a preceding word
+      // exists, the replacement must fit it (leftOrd >= 2); at a clause/sentence start,
+      // require following-word lookahead (rightOrd >= 2).
+      let hasWordContext = history.isEmpty
+        ? (!next.isEmpty && top.rightOrd >= 2)
+        : (top.leftOrd >= 2)
+      let literalHasWordContext =
+        (!history.isEmpty && literalEntry.leftOrd >= 2)
+        || (!next.isEmpty && literalEntry.rightOrd >= 2)
+      let targetFreq = top.opt.parts.count == 1 ? frequency(top.opt.text) : 0
+      guard hasWordContext, !literalHasWordContext,
+        targetFreq >= 135,
+        top.opt.maxTap <= config.rareWordMaxTap, top.opt.cost <= config.rareWordMaxTotal,
+        gainOverLiteral >= 3.5, lead >= config.margin
       else { return (literal, literalEntry.score) }
       return (top.opt, top.score)
     }
@@ -949,6 +1079,26 @@ struct SpatialDecoder {
       return text.prefix(1).uppercased() + text.dropFirst()
     }
     return text
+  }
+
+  // Primary touch-aware autocorrect preview for the suggestion bar while typing,
+  // matching what Space would commit right now without blocking prefix completions.
+  func barSuggestion(
+    _ typed: String, points: [CGPoint?], before: Substring, grid: Grid?,
+    automaticInitial: Bool, capitalizeDays: Bool
+  ) -> String? {
+    guard typed.count >= 2, isEligible(typed, automaticInitial: automaticInitial) else { return nil }
+    let lower = typed.lowercased()
+    let hist = Self.historyTokens(from: before)
+    let taps = tapCosts(for: lower, points: points, grid: grid)
+    let opts = shortlist(lower, taps: taps, left: hist)
+    let (chosen, _) = choose(lower: lower, options: opts, after: hist, next: [])
+    guard !chosen.isLiteral else { return nil }
+    var rendered = render(chosen.text, rawWord: typed)
+    if capitalizeDays && Self.weekdays.contains(rendered) && names[rendered] == nil {
+      rendered = rendered.capitalized
+    }
+    return rendered != typed ? rendered : nil
   }
 
   private static let bottomRowBytes: [UInt8] = [99, 118, 98, 110, 109] // c, v, b, n, m

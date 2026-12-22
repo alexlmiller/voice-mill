@@ -21,8 +21,20 @@ final class Board: UIView, UIInputViewAudioFeedback {
   var onSwipe: (([SwipeTouchSample], KeyCenterMap, Bool, Bool) -> Bool)?
   let preview = UILabel()
   var previewID = 0
+  var previewShadowSize = CGSize.zero
+  var previewStyle = UIUserInterfaceStyle.unspecified
   let choices = ChoiceRow()
-  let impact = UIImpactFeedbackGenerator(style: .light)
+  let impact = UIImpactFeedbackGenerator(style: .rigid)
+  var lastHapticPrepare: TimeInterval = 0
+  static let shiftImage = UIImage(systemName: "shift")
+  static let shiftFillImage = UIImage(systemName: "shift.fill")
+  static let capsImage = UIImage(systemName: "capslock.fill")
+  private static let micImage = UIImage(
+    systemName: "mic.fill",
+    withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium))
+  private static let stopImage = UIImage(
+    systemName: "stop.fill",
+    withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
   let trail = CAShapeLayer()
   var touches = [ObjectIdentifier: [SwipeTouchSample]]()
   var tapOrder = TapOrder<ObjectIdentifier>()
@@ -34,6 +46,11 @@ final class Board: UIView, UIInputViewAudioFeedback {
   var centers = KeyCenterMap(geometry: LetterKeyLayout().defaultGeometry)
   let letterColor = UIColor {
     $0.userInterfaceStyle == .dark ? UIColor(white: 0.267, alpha: 1) : .white
+  }
+  let letterHighlightColor = UIColor {
+    $0.userInterfaceStyle == .dark
+      ? UIColor(red: 0.14, green: 0.56, blue: 0.57, alpha: 1)
+      : UIColor(red: 0.36, green: 0.78, blue: 0.79, alpha: 1)
   }
   let modifierColor = UIColor {
     $0.userInterfaceStyle == .dark
@@ -165,6 +182,24 @@ final class Board: UIView, UIInputViewAudioFeedback {
     default: return nil
     }
   }
+  private struct PageKey: Hashable {
+    let page: Int
+    let nextKeyboard: Bool
+    let searching: Bool
+    let variant: Int // 0 = normal, 1 = web, 2 = email, 3 = twitter
+  }
+  private struct CachedPage {
+    let rows: [[(BoardKey, CGFloat)]]
+    let letters: [Letter]
+    let shiftKey: BoardKey?
+    let returnKey: BoardKey?
+  }
+  private var pageCache = [PageKey: CachedPage]()
+  private var activePageKey: PageKey?
+  private var currentPageKey: PageKey {
+    let variant = kind == .twitter ? 3 : kind == .emailAddress ? 2 : web ? 1 : 0
+    return PageKey(page: page, nextKeyboard: nextKeyboard, searching: search != nil, variant: variant)
+  }
   private var keys = [[(BoardKey, CGFloat)]]()
   private var repeating: Timer?
   private let mic = BoardKey(type: .custom)
@@ -179,20 +214,12 @@ final class Board: UIView, UIInputViewAudioFeedback {
     if recording {
       mic.face.backgroundColor = .systemRed
       mic.tintColor = .white
-      mic.setImage(
-        UIImage(
-          systemName: "stop.fill",
-          withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)),
-        for: .normal)
+      if mic.image(for: .normal) !== Self.stopImage { mic.setImage(Self.stopImage, for: .normal) }
       mic.accessibilityLabel = "Stop dictation"
     } else {
       mic.face.backgroundColor = enabled ? micColor : micColor.withAlphaComponent(0.35)
       mic.tintColor = enabled ? .white : .white.withAlphaComponent(0.75)
-      mic.setImage(
-        UIImage(
-          systemName: "mic.fill",
-          withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)),
-        for: .normal)
+      if mic.image(for: .normal) !== Self.micImage { mic.setImage(Self.micImage, for: .normal) }
       mic.accessibilityLabel = "Dictate"
     }
   }
@@ -348,7 +375,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
     let time = event.touches(for: button)?.first?.timestamp ?? ProcessInfo.processInfo.systemUptime
     settlePending(at: time)
     guard !active, !moving else { return }
-    if button.superview == nil {
+    if button.superview == nil || button.isHidden {
       pulse()
       type("delete")
       return
@@ -428,11 +455,53 @@ final class Board: UIView, UIInputViewAudioFeedback {
   }
 
   func rebuild(keeping held: UIButton? = nil) {
+    let targetKey = currentPageKey
+    if held == nil, targetKey == activePageKey, !keys.isEmpty {
+      if let ret = returnKey {
+        ret.setImage(UIImage(systemName: returnIcon), for: .normal)
+        ret.accessibilityLabel = returnTitle ?? "return"
+      }
+      if page == 0 { refreshCase() }
+      updatePanel()
+      styleReturn()
+      onResize?()
+      return
+    }
     clearTouches()
+    stopErase()
+    keys.flatMap { $0 }.forEach {
+      if $0.0 !== mic && $0.0 !== switcher && $0.0 !== held { $0.0.isHidden = true }
+    }
+    switcher.isHidden = !nextKeyboard
+    if let cached = pageCache[targetKey] {
+      keys = cached.rows
+      letters = cached.letters
+      shiftKey = cached.shiftKey
+      returnKey = cached.returnKey
+      for row in keys {
+        for (button, _) in row {
+          if button.superview == nil { addSubview(button) }
+          button.isHidden = false
+          button.transform = .identity
+          button.layer.opacity = 1
+          if button !== mic && button !== switcher { button.isEnabled = !active }
+        }
+      }
+      if let ret = returnKey {
+        ret.setImage(UIImage(systemName: returnIcon), for: .normal)
+        ret.accessibilityLabel = returnTitle ?? "return"
+      }
+      if page == 0 { refreshCase() }
+      activePageKey = targetKey
+      updatePanel()
+      styleReturn()
+      onResize?()
+      setNeedsLayout()
+      return
+    }
     letters.removeAll()
     shiftKey = nil
-    stopErase()
-    keys.flatMap { $0 }.forEach { if $0.0 !== mic && $0.0 !== switcher && $0.0 !== held { $0.0.removeFromSuperview() } }
+    returnKey = nil
     var glyphs = [
       "shift": caps ? "capslock.fill" : shifted ? "shift.fill" : "shift",
       "delete": "delete.backward",
@@ -463,7 +532,6 @@ final class Board: UIView, UIInputViewAudioFeedback {
     }
     // The zero-width placeholder for Space absorbs all remaining width.
     var bottom: [(String, CGFloat)] = [(abc ? "123" : "ABC", 1)]
-    switcher.isHidden = !nextKeyboard
     if nextKeyboard { bottom.append(("globe", 1)) }
     if page == 3 {
       bottom += [("search", 1), ("space", 0), ("mic", 1), ("delete", 1.5)]
@@ -508,7 +576,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
               UIAction { [weak self, weak b] _ in
                 guard let self, let b, !self.active, !self.moving else { return }
                 self.settlePending(at: ProcessInfo.processInfo.systemUptime)
-                if b.superview == nil {
+                if b.superview == nil || b.isHidden {
                   self.pulse()
                   self.type(text)
                   return
@@ -538,14 +606,8 @@ final class Board: UIView, UIInputViewAudioFeedback {
           mark.adjustsFontSizeToFitWidth = true
           mark.minimumScaleFactor = 0.72
           mark.isAccessibilityElement = false
-          mark.translatesAutoresizingMaskIntoConstraints = false
+          b.watermark = mark
           b.face.addSubview(mark)
-          NSLayoutConstraint.activate([
-            mark.leadingAnchor.constraint(greaterThanOrEqualTo: b.face.leadingAnchor, constant: 6),
-            mark.trailingAnchor.constraint(lessThanOrEqualTo: b.face.trailingAnchor, constant: -6),
-            mark.centerXAnchor.constraint(equalTo: b.face.centerXAnchor),
-            mark.centerYAnchor.constraint(equalTo: b.face.centerYAnchor),
-          ])
         } else if let icon = glyphs[text] {
           b.setImage(UIImage(systemName: icon), for: .normal)
           b.accessibilityLabel = text == "return" ? returnTitle ?? text : text
@@ -571,6 +633,8 @@ final class Board: UIView, UIInputViewAudioFeedback {
         return (b, width)
       }
     }
+    pageCache[targetKey] = CachedPage(rows: keys, letters: letters, shiftKey: shiftKey, returnKey: returnKey)
+    activePageKey = targetKey
     updatePanel()
     styleReturn()
     onResize?()
