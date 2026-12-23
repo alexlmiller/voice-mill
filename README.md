@@ -1,12 +1,12 @@
 # Voice Mill
 
-US English iPhone keyboard (iOS 26+) with touch-aware spatial autocorrect, swipe typing, and offline on-device dictation (Parakeet and streaming Nemotron).
+US English iPhone keyboard (iOS 26+) and native macOS voice-writing app (macOS 26+) powered by offline on-device speech recognition (Parakeet and streaming Nemotron) and on-device formatting.
 
-- **TestFlight:** Join the [public beta](https://testflight.apple.com/join/tsF3b3DD).
-- **Offline & private:** All typing, calibration, and speech recognition run on device. Speech models download once over HTTPS from GitHub Releases (SHA-256 verified) into the shared App Group container so app updates stay small (~28 MB). See [PRIVACY.md](PRIVACY.md).
-- **Requirements:** iOS 26+, ~28 MB app download (+242 MB one-time Parakeet download; optional 553 MB Nemotron download in **Advanced**), and **Allow Full Access** (for the local audio extension, shared App Group models, and Keychain settings).
+- **TestFlight (iOS):** Join the [public beta](https://testflight.apple.com/join/tsF3b3DD).
+- **Offline & private:** All typing, calibration, speech recognition, and formatting run on device. On iOS, speech models download once over HTTPS from GitHub Releases (SHA-256 verified) into the shared App Group container so app updates stay small (~28 MB). See [PRIVACY.md](PRIVACY.md).
+- **Requirements:** iOS 26+ (~28 MB app download + 242 MB one-time Parakeet download, optional 553 MB Nemotron download, and **Allow Full Access**) or macOS 26+ (self-contained Mac app with **Microphone** + **Accessibility**).
 
-## Setup
+## Setup (iOS)
 
 1. Open Voice Mill — it downloads the Parakeet speech model automatically — and tap **Allow microphone**.
 2. Go to **Settings → General → Keyboard → Keyboards → Add New Keyboard → Voice Mill**, then enable **Allow Full Access**.
@@ -14,17 +14,27 @@ US English iPhone keyboard (iOS 26+) with touch-aware spatial autocorrect, swipe
 
 Use **Personalization → Typing calibration** to adapt autocorrect to each screen and orientation on your iPhone, and **Dictionary** for custom replacements and learned words. Speech model downloads/selection, diagnostics, engine comparisons, and opt-in local telemetry live under **Advanced**.
 
+## Setup (macOS)
+
+1. Run `make model mac-format-model` and `make mac-install` (builds Release and installs `/Applications/Voice Mill.app`, signed with `.local/release.xcconfig` when present).
+2. Complete onboarding to grant **Microphone** and **Accessibility** permissions.
+3. Hold `Right ⌥` (customizable to `Fn / 🌐`, chords, or combos in **Settings**) to speak and release to insert, or double-tap for hands-free continuous dictation (tap again to finish, `Esc` to cancel, `⌃⌘V` to paste last).
+
+Configure per-app formatting **Styles**, **Dictionary**, **Snippets**, and local **History / Privacy Mode** from the menu bar icon or main window.
+
 ## Build
 
 Requires Xcode 27.3+, Python 3.10+, and Node.
 
 ```sh
-make format-model          # Fetch and verify formatting lab model
-make check                 # Run privacy check, unit tests, and simulator build
-make model package-models  # Optional: fetch & package speech model .aar release archives
+make format-model          # Fetch and verify iOS formatting lab model
+make mac-format-model      # Fetch and verify macOS static Edge-Punct-Casing runtimes
+make check                 # Run privacy check, unit tests (iOS + Mac), and iOS simulator build
+make model package-models  # Fetch & package speech model .aar release archives (also used by Mac app)
+make mac-test mac-install  # Run Mac core unit tests and install /Applications/Voice Mill.app
 ```
 
-For signed device or TestFlight builds, put local signing overrides in gitignored `.local/release.xcconfig` (`VOICEMILL_BASE_ID`, `DEVELOPMENT_TEAM`, `VOICEMILL_MODEL_BASE_URL` using `https:/$()/...` so `//` isn't treated as a comment, and optional `VOICEMILL_PROFILE_{APP,KEYBOARD,SPEECH}`). Never commit signing files, keys, or personal data (`make privacy-check` enforces this).
+For signed device, Mac, or TestFlight builds, put local signing overrides in gitignored `.local/release.xcconfig` (`VOICEMILL_BASE_ID`, `DEVELOPMENT_TEAM`, `VOICEMILL_MODEL_BASE_URL` using `https:/$()/...` so `//` isn't treated as a comment, and optional `VOICEMILL_PROFILE_{APP,KEYBOARD,SPEECH}`). Never commit signing files, keys, or personal data (`make privacy-check` enforces this).
 
 Run `make cleanup` to reclaim disposable `.build/` caches.
 

@@ -49,7 +49,7 @@ package-models:
 .PHONY: check-context
 check-context:
 	python3 -B Tests/context_probe.py Keyboard/English/context_model.bin
-check: privacy-check check-context test input-test format-test
+check: privacy-check check-context test input-test format-test mac-test
 	python3 Tools/model.py
 	python3 Tools/model.py --nemotron
 	plutil -lint */Info.plist App/PrivacyInfo.xcprivacy */Shared.entitlements Tools/Export.plist VoiceMill.xcodeproj/project.pbxproj
@@ -59,9 +59,31 @@ fixture:
 cleanup:
 	python3 Tools/cleanup.py --apply
 
-.PHONY: format-test format-model
+.PHONY: format-test format-model mac-format-model mac-test mac-build mac-release mac-run mac-install mac-archive
+MAC_SIGN = $(if $(wildcard .local/release.xcconfig),-xcconfig .local/release.xcconfig,CODE_SIGN_IDENTITY='-' CODE_SIGNING_REQUIRED=NO)
+MAC_INSTALL_APP ?= /Applications/Voice Mill.app
 format-model:
 	bash Tools/format-model.sh
+mac-format-model:
+	bash Tools/format-model-mac.sh
+mac-test: context-assets
+	mkdir -p .build
+	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Shared/Formatting/*.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Engine/IncrementalSegmenter.swift Mac/Storage/MacPreferences.swift Mac/Storage/TranscriptHistory.swift Tests/Mac/MacCoreTests.swift -o .build/mac-tests
+	.build/mac-tests
+mac-build:
+	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath "$(DERIVED_DATA)" -configuration Debug -destination 'platform=macOS' CODE_SIGN_IDENTITY='-' CODE_SIGNING_REQUIRED=NO build
+mac-release:
+	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath "$(DERIVED_DATA)" -configuration Release -destination 'platform=macOS' $(MAC_SIGN) build
+mac-run: mac-release
+	open "$(DERIVED_DATA)/Build/Products/Release/VoiceMillMac.app"
+mac-install: mac-release
+	@pkill -x VoiceMillMac 2>/dev/null || true
+	@sleep 0.5
+	rm -rf "$(MAC_INSTALL_APP)"
+	ditto "$(DERIVED_DATA)/Build/Products/Release/VoiceMillMac.app" "$(MAC_INSTALL_APP)"
+	open "$(MAC_INSTALL_APP)"
+mac-archive:
+	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath "$(DERIVED_DATA)" $(RELEASE_XCCONFIG) -configuration Release -destination 'platform=macOS' -archivePath .build/VoiceMillMac.xcarchive archive
 format-test:
 	mkdir -p .build
 	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Tests/FormatTrialTests.swift -o .build/format-tests

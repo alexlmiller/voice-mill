@@ -24,13 +24,15 @@ struct EnglishContext: Sendable {
   }
 
   static let bundled: Self? = {
-    #if FORMAT_CONTEXT_ONLY
+    #if FORMAT_CONTEXT_ONLY && os(iOS)
       guard let plugins = Bundle.main.builtInPlugInsURL,
         let bundle = Bundle(url: plugins.appendingPathComponent("VoiceMillKeyboard.appex")) else { return nil }
     #else
       let bundle = Bundle.main
     #endif
-    guard let url = bundle.url(forResource: "context_model", withExtension: "bin", subdirectory: "English"),
+    let url = bundle.url(forResource: "context_model", withExtension: "bin", subdirectory: "English")
+      ?? bundle.url(forResource: "context_model", withExtension: "bin")
+    guard let url,
       let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return nil }
     return Self(data: data)
   }()
