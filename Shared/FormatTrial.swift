@@ -131,32 +131,67 @@ struct FormatTrial {
     return result
   }
 
-  // One worker at a time. Release native allocations before any paragraph request.
+  // One worker at a time. On iOS, release native allocations before any paragraph request
+  // to stay inside keyboard extension memory limits. On macOS, keep the ~12 MB ONNX session
+  // warm across dictations to eliminate ~45 ms disk reload overhead per utterance.
   actor Edge {
     static let shared = Edge()
 
-    // Preserve the native response until the caller has validated it.
-    // Only the manual app comparison can share rejected responses.
-    func suggest(_ source: [Token]) -> String? {
-      #if canImport(SherpaOnnxC)
-        guard !Task.isCancelled,
-          let model = Bundle.main.path(forResource: "model.int8", ofType: "onnx"),
-          let vocab = Bundle.main.path(forResource: "bpe", ofType: "vocab") else { return nil }
+    #if canImport(SherpaOnnxC) && os(macOS)
+      private var cachedHandle: OpaquePointer?
+
+      private func warmHandle() -> OpaquePointer? {
+        if let cachedHandle { return cachedHandle }
+        guard let model = Bundle.main.path(forResource: "model.int8", ofType: "onnx"),
+          let vocab = Bundle.main.path(forResource: "bpe", ofType: "vocab")
+        else { return nil }
         let handle = model.withCString { path in
           vocab.withCString { bpe in
             "cpu".withCString { cpu in
               var config = SherpaOnnxOnlinePunctuationConfig()
               config.model.cnn_bilstm = path
               config.model.bpe_vocab = bpe
-              config.model.num_threads = 1
+              config.model.num_threads = 2
               config.model.provider = cpu
               return SherpaOnnxCreateOnlinePunctuation(&config)
             }
           }
         }
-        guard let handle else { return nil }
-        defer { SherpaOnnxDestroyOnlinePunctuation(handle) }
+        cachedHandle = handle
+        return handle
+      }
+
+      func prewarm() {
+        _ = warmHandle()
+      }
+    #endif
+
+    // Preserve the native response until the caller has validated it.
+    // Only the manual app comparison can share rejected responses.
+    func suggest(_ source: [Token]) -> String? {
+      #if canImport(SherpaOnnxC)
+        guard !Task.isCancelled else { return nil }
         let input = source.map { $0.word.lowercased() }.joined(separator: " ")
+        #if os(macOS)
+          guard let handle = warmHandle() else { return nil }
+        #else
+          guard let model = Bundle.main.path(forResource: "model.int8", ofType: "onnx"),
+            let vocab = Bundle.main.path(forResource: "bpe", ofType: "vocab") else { return nil }
+          let handle = model.withCString { path in
+            vocab.withCString { bpe in
+              "cpu".withCString { cpu in
+                var config = SherpaOnnxOnlinePunctuationConfig()
+                config.model.cnn_bilstm = path
+                config.model.bpe_vocab = bpe
+                config.model.num_threads = 1
+                config.model.provider = cpu
+                return SherpaOnnxCreateOnlinePunctuation(&config)
+              }
+            }
+          }
+          guard let handle else { return nil }
+          defer { SherpaOnnxDestroyOnlinePunctuation(handle) }
+        #endif
         guard !Task.isCancelled, let reply = input.withCString({
           SherpaOnnxOnlinePunctuationAddPunct(handle, $0)
         }) else { return nil }

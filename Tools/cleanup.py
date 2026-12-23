@@ -21,7 +21,7 @@ def configured_app():
 APP = configured_app()
 CACHES = ("dd", "mac-cache")
 TESTS = ("check", "conventions", "drafts", "model-input", "practice", "report-tests",
-         "routing-tests", "format-tests", "taps", "voice-tests", "words", "touch", "shadow", "spatial", "context-slips")
+         "routing-tests", "format-tests", "mac-tests", "taps", "voice-tests", "words", "touch", "shadow", "spatial", "context-slips")
 
 
 def local(path):

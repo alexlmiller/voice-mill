@@ -1,12 +1,12 @@
 # Voice Mill
 
-US English iPhone keyboard (iOS 26+) with touch-aware spatial autocorrect, swipe typing, and offline on-device dictation (Parakeet and streaming Nemotron).
+US English iPhone keyboard (iOS 26+) and native macOS voice-writing app (macOS 26+) powered by offline on-device speech recognition (Parakeet and streaming Nemotron) and on-device formatting.
 
-- **TestFlight:** Join the [public beta](https://testflight.apple.com/join/tsF3b3DD).
-- **Offline & private:** All typing, calibration, and speech recognition run on device. See [PRIVACY.md](PRIVACY.md).
-- **Requirements:** iOS 26+, ~870 MB install size (bundled speech models), and **Allow Full Access** (for the local audio extension and shared app/keyboard Keychain).
+- **TestFlight (iOS):** Join the [public beta](https://testflight.apple.com/join/tsF3b3DD).
+- **Offline & private:** All typing, calibration, speech recognition, and formatting run on device. See [PRIVACY.md](PRIVACY.md).
+- **Requirements:** iOS 26+ (iPhone keyboard, ~870 MB install, **Allow Full Access**) or macOS 26+ (Mac app, **Microphone** + **Accessibility**).
 
-## Setup
+## Setup (iOS)
 
 1. Open Voice Mill and tap **Allow microphone**.
 2. Go to **Settings → General → Keyboard → Keyboards → Add New Keyboard → Voice Mill**, then enable **Allow Full Access**.
@@ -14,13 +14,23 @@ US English iPhone keyboard (iOS 26+) with touch-aware spatial autocorrect, swipe
 
 Use **Personalization → Typing calibration** to adapt autocorrect to each screen and orientation on your iPhone, and **Dictionary** for custom replacements and learned words. Speech model selection, diagnostics, engine comparisons, and opt-in local telemetry live under **Advanced**.
 
+## Setup (macOS)
+
+1. Run `make model mac-format-model` and `make mac-install` (installs to `/Applications/Voice Mill.app`, signed with `.local/release.xcconfig` when present).
+2. Complete onboarding to grant **Microphone** and **Accessibility** permissions.
+3. Hold `Right ⌥` (customizable to `Fn / 🌐`, chords, or combos in **Settings**) to speak and release to insert, or double-tap for hands-free continuous dictation (tap again to finish, `Esc` to cancel, `⌃⌘V` to paste last).
+
+Configure per-app formatting **Styles**, **Dictionary**, **Snippets**, and local **History / Privacy Mode** from the menu bar icon or main window.
+
 ## Build
 
 Requires Xcode 27.3+, Python 3.10+, and Node.
 
 ```sh
-make model format-model   # Fetch and verify speech and formatting models
-make check                # Run privacy check, unit tests, and simulator build
+make model format-model   # Fetch and verify iOS speech and formatting models
+make mac-format-model     # Fetch and verify macOS static Edge-Punct-Casing runtimes
+make check                # Run privacy check, unit tests (iOS + Mac), and iOS simulator build
+make mac-test mac-build   # Run Mac core unit tests and build VoiceMillMac.app
 ```
 
 For signed device or TestFlight builds, put local signing overrides in gitignored `.local/release.xcconfig` (`VOICEMILL_BASE_ID`, `DEVELOPMENT_TEAM`, and optional `VOICEMILL_PROFILE_{APP,KEYBOARD,SPEECH}`). Never commit signing files, keys, or personal data (`make privacy-check` enforces this).

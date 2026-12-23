@@ -11,7 +11,10 @@ final class NemotronSession {
   private var pieces = [String]()
   private var session = ""
 
-  init(directory: URL) throws {
+  private let maxBytes: Int
+
+  init(directory: URL, maxSeconds: Int = 61) throws {
+    maxBytes = max(1, maxSeconds) * 64000
     vocabulary = try NemoVocabulary(contentsOf: directory.appendingPathComponent("vocab.json"))
     engine = try CoreMLNemotronEngine(directory: directory, configuration: .init(function: "chunk_560ms"))
   }
@@ -32,7 +35,7 @@ final class NemotronSession {
       recognizer = try NemotronRecognizer(engine: engine, vocabulary: vocabulary, prompt: 0)
     }
     guard let recognizer, session == id, offset == recognizer.receivedSampleCount * 4,
-          data.count % 4 == 0, offset + data.count <= 61 * 64000 else {
+          data.count % 4 == 0, offset + data.count <= maxBytes else {
       throw NemoError.invalidResult("Discontinuous audio")
     }
     defer { if final { clear() } }
