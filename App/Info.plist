@@ -39,8 +39,12 @@
 	</array>
 	<key>VoiceMillAccessGroup</key>
 	<string>$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared</string>
+	<key>VoiceMillAppGroup</key>
+	<string>group.$(VOICEMILL_BASE_ID)</string>
 	<key>VoiceMillBaseID</key>
 	<string>$(VOICEMILL_BASE_ID)</string>
+	<key>VoiceMillModelBaseURL</key>
+	<string>$(VOICEMILL_MODEL_BASE_URL)</string>
 	<key>VoiceMillReportRecipient</key>
 	<string>$(VOICEMILL_REPORT_RECIPIENT)</string>
 	<key>VoiceMillTimeZone</key>

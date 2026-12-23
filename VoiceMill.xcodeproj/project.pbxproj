@@ -351,8 +351,7 @@
 			<array>
 				<string>A52F844656B55200D42DA87B</string>
 				<string>2561A77CFB7C24C6B80C607B</string>
-				<string>F78B5B248053C0E93E5CC134</string>
-				<string>91D83FF9737FBE7B4EC627A6</string>
+				<string>9F7BA102F52A9B5BD465FA4F</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
@@ -392,13 +391,6 @@
 		<dict>
 			<key>fileRef</key>
 			<string>A52133E73E8B41F66ECB961A</string>
-			<key>isa</key>
-			<string>PBXBuildFile</string>
-		</dict>
-		<key>19D83FEF639F9613404D3787</key>
-		<dict>
-			<key>fileRef</key>
-			<string>8D5D14BE937143B6D25682C5</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -515,7 +507,7 @@
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks</string>
 				<key>OTHER_LDFLAGS</key>
-				<string>$(inherited) -lc++ -lz -framework Accelerate -framework CoreML</string>
+				<string>$(inherited) -framework Accelerate</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>$(VOICEMILL_BASE_ID).keyboard</string>
 				<key>PRODUCT_NAME</key>
@@ -662,6 +654,7 @@
 				<string>DED83F3A445BBE89893AEBD2</string>
 				<string>FE7F14A40512E0472BF3E118</string>
 				<string>302961ACB7855E66D4BFB71A</string>
+				<string>96C6C7AE3525B5A73F7FD0FB</string>
 				<string>3198CF07D82C2CDBCF9A769A</string>
 				<string>E571D12C1C55A4BAE321B1AD</string>
 				<string>5361D5AD47879E6410BAE520</string>
@@ -1153,6 +1146,13 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>42ACAEAC4C0FCD1D9805DE68</key>
+		<dict>
+			<key>fileRef</key>
+			<string>61898F5C4D418C771B2E107A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>441FEAC12A2A4041705B5485</key>
 		<dict>
 			<key>explicitFileType</key>
@@ -1176,13 +1176,6 @@
 			<string>Shared/Formatting/FormatterPipeline.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
-		</dict>
-		<key>447CE78CBFF5B0D45D5710D8</key>
-		<dict>
-			<key>fileRef</key>
-			<string>70CBE5682D0B74C6B3748F8A</string>
-			<key>isa</key>
-			<string>PBXBuildFile</string>
 		</dict>
 		<key>44C5783D550071D5850F6E1D</key>
 		<dict>
@@ -1220,13 +1213,6 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
-		<key>498B0F95C534FE9D7C7BA675</key>
-		<dict>
-			<key>fileRef</key>
-			<string>1C28C9C0EB63432E2F5CF675</string>
-			<key>isa</key>
-			<string>PBXBuildFile</string>
-		</dict>
 		<key>4A854466899F2AC322B6B582</key>
 		<dict>
 			<key>buildActionMask</key>
@@ -1243,10 +1229,7 @@
 			<key>buildActionMask</key>
 			<string>2147483647</string>
 			<key>files</key>
-			<array>
-				<string>447CE78CBFF5B0D45D5710D8</string>
-				<string>FF00C867F7D461A08687B35D</string>
-			</array>
+			<array/>
 			<key>isa</key>
 			<string>PBXFrameworksBuildPhase</string>
 			<key>runOnlyForDeploymentPostprocessing</key>
@@ -1301,8 +1284,7 @@
 			<string>2147483647</string>
 			<key>files</key>
 			<array>
-				<string>19D83FEF639F9613404D3787</string>
-				<string>EB2D186E1EA6EA6C8FE8F29B</string>
+				<string>C1C632E966314B45772B689E</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
@@ -1442,6 +1424,7 @@
 				<string>77115AD58E87602250CCC755</string>
 				<string>6E2C86BB75B15B1D89EE158B</string>
 				<string>D84C07F12F425C66505ED7D9</string>
+				<string>EF7182A7F6DF21AA42C150B1</string>
 				<string>DEA279EDC5499F26F5F116C6</string>
 				<string>6D50F7E7F9A940C27B1AA12A</string>
 				<string>83AC18EB1BA5B52FAAC4C3CF</string>
@@ -1568,6 +1551,8 @@
 			<dict>
 				<key>APPLICATION_EXTENSION_API_ONLY</key>
 				<string>YES</string>
+				<key>CODE_SIGN_ENTITLEMENTS</key>
+				<string>Speech/Shared.entitlements</string>
 				<key>INFOPLIST_FILE</key>
 				<string>Speech/Info.plist</string>
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
@@ -1611,12 +1596,34 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>61898F5C4D418C771B2E107A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Shared/ModelStore.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>61C154D6B068D25BF9A91868</key>
 		<dict>
 			<key>fileRef</key>
 			<string>6324844B9B0C6082E5F40DF9</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>6206F9ADC2D06CFF7FEB0F5A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/ModelDownloader.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>62BF28E7519E8C0A40AD31F2</key>
 		<dict>
@@ -1681,6 +1688,13 @@
 			<string>Vendor/Parakeet/ParakeetCoreMLBackend+Inference.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
+		</dict>
+		<key>65E882BA3C4CDC40F178BC66</key>
+		<dict>
+			<key>fileRef</key>
+			<string>736B053DC0465CCBE7DF4B1C</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>6662C40BAC78A8FE5E23219B</key>
 		<dict>
@@ -1753,6 +1767,8 @@
 				<string>9BB92CECA2E161CA04BF33A6</string>
 				<string>ADB57485EFB11EBCBA7FB6D9</string>
 				<string>84E163DBA63ADBFC4D6E181C</string>
+				<string>93669EAC9AA2CDC6CED1D1B2</string>
+				<string>65E882BA3C4CDC40F178BC66</string>
 				<string>7F96B37DAE75C1499C6D6CD8</string>
 				<string>3A772E104E1729C4CACBA89E</string>
 				<string>6D924DBDA1AA7C8259E4FCCB</string>
@@ -1763,6 +1779,7 @@
 				<string>37DDCAC66A13ADBEBA56BDF6</string>
 				<string>F3C59D4504B7B1D590406AC1</string>
 				<string>F77022CFA0EBB58CCC2FC277</string>
+				<string>42ACAEAC4C0FCD1D9805DE68</string>
 				<string>037CFBB7BDDF77BBE893FFAA</string>
 				<string>AE51DB6321FBA463DA7C6282</string>
 				<string>E2D198FC6734DAAEE887B180</string>
@@ -1988,6 +2005,17 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>736B053DC0465CCBE7DF4B1C</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/ModelInstaller.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>73A794024295707C14C37D77</key>
 		<dict>
 			<key>explicitFileType</key>
@@ -2021,6 +2049,8 @@
 			<dict>
 				<key>APPLICATION_EXTENSION_API_ONLY</key>
 				<string>YES</string>
+				<key>CODE_SIGN_ENTITLEMENTS</key>
+				<string>Speech/Shared.entitlements</string>
 				<key>INFOPLIST_FILE</key>
 				<string>Speech/Info.plist</string>
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
@@ -2182,6 +2212,8 @@
 				<string>07900056914C108FA9FF64C7</string>
 				<string>DBAA5D1C3E3B98A5F893A935</string>
 				<string>F1CD1839D5D6E12CE921C44E</string>
+				<string>6206F9ADC2D06CFF7FEB0F5A</string>
+				<string>736B053DC0465CCBE7DF4B1C</string>
 				<string>95746F878A7AEB3009C7B7C9</string>
 				<string>22C643845B7FC01461E30025</string>
 				<string>C63423030ACB4ADB9A7BBC7F</string>
@@ -2192,6 +2224,7 @@
 				<string>6A501798551E98D615D8076E</string>
 				<string>1C28C9C0EB63432E2F5CF675</string>
 				<string>6FCCB047AF448977ABCA1BEB</string>
+				<string>61898F5C4D418C771B2E107A</string>
 				<string>E864E812788293487198BD22</string>
 				<string>144EA70803B471DFC657B224</string>
 				<string>583B063EE2D63EEE9C11A138</string>
@@ -2232,6 +2265,7 @@
 				<string>E0C46FC9C6960273B8657C66</string>
 				<string>A52133E73E8B41F66ECB961A</string>
 				<string>CFE0EB6E4BB63A7D0998194B</string>
+				<string>D7F4403ED399D57245B0372E</string>
 				<string>DFFFD2387788F699C113D674</string>
 				<string>8E8D9D642389B42C529C543A</string>
 				<string>D2641DE72D353D12A2B28720</string>
@@ -2286,8 +2320,6 @@
 				<string>974ED23498B837DD7BB4CF35</string>
 				<string>B4A069F26FA8C752BCA6C52D</string>
 				<string>C9EF52FB41A7EC8C099E9455</string>
-				<string>8D5D14BE937143B6D25682C5</string>
-				<string>25F2B916877A8789AC08437A</string>
 				<string>0D8F95F6EB8906C822DA250E</string>
 				<string>428671EFB5EC8BB9C0D3B1D6</string>
 				<string>A0BE0862963CB514700D6D6E</string>
@@ -2321,6 +2353,8 @@
 				<string>BD0B6285FC4885AFD1A31E6E</string>
 				<string>9CDF04F82A3AD36B3B1129B7</string>
 				<string>026ACCF56FD4DB6B78CEDADA</string>
+				<string>8D5D14BE937143B6D25682C5</string>
+				<string>25F2B916877A8789AC08437A</string>
 				<string>C61A3F9EA59C383DB95931F4</string>
 				<string>85F4CC63F91283312DD4651E</string>
 				<string>FBDC4F23F93125BBEEAE800C</string>
@@ -2486,7 +2520,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>48</string>
+				<string>50</string>
 				<key>DEBUG_INFORMATION_FORMAT</key>
 				<string>dwarf</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -2513,6 +2547,8 @@
 				<string>1</string>
 				<key>VOICEMILL_BASE_ID</key>
 				<string>org.example.voicemill</string>
+				<key>VOICEMILL_MODEL_BASE_URL</key>
+				<string></string>
 				<key>VOICEMILL_PROFILE_APP</key>
 				<string></string>
 				<key>VOICEMILL_PROFILE_KEYBOARD</key>
@@ -2656,13 +2692,6 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
-		<key>91D83FF9737FBE7B4EC627A6</key>
-		<dict>
-			<key>fileRef</key>
-			<string>8E8D9D642389B42C529C543A</string>
-			<key>isa</key>
-			<string>PBXBuildFile</string>
-		</dict>
 		<key>92F487E9CFBDFE602B9957FD</key>
 		<dict>
 			<key>buildActionMask</key>
@@ -2751,6 +2780,13 @@
 			<key>remoteInfo</key>
 			<string>VoiceMillSpeech</string>
 		</dict>
+		<key>93669EAC9AA2CDC6CED1D1B2</key>
+		<dict>
+			<key>fileRef</key>
+			<string>6206F9ADC2D06CFF7FEB0F5A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>942385706E9157B6202D9292</key>
 		<dict>
 			<key>fileRef</key>
@@ -2825,6 +2861,13 @@
 			<string>App/ComparisonMic.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
+		</dict>
+		<key>96C6C7AE3525B5A73F7FD0FB</key>
+		<dict>
+			<key>fileRef</key>
+			<string>D7F4403ED399D57245B0372E</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>974ED23498B837DD7BB4CF35</key>
 		<dict>
@@ -2971,6 +3014,13 @@
 			<key>remoteInfo</key>
 			<string>VoiceMillKeyboard</string>
 		</dict>
+		<key>9F7BA102F52A9B5BD465FA4F</key>
+		<dict>
+			<key>fileRef</key>
+			<string>D7F4403ED399D57245B0372E</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>A0221813789C7CA2BDCC5FF8</key>
 		<dict>
 			<key>fileRef</key>
@@ -3044,6 +3094,13 @@
 			<string>6662C40BAC78A8FE5E23219B</string>
 			<key>targetProxy</key>
 			<string>9F575ABC7A8C0332F44ECF5A</string>
+		</dict>
+		<key>A5412B1EE142C3F934EFF65C</key>
+		<dict>
+			<key>fileRef</key>
+			<string>61898F5C4D418C771B2E107A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>A5A27040212636946BE0F728</key>
 		<dict>
@@ -3356,8 +3413,8 @@
 				<string>E8C97A82663942972BBA9557</string>
 				<string>54312D458D69F9111A5439C5</string>
 				<string>B7D1F8D393ACB5DFD296BBA9</string>
-				<string>498B0F95C534FE9D7C7BA675</string>
 				<string>1F28586C089F559EB666295D</string>
+				<string>A5412B1EE142C3F934EFF65C</string>
 				<string>6124CEF3D5C2FB50E95E353C</string>
 				<string>B89AF0E4751786E70F30B55D</string>
 				<string>E275481F1F9494E1B5AA7110</string>
@@ -3463,7 +3520,7 @@
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks</string>
 				<key>OTHER_LDFLAGS</key>
-				<string>$(inherited) -lc++ -lz -framework Accelerate -framework CoreML</string>
+				<string>$(inherited) -framework Accelerate</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>$(VOICEMILL_BASE_ID).keyboard</string>
 				<key>PRODUCT_NAME</key>
@@ -3496,6 +3553,13 @@
 		<dict>
 			<key>fileRef</key>
 			<string>324291835D045120F1F7C419</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>C1C632E966314B45772B689E</key>
+		<dict>
+			<key>fileRef</key>
+			<string>D7F4403ED399D57245B0372E</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -3848,6 +3912,17 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>D7F4403ED399D57245B0372E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>text.json</string>
+			<key>path</key>
+			<string>Shared/ModelCatalog.json</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>D84C07F12F425C66505ED7D9</key>
 		<dict>
 			<key>fileRef</key>
@@ -4084,7 +4159,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>48</string>
+				<string>50</string>
 				<key>DEBUG_INFORMATION_FORMAT</key>
 				<string>dwarf-with-dsym</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -4111,6 +4186,8 @@
 				<string>1</string>
 				<key>VOICEMILL_BASE_ID</key>
 				<string>org.example.voicemill</string>
+				<key>VOICEMILL_MODEL_BASE_URL</key>
+				<string></string>
 				<key>VOICEMILL_PROFILE_APP</key>
 				<string></string>
 				<key>VOICEMILL_PROFILE_KEYBOARD</key>
@@ -4177,13 +4254,6 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
-		<key>EB2D186E1EA6EA6C8FE8F29B</key>
-		<dict>
-			<key>fileRef</key>
-			<string>25F2B916877A8789AC08437A</string>
-			<key>isa</key>
-			<string>PBXBuildFile</string>
-		</dict>
 		<key>EBC235F0F055EA25132B9730</key>
 		<dict>
 			<key>fileRef</key>
@@ -4244,6 +4314,13 @@
 			<string>Shared/ReviewRecipient.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
+		</dict>
+		<key>EF7182A7F6DF21AA42C150B1</key>
+		<dict>
+			<key>fileRef</key>
+			<string>61898F5C4D418C771B2E107A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>EFA0FD05BF11217A60190DD6</key>
 		<dict>
@@ -4371,13 +4448,6 @@
 		<dict>
 			<key>fileRef</key>
 			<string>9B143968A7121B10BA14471E</string>
-			<key>isa</key>
-			<string>PBXBuildFile</string>
-		</dict>
-		<key>F78B5B248053C0E93E5CC134</key>
-		<dict>
-			<key>fileRef</key>
-			<string>DFFFD2387788F699C113D674</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -4545,13 +4615,6 @@
 			<string>Vendor/Swipe/SwipeKeys.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
-		</dict>
-		<key>FF00C867F7D461A08687B35D</key>
-		<dict>
-			<key>fileRef</key>
-			<string>D51F8FFB4035D7B0EA3DB2F0</string>
-			<key>isa</key>
-			<string>PBXBuildFile</string>
 		</dict>
 	</dict>
 	<key>rootObject</key>

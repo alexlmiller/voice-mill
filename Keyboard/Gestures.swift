@@ -17,7 +17,7 @@ final class GestureKey: BoardKey {
     for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
       board.settlePending(at: touch.timestamp)
       guard !board.active, !board.moving else { return }
-      if superview == nil {
+      if superview == nil || isHidden {
         board.pulse()
         board.type(key)
         return
@@ -129,7 +129,9 @@ final class GestureKey: BoardKey {
         board.page = original
         board.rebuild()
       }
-      removeFromSuperview()
+      if !board.currentRows.contains(where: { $0 === self }) {
+        isHidden = true
+      }
       return
     }
     if key == "space" && board.moving {

@@ -165,6 +165,72 @@ import Foundation
       expect(out == safe, "Acronym/shorthand broke: '\(safe)' -> '\(out)'")
     }
 
+    // Tiered lexicon: rare typo-words ("ans", "ont", "tye", "ane") and bottom-bucket lexicon
+    // noise ("tuis", "soms", "ghat", "wae") fix in context while real/rare words stay protected.
+    let ansPhrase = "use one side for the sauce ans save the rest"
+    let ansCentered = centeredPoints(for: ansPhrase, in: boxes)
+    let ansOut = decode(ansPhrase, points: ansCentered, online: true)
+    expect(ansOut == "use one side for the sauce and save the rest", "Elle ans->and centered failed: '\(ansOut)'")
+    var ansLeftBiased = ansCentered
+    let sBox = boxes["s"]!
+    ansLeftBiased[29] = CGPoint(x: sBox.midX - 0.07 * sBox.width, y: sBox.midY)
+    let ansLeftOut = decode(ansPhrase, points: ansLeftBiased, online: true)
+    expect(ansLeftOut == "use one side for the sauce and save the rest", "Elle ans->and (-7% dx) failed: '\(ansLeftOut)'")
+
+    for (raw, want) in [
+      ("did you see tuis note", "did you see this note"),
+      ("bring soms water with you", "bring some water with you"),
+      ("i know ghat you mean", "I know that you mean"),
+      ("it wae a good day", "it was a good day"),
+      ("she knows tye right way", "she knows the right way"),
+      ("milk ane cookies for snack", "milk and cookies for snack"),
+      ("it is ont going to work", "it is not going to work"),
+    ] {
+      let out = decode(raw, points: centeredPoints(for: raw, in: boxes), online: true)
+      expect(out == want, "Tiered lexicon fix failed: '\(raw)' -> '\(out)' (want '\(want)')")
+    }
+
+    for protected in [
+      "my cab arrived on time",
+      "an ant crawled across the desk",
+      "ifs, ans, or buts",
+      "what is the ans",
+      "revenue yoy grew fast",
+      "a wad of cash",
+      "eat quinoa for lunch",
+      "see the fjord today",
+      "request reimbursement soon",
+    ] {
+      let out = decode(protected, points: centeredPoints(for: protected, in: boxes), online: true)
+      expect(out == protected, "Protected word broke: '\(protected)' -> '\(out)'")
+    }
+
+    // Live suggestion bar spatial preview matches Space autocorrect without hijacking prefixes.
+    func barPick(_ word: String, before: String, points: [CGPoint?]? = nil) -> String? {
+      words.withPracticeLexicon { table, names in
+        var cfg = SpatialDecoder.Config.jointMerge
+        cfg.lookahead = false
+        cfg.merge = false
+        let dec = SpatialDecoder(
+          table: table, context: context, names: names, config: cfg,
+          deadline: ProcessInfo.processInfo.systemUptime + 1)
+        let pts = points ?? centeredPoints(for: word, in: boxes)
+        return dec.barSuggestion(
+          word, points: pts, before: before[...], grid: grid,
+          automaticInitial: false, capitalizeDays: true)
+      }
+    }
+    var thjbfsPts = centeredPoints(for: "thjbfs", in: boxes)
+    thjbfsPts[2] = toward("j", "i", fraction: 0.40, in: boxes)
+    thjbfsPts[3] = toward("b", "n", fraction: 0.40, in: boxes)
+    thjbfsPts[4] = toward("f", "g", fraction: 0.40, in: boxes)
+    expect(barPick("thjbfs", before: "these ", points: thjbfsPts) == "things", "barSuggestion thjbfs->things")
+    expect(barPick("alrwdy", before: "I ") == "already", "barSuggestion alrwdy->already")
+    expect(barPick("dont", before: "I ") == "don't", "barSuggestion dont->don't")
+    expect(barPick("ill", before: "i think ") == "I'll", "barSuggestion ill->I'll in context")
+    expect(barPick("ill", before: "he was feeling ") == nil, "barSuggestion ill literal control")
+    expect(barPick("ab", before: "your note ") == nil, "barSuggestion must not hijack prefix 'ab'")
+
     // 1-word lookahead on sentence-initial real-word boundary slip ("wad wondering").
     let wadPhrase = "wad wondering if you saw it"
     var wadPts = centeredPoints(for: wadPhrase, in: boxes)

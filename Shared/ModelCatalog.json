@@ -1,0 +1,66 @@
+{
+  "releaseTag": "models-v1",
+  "models": [
+    {
+      "id": "parakeet",
+      "revision": "aed02740059203c4a87495924f685de3722ae9ce",
+      "archive": "parakeet-aed02740.aar",
+      "archiveSHA256": "9537ca189057610aacf240eb9a0247d168fb174cb5d63dba0d9bedf9111f932d",
+      "archiveBytes": 254154515,
+      "files": {
+        "Decoder.mlmodelc/analytics/coremldata.bin": "4238c4e81ecd0dc94bd7dfbb60f7e2cc824107c1ffe0387b8607b72833dba350",
+        "Decoder.mlmodelc/coremldata.bin": "18647af085d87bd8f3121c8a9b4d4564c1ede038dab63d295b4e745cf2d7fb99",
+        "Decoder.mlmodelc/metadata.json": "a39e93cd8371b8ded92635c7804fcd0590f0d1dd9415c6d19a0484be073077d9",
+        "Decoder.mlmodelc/model.mil": "ef2a0a281695398a62fde86ac269c68f73d5b578d7ed3b31f2ba91a2d1ea1f35",
+        "Decoder.mlmodelc/weights/weight.bin": "48adf0f0d47c406c8253d4f7fef967436a39da14f5a65e66d5a4b407be355d41",
+        "EncoderInt4.mlmodelc/analytics/coremldata.bin": "c296e0229ab5e32412fda92f8dcf47f0e63f0c34e343c0e2654f6c37649d2d79",
+        "EncoderInt4.mlmodelc/coremldata.bin": "3e6539cd5d5f1c3bd5a01921cd94af85eab609d49d47e1436a16faac958754d6",
+        "EncoderInt4.mlmodelc/metadata.json": "77cc9bf9b66724b1d8f10d10cc963894136c7f5768746df2967261bd75146423",
+        "EncoderInt4.mlmodelc/model.mil": "e01525a428acf1c62ae952f6951c80d8608c1164394eed547fb37c03886510ff",
+        "EncoderInt4.mlmodelc/weights/weight.bin": "6fcf5596562948c7482e116bdb3f364279bed970893b86737b67fe89f36367d9",
+        "JointDecisionv3.mlmodelc/analytics/coremldata.bin": "26def4bf73dd56d29dee21c8ef97cb8969e62f6120ed1adc91e46828e2737b6c",
+        "JointDecisionv3.mlmodelc/coremldata.bin": "f5fc08b741400f0088492c9e839418b1e18522f19cba28d361dd030c5f398342",
+        "JointDecisionv3.mlmodelc/metadata.json": "d9307211b9a37e0f0ac260c7660b1571a3de25841035cfdf9b58fd40425f890f",
+        "JointDecisionv3.mlmodelc/model.mil": "be60732943389a047175111a83f8839f3eb39d4803adafa828a0871b2f39818d",
+        "JointDecisionv3.mlmodelc/weights/weight.bin": "4e0e63d840032f7f07ddb1d64446051166281e5491bf22da8a945c41f6eedb3e",
+        "Preprocessor.mlmodelc/analytics/coremldata.bin": "c9beeb989c8d66f8be11df59bc6df277ec76cee404f6865b46243835ef562f6d",
+        "Preprocessor.mlmodelc/coremldata.bin": "dbde3f2300842c1fd51ef3ff948a0bcffe65ffd2dca10707f2509f32c1d65b1d",
+        "Preprocessor.mlmodelc/metadata.json": "2a98699e22d279dd37fa1d238aeb1c6db1df0d6fad687775324157689d8f3acf",
+        "Preprocessor.mlmodelc/model.mil": "4b8518a956450fec57f06c2a21bdffc26973f7f1fa6842fb38fe917f896b6b93",
+        "Preprocessor.mlmodelc/weights/weight.bin": "129b76e3aeafa8afa3ea76d995b964b145fe83700d579f6ff42c4c38fa0968ea",
+        "config.json": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "parakeet_vocab.json": "7ec60e05f1b24480736ec0eed40900f4626bce1fa9a60fd700ec7e2a59198735"
+      }
+    },
+    {
+      "id": "nemotron",
+      "revision": "2ece74ba1e530eae4c604d456a732aac5bf8d5cf",
+      "archive": "nemotron-2ece74ba.aar",
+      "archiveSHA256": "681b872d8a39a7890e5acb97b7c0990151044eb5e3de1a7ed7a9394312db0d17",
+      "archiveBytes": 579789828,
+      "files": {
+        "Decoder.mlmodelc/analytics/coremldata.bin": "f49a9d3a13ada95b30db2be748fef443937260cfb7a0693f706aee8bbd78d9fe",
+        "Decoder.mlmodelc/coremldata.bin": "53f23ba502ef8a515cc562ed66788e6de406d191ff02856142bbc14dc77b2b22",
+        "Decoder.mlmodelc/metadata.json": "7aae26967b8ce1737fc3c6c26bac541c6eede4671ea5cbd7cf885b6f624e8094",
+        "Decoder.mlmodelc/model.mil": "012d829f6840f1f525b1c237638728a7c1b0dde7c4c9afdf333ead6d197ec9a6",
+        "Decoder.mlmodelc/weights/weight.bin": "dcdeccd4ccf46e2675224f9f030d46c1a89e2bda4abb316e901e1a21f1597f8f",
+        "Encoder.mlmodelc/analytics/coremldata.bin": "b381b0679b45ac1ed589a59290261e3ac93f48001580f53f36b3d078d3b835a0",
+        "Encoder.mlmodelc/coremldata.bin": "d6ec2ea81288d8027f7aec346cf4c5af3e784c73601213fb1fdfb30e5176a4fd",
+        "Encoder.mlmodelc/metadata.json": "fdea6fe279ecac7f97a549b386906938dc0c22eeb2595593c637a04b63dd8fe6",
+        "Encoder.mlmodelc/model.mil": "ff217fdc64cac5d48786cb4e727c1d5b2b72e0cff9848de60cb150a7bd9843f6",
+        "Encoder.mlmodelc/weights/weight.bin": "f818451c058810a4466c3f98ec819ba786e191c260f8498019b73e38f2f463e3",
+        "JointDecision.mlmodelc/analytics/coremldata.bin": "fb2f785cb77da5c8129609e61919762845e87e48107f53923c57f727693a4918",
+        "JointDecision.mlmodelc/coremldata.bin": "d391ecafae8f65fdd1c2a24f058077d8ff4cbbe697f1bb08a6a10570d14bd276",
+        "JointDecision.mlmodelc/metadata.json": "8b0b89c4c875caa5780dfba2713191ddaa3d068db6765deb66d612013f031499",
+        "JointDecision.mlmodelc/model.mil": "73fd6f49d1b8449a33a783df4635948004b07efdb0753ceb7f4291b6a583a01d",
+        "JointDecision.mlmodelc/weights/weight.bin": "c0ef0a3a6598f962d2aad598dc6850e4428874033419817121e11f1fff4a9cfe",
+        "LICENSE": "2ab44b68365473c112f5092211a38f231cb23e50de68b75a13369adbd76a74df",
+        "NOTICE": "5a731f82880aa5681b6ffa1c27a92d9b654ac4f46ccbf82c19c6a1a178540283",
+        "README.md": "25bd3961d79a5acfdad16b6e416ef6d62a5a4d3ae1efc6e4850fa1e714ba3c7b",
+        "conversion.json": "4bcf6786b245699e9a02ecb93254d0d3a837813d1adb4efccfd885a62a5415a4",
+        "prompts.json": "a1551fe7f01fd40b0583c6f5eb672a03d5e8aa366b055c2568b29b71d15ea0df",
+        "vocab.json": "dfb90f05015c9cb95c04443e3467a55ea64e11436eac5b1d9ecfa901affda0fe"
+      }
+    }
+  ]
+}

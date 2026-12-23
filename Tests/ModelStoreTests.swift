@@ -1,0 +1,130 @@
+import Foundation
+
+@main enum ModelStoreTests {
+  static func main() throws {
+    let fm = FileManager.default
+
+    // 1. Verify bundled Shared/ModelCatalog.json matches Tools/model.json & Tools/nemotron.json.
+    let catalogData = try Data(contentsOf: URL(fileURLWithPath: "Shared/ModelCatalog.json"))
+    let catalog = try JSONDecoder().decode(SpeechModelCatalog.self, from: catalogData)
+    precondition(catalog.releaseTag == "models-v1")
+    precondition(catalog.models.count == 2)
+    for (id, manifestPath) in [
+      (SpeechModelID.parakeet, "Tools/model.json"),
+      (SpeechModelID.nemotron, "Tools/nemotron.json"),
+    ] {
+      let spec = catalog.spec(for: id)!
+      let raw = try JSONSerialization.jsonObject(
+        with: Data(contentsOf: URL(fileURLWithPath: manifestPath))) as! [String: Any]
+      precondition(spec.revision == raw["revision"] as? String)
+      precondition(spec.files == raw["files"] as? [String: String])
+      precondition(spec.archiveSHA256.count == 64)
+      precondition(spec.archiveBytes > 100_000_000)
+    }
+
+    // 2. End-to-end streaming archive install, checksum verification, atomic swap,
+    //    stale-revision cleanup, backup exclusion, tamper rejection, and removal.
+    let work = fm.temporaryDirectory.appendingPathComponent("vm-model-test-\(UUID().uuidString)")
+    try fm.createDirectory(at: work, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: work) }
+
+    let src = work.appendingPathComponent("src", isDirectory: true)
+    let nested = src.appendingPathComponent("Encoder.mlmodelc/weights", isDirectory: true)
+    try fm.createDirectory(at: nested, withIntermediateDirectories: true)
+    let cfgData = Data("{\"version\":1}\n".utf8)
+    let weightData = Data((0..<4096).map { UInt8($0 & 0xff) })
+    let cfgURL = src.appendingPathComponent("config.json")
+    let weightURL = nested.appendingPathComponent("weight.bin")
+    try cfgData.write(to: cfgURL)
+    try weightData.write(to: weightURL)
+
+    let archiveURL = work.appendingPathComponent("parakeet-test.aar")
+    let proc = Process()
+    proc.executableURL = URL(fileURLWithPath: "/usr/bin/aa")
+    proc.arguments = [
+      "archive", "-d", src.path, "-o", archiveURL.path,
+      "-a", "lzfse", "-b", "1m", "-exclude-field", "attr,xat,acl",
+    ]
+    try proc.run()
+    proc.waitUntilExit()
+    precondition(proc.terminationStatus == 0)
+
+    let archiveHash = try ModelInstaller.sha256Hex(of: archiveURL)
+    let cfgHash = try ModelInstaller.sha256Hex(of: cfgURL)
+    let weightHash = try ModelInstaller.sha256Hex(of: weightURL)
+    let archiveSize = try (fm.attributesOfItem(atPath: archiveURL.path)[.size] as! NSNumber).int64Value
+
+    let spec = SpeechModelSpec(
+      id: .parakeet,
+      revision: "rev-new-1234",
+      archive: "parakeet-test.aar",
+      archiveSHA256: archiveHash,
+      archiveBytes: archiveSize,
+      files: [
+        "config.json": cfgHash,
+        "Encoder.mlmodelc/weights/weight.bin": weightHash,
+      ])
+
+    let storeRoot = work.appendingPathComponent("store", isDirectory: true)
+    // Seed a stale old revision to verify atomic cleanup.
+    let staleDir = storeRoot.appendingPathComponent("parakeet/rev-old-0000", isDirectory: true)
+    try fm.createDirectory(at: staleDir, withIntermediateDirectories: true)
+    try Data("old".utf8).write(to: staleDir.appendingPathComponent("config.json"))
+
+    precondition(ModelStore.installedDirectory(for: spec, overrideRoot: storeRoot) == nil)
+    let installed = try ModelInstaller.install(archiveURL: archiveURL, spec: spec, overrideRoot: storeRoot)
+    precondition(ModelStore.installedDirectory(for: spec, overrideRoot: storeRoot) == installed)
+    precondition(!fm.fileExists(atPath: staleDir.path), "Stale revision should be removed")
+    let gotCfg = try Data(contentsOf: installed.appendingPathComponent("config.json"))
+    let gotWeight = try Data(contentsOf: installed.appendingPathComponent("Encoder.mlmodelc/weights/weight.bin"))
+    precondition(gotCfg == cfgData)
+    precondition(gotWeight == weightData)
+    var probeURL = work.appendingPathComponent("backup-probe")
+    try Data("x".utf8).write(to: probeURL)
+    var probeVals = URLResourceValues()
+    probeVals.isExcludedFromBackup = true
+    if (try? probeURL.setResourceValues(probeVals)) != nil,
+      (try? probeURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup) == true
+    {
+      let excluded = try installed.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+      precondition(excluded == true, "Installed models must be excluded from iCloud backup")
+    }
+
+    // Reject archive digest mismatch without harming existing install or leaving staging junk.
+    let badArchiveSpec = SpeechModelSpec(
+      id: .nemotron,
+      revision: "rev-bad",
+      archive: "parakeet-test.aar",
+      archiveSHA256: String(repeating: "0", count: 64),
+      archiveBytes: archiveSize,
+      files: spec.files)
+    do {
+      _ = try ModelInstaller.install(archiveURL: archiveURL, spec: badArchiveSpec, overrideRoot: storeRoot)
+      preconditionFailure("Expected archiveDigestMismatch")
+    } catch let err as ModelInstallError {
+      precondition(err == .archiveDigestMismatch)
+    }
+    precondition(ModelStore.installedDirectory(for: badArchiveSpec, overrideRoot: storeRoot) == nil)
+
+    // Reject file digest mismatch inside an otherwise valid archive.
+    let badFileSpec = SpeechModelSpec(
+      id: .nemotron,
+      revision: "rev-bad-file",
+      archive: "parakeet-test.aar",
+      archiveSHA256: archiveHash,
+      archiveBytes: archiveSize,
+      files: ["config.json": String(repeating: "f", count: 64)])
+    do {
+      _ = try ModelInstaller.install(archiveURL: archiveURL, spec: badFileSpec, overrideRoot: storeRoot)
+      preconditionFailure("Expected fileDigestMismatch")
+    } catch let err as ModelInstallError {
+      precondition(err == .fileDigestMismatch("config.json"))
+    }
+    precondition(ModelStore.installedDirectory(for: badFileSpec, overrideRoot: storeRoot) == nil)
+
+    // Removal cleans up cleanly.
+    try ModelStore.remove(.parakeet, overrideRoot: storeRoot)
+    precondition(ModelStore.installedDirectory(for: spec, overrideRoot: storeRoot) == nil)
+    print("ModelStore catalog, streaming Apple Archive install, checksum guards and removal passed")
+  }
+}

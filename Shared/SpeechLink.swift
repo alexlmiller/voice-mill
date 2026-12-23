@@ -66,7 +66,8 @@ final class SpeechLink: @unchecked Sendable {
       return nil
     }
     guard status != "failed" else {
-      failure = reply["reason"] as? String == "model" ? "model" : "rejected " + command
+      let reason = reply["reason"] as? String
+      failure = (reason == "model" || reason == "missingModel") ? reason! : "rejected " + command
       return nil
     }
     return reply
@@ -126,7 +127,7 @@ final class SpeechLink: @unchecked Sendable {
   private func retry() {
     let active = ticket
     disconnect()
-    guard streamInfo.isEmpty, attempt == 1, failure != "model" else {
+    guard streamInfo.isEmpty, attempt == 1, failure != "model", failure != "missingModel" else {
       complete(nil, failure)
       return
     }

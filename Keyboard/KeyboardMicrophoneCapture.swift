@@ -52,9 +52,9 @@ final class KeyboardMicrophoneCapture: NSObject {
     private var pendingLimit = 48
 
     func primePress() {
-        // A press can arrive as the page is loading. Canceling before ready
-        // must also remove the queued request.
-        guard isPageReady || isLoadingPage, captureID == nil, !startsWhenPageIsReady else { return }
+        // Defer WKWebView creation until the user actually touches the mic key so
+        // ordinary typing pays zero WebKit memory or startup overhead.
+        guard captureID == nil, !startsWhenPageIsReady else { return }
         provisional = true
         captureID = UUID().uuidString
         pressTimeout = Task { [weak self] in
@@ -66,6 +66,7 @@ final class KeyboardMicrophoneCapture: NSObject {
             evaluate(startCaptureCall())
         } else {
             startsWhenPageIsReady = true
+            loadPageIfNeeded()
         }
     }
 

@@ -56,6 +56,7 @@ struct PracticeView: View {
   private let mode: PracticeMode
   private let embedded: Bool
   @Environment(\.scenePhase) private var phase
+  @ObservedObject private var models = ModelDownloader.shared
   @State private var book = PracticeBook()
   @State private var round: PracticeRound?
   @State private var next: PracticeRound?
@@ -115,8 +116,61 @@ struct PracticeView: View {
     }
   }
 
+  private var missingSpeakModel: SpeechModelID? {
+    guard mode == .speak else { return nil }
+    switch prefs.speechEngine {
+    case .nemotron: return models.state(for: .nemotron) == .installed ? nil : .nemotron
+    case .parakeet: return models.state(for: .parakeet) == .installed ? nil : .parakeet
+    case .apple: return nil
+    }
+  }
+
   private var content: some View {
     List {
+      if let needed = missingSpeakModel {
+        Section {
+          switch models.state(for: needed) {
+          case .downloading(let fraction, let written, let total):
+            VStack(alignment: .leading, spacing: 6) {
+              HStack {
+                Label("Downloading \(needed.displayName)", systemImage: "arrow.down.circle")
+                Spacer()
+                Text("\(ModelDownloader.formatBytes(written)) / \(ModelDownloader.formatBytes(total))")
+                  .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+              }
+              ProgressView(value: fraction)
+            }
+          case .verifying:
+            HStack {
+              Label("Verifying \(needed.displayName)…", systemImage: "checkmark.shield")
+              Spacer()
+              ProgressView()
+            }
+          case .failed(let msg):
+            VStack(alignment: .leading, spacing: 4) {
+              Button {
+                models.start(needed)
+              } label: {
+                Label("Retry \(needed.displayName) download", systemImage: "arrow.clockwise")
+              }
+              Text(msg).font(.footnote).foregroundStyle(.secondary)
+            }
+          default:
+            let size = models.spec(for: needed).map { ModelDownloader.formatBytes($0.archiveBytes) } ?? ""
+            Button {
+              models.start(needed)
+            } label: {
+              HStack {
+                Label("Download \(needed.displayName)", systemImage: "arrow.down.circle")
+                Spacer()
+                Text(size).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+              }
+            }
+          }
+        } footer: {
+          Text("Download \(needed.displayName) before running the speech test.")
+        }
+      }
       if let next {
         let latest = book.latestRun(mode, build: build)
         Section {

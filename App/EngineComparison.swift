@@ -9,6 +9,7 @@ struct EngineComparison: View {
   @State private var variant: Variant = .edge
   @Environment(\.scenePhase) private var phase
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ObservedObject private var models = ModelDownloader.shared
   @StateObject private var trial = EngineTrial {
     SpeechLink {
       let bundle = Bundle.main.builtInPlugInsURL.flatMap {
@@ -115,9 +116,49 @@ struct EngineComparison: View {
         ProgressView(trial.progress ?? "Comparing formatting").font(.subheadline)
       }
     } else {
-      Button(action: recordAgain) {
-        Label("Record once", systemImage: "mic.fill").frame(maxWidth: .infinity)
-      }.buttonStyle(.borderedProminent).controlSize(.large)
+      let missing = SpeechModelID.allCases.filter { models.state(for: $0) != .installed }
+      if !missing.isEmpty {
+        VStack(spacing: 10) {
+          ForEach(missing) { id in
+            switch models.state(for: id) {
+            case .downloading(let fraction, let written, let total):
+              VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                  Text("Downloading \(id.displayName)…").font(.subheadline)
+                  Spacer()
+                  Text("\(ModelDownloader.formatBytes(written)) / \(ModelDownloader.formatBytes(total))")
+                    .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                }
+                ProgressView(value: fraction)
+              }
+            case .verifying:
+              ProgressView("Verifying \(id.displayName)…").font(.subheadline)
+            case .failed(let msg):
+              VStack(spacing: 4) {
+                Button {
+                  models.start(id)
+                } label: {
+                  Label("Retry \(id.displayName) download", systemImage: "arrow.clockwise")
+                    .frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent)
+                Text(msg).font(.footnote).foregroundStyle(.secondary)
+              }
+            default:
+              let size = models.spec(for: id).map { " (\(ModelDownloader.formatBytes($0.archiveBytes)))" } ?? ""
+              Button {
+                models.start(id)
+              } label: {
+                Label("Download \(id.displayName)\(size)", systemImage: "arrow.down.circle")
+                  .frame(maxWidth: .infinity)
+              }.buttonStyle(.borderedProminent)
+            }
+          }
+        }
+      } else {
+        Button(action: recordAgain) {
+          Label("Record once", systemImage: "mic.fill").frame(maxWidth: .infinity)
+        }.buttonStyle(.borderedProminent).controlSize(.large)
+      }
     }
   }
 

@@ -46,6 +46,11 @@ def verify(ipa, cfg, *, internal=False):
             check(info["CFBundleIdentifier"] == bundle + suffix, target + " bundle mismatch")
             check(info["CFBundleVersion"] == version, "Unmatched build number")
             check(info.get("VoiceMillBaseID") == bundle, target + " VoiceMillBaseID mismatch")
+            check(info.get("VoiceMillAppGroup") == "group." + bundle, target + " VoiceMillAppGroup mismatch")
+            check(str(info.get("VoiceMillModelBaseURL", "")).startswith("https://"),
+                  target + " missing HTTPS VoiceMillModelBaseURL")
+            check((root / "ModelCatalog.json").read_bytes() ==
+                  (ROOT / "Shared/ModelCatalog.json").read_bytes(), target + " missing or stale ModelCatalog.json")
             if not suffix or "TFInternalTestingOnly" in info:
                 check(info.get("TFInternalTestingOnly", False) is internal,
                       target + " wrong TestFlight audience")
@@ -54,19 +59,26 @@ def verify(ipa, cfg, *, internal=False):
                       target + " must not ship personal report recipient")
                 check(info.get("VoiceMillTimeZone", "GMT") == "GMT",
                       target + " must use neutral GMT timezone")
+            if not suffix:
                 for filename, expected in [
                     ("model.int8.onnx", "9d611f445fe4a46186080fe161be6059d87d72eb88d3a8cb00c1a06e83a6067e"),
                     ("bpe.vocab", "e118b7ad88c54db562517df49e1cffd4836d166c34fb190fd311d7f34eb238f5"),
                 ]:
                     check(hashlib.sha256((root / filename).read_bytes()).hexdigest() == expected,
                           target + " wrong formatting resource " + filename)
-            if not suffix:
                 check((root / "FormatNotices.txt").read_bytes() ==
                       (ROOT / ".build/formatter/FormatNotices.txt").read_bytes(), "Missing licenses")
             if suffix == ".keyboard":
+                for filename in ("model.int8.onnx", "bpe.vocab"):
+                    check(not (root / filename).exists(),
+                          target + " must not ship unused formatting resource " + filename)
                 check(hashlib.sha256((root / "English/context_model.bin").read_bytes()).hexdigest()
                       == "16aa7f82f71ab07e41f5f5d77e0f7298a35c09f45ebc429766af94b596f17ace",
                       "Wrong context model")
+            if suffix == ".speech":
+                for model_dir in ("parakeet", "nemotron"):
+                    check(not (root / model_dir).exists(),
+                          target + " must not bundle downloadable model " + model_dir)
             binary = (root / target).read_bytes()
             for marker in markers:
                 check(marker not in binary and marker not in info_bytes,
@@ -81,14 +93,14 @@ def verify(ipa, cfg, *, internal=False):
                       "Wrong application identifier")
                 check(ent.get("beta-reports-active") and not ent.get("get-task-allow"),
                       "Expected distribution signing")
+                check(ent.get("com.apple.security.application-groups") == ["group." + bundle],
+                      target + " missing App Group entitlement")
                 if suffix == ".keyboard":
                     check(ent.get("inter-app-audio"), "Missing keyboard audio entitlement")
             if suffix != ".speech":
                 check(entitlements["keychain-access-groups"] == [team + "." + bundle + ".shared"],
                       "Wrong Keychain group")
             print(target, version, "distribution and privacy checks passed")
-    subprocess.run([sys.executable, "-B", str(ROOT / "Tools/model.py"), "--ipa", str(ipa)], cwd=ROOT, check=True)
-    subprocess.run([sys.executable, "-B", str(ROOT / "Tools/model.py"), "--nemotron", "--ipa", str(ipa)], cwd=ROOT, check=True)
 
 
 def main():

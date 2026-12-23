@@ -2,7 +2,7 @@
 from pathlib import Path
 import plistlib as pl, hashlib, json, os
 
-os.chdir(Path(__file__).resolve().parents[1])
+os.chdir(Path(__file__).resolve().parent.parent)
 
 def dump(path, content):
     Path(path).write_bytes(pl.dumps(content))
@@ -40,53 +40,57 @@ for t in targets:
                 "com.apple.security.device.audio-input": True,
             },
         )
-    elif t != "Speech":
-        info.update(NSMicrophoneUsageDescription="Voice Mill records when you tap the microphone and transcribes on this iPhone.")
-        info["VoiceMillAccessGroup"] = "$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared"
-        info["VoiceMillReportRecipient"] = "$(VOICEMILL_REPORT_RECIPIENT)"
-        info["VoiceMillTimeZone"] = "$(VOICEMILL_TIME_ZONE)"
-        entitlements = {"keychain-access-groups": ["$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared"]}
-        if t == "Keyboard":
-            entitlements["inter-app-audio"] = True
+    else:
+        info["VoiceMillAppGroup"] = "group.$(VOICEMILL_BASE_ID)"
+        info["VoiceMillModelBaseURL"] = "$(VOICEMILL_MODEL_BASE_URL)"
+        entitlements = {"com.apple.security.application-groups": ["group.$(VOICEMILL_BASE_ID)"]}
+        if t != "Speech":
+            info.update(NSMicrophoneUsageDescription="Voice Mill records when you tap the microphone and transcribes on this iPhone.")
+            info["VoiceMillAccessGroup"] = "$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared"
+            info["VoiceMillReportRecipient"] = "$(VOICEMILL_REPORT_RECIPIENT)"
+            info["VoiceMillTimeZone"] = "$(VOICEMILL_TIME_ZONE)"
+            entitlements["keychain-access-groups"] = ["$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared"]
+            if t == "Keyboard":
+                entitlements["inter-app-audio"] = True
         dump(t + "/Shared.entitlements", entitlements)
-    if t == "App":
-        info.update(
-            UILaunchScreen={},
-            ITSAppUsesNonExemptEncryption=False,
-            UIApplicationSceneManifest=dict(UIApplicationSupportsMultipleScenes=False),
-            UISupportedInterfaceOrientations=[
-                "UIInterfaceOrientationPortrait",
-                "UIInterfaceOrientationLandscapeLeft",
-                "UIInterfaceOrientationLandscapeRight",
-            ],
-        )
-    elif t in ("Keyboard", "Speech"):
-        keyboard = t == "Keyboard"
-        attributes = (
-            dict(IsASCIICapable=True, PrimaryLanguage="en-US", PrefersRightToLeft=False, RequestsOpenAccess=True)
-            if keyboard
-            else dict(
-                AudioComponents=[
-                    dict(
-                        description="On-device dictation",
-                        manufacturer="VMil",
-                        name="Voice Mill: Speech",
-                        sandboxSafe=True,
-                        subtype="vmst",
-                        tags=["Effects"],
-                        type="aufx",
-                        version=65536,
-                    )
-                ]
+        if t == "App":
+            info.update(
+                UILaunchScreen={},
+                ITSAppUsesNonExemptEncryption=False,
+                UIApplicationSceneManifest=dict(UIApplicationSupportsMultipleScenes=False),
+                UISupportedInterfaceOrientations=[
+                    "UIInterfaceOrientationPortrait",
+                    "UIInterfaceOrientationLandscapeLeft",
+                    "UIInterfaceOrientationLandscapeRight",
+                ],
             )
-        )
-        info.update(
-            NSExtension=dict(
-                NSExtensionAttributes=attributes,
-                NSExtensionPointIdentifier="com.apple." + ("keyboard-service" if keyboard else "AudioUnit-UI"),
-                NSExtensionPrincipalClass="$(PRODUCT_MODULE_NAME)." + ("KeyboardViewController" if keyboard else "TranscriptionAUViewController"),
+        else:
+            keyboard = t == "Keyboard"
+            attributes = (
+                dict(IsASCIICapable=True, PrimaryLanguage="en-US", PrefersRightToLeft=False, RequestsOpenAccess=True)
+                if keyboard
+                else dict(
+                    AudioComponents=[
+                        dict(
+                            description="On-device dictation",
+                            manufacturer="VMil",
+                            name="Voice Mill: Speech",
+                            sandboxSafe=True,
+                            subtype="vmst",
+                            tags=["Effects"],
+                            type="aufx",
+                            version=65536,
+                        )
+                    ]
+                )
             )
-        )
+            info.update(
+                NSExtension=dict(
+                    NSExtensionAttributes=attributes,
+                    NSExtensionPointIdentifier="com.apple." + ("keyboard-service" if keyboard else "AudioUnit-UI"),
+                    NSExtensionPrincipalClass="$(PRODUCT_MODULE_NAME)." + ("KeyboardViewController" if keyboard else "TranscriptionAUViewController"),
+                )
+            )
     dump(t + "/Info.plist", info)
 dump("App/PrivacyInfo.xcprivacy", dict(NSPrivacyTracking=False, NSPrivacyCollectedDataTypes=[], NSPrivacyAccessedAPITypes=[]))
 export = dict(method="release-testing", destination="export", signingStyle="automatic",
@@ -168,28 +172,31 @@ for t in targets:
             str(p)
             for d in [t, "Shared"] + (["Vendor/Parakeet", "Vendor/Nemotron"] if t in ("App", "Speech") else ["Vendor/Swipe"])
             for p in sorted(Path(d).glob("*.swift"))
-            if not (t == "Speech" and d == "Shared" and p.name != "Contract.swift")
+            if not (t == "Speech" and d == "Shared" and p.name not in ("Contract.swift", "ModelStore.swift"))
+            and not (t == "Keyboard" and d == "Shared" and p.name == "FormatTrial.swift")
         ]
         resources = {
             "App": {
                 "App/Assets.xcassets": "folder.assetcatalog",
                 "App/Notices.txt": "text",
                 "App/PrivacyInfo.xcprivacy": "text.xml",
+                "Shared/ModelCatalog.json": "text.json",
             },
             "Keyboard": {
                 "Keyboard/MicrophoneCapture.html": "text.html",
                 "Keyboard/English": "folder",
+                "Shared/ModelCatalog.json": "text.json",
             },
             "Speech": {
-                ".build/models/parakeet": "folder",
-                ".build/models/nemotron": "folder",
+                "Shared/ModelCatalog.json": "text.json",
             },
         }[t]
+        if t == "Speech" and os.getenv("MILL_BUNDLE_MODELS") == "1":
+            resources.update({".build/models/parakeet": "folder", ".build/models/nemotron": "folder"})
         frameworks = {}
-        if t != "Speech":
+        if t == "App":
             resources.update({".build/formatter/model.int8.onnx": "file", ".build/formatter/bpe.vocab": "file"})
             frameworks = {".build/formatter/" + s + ".xcframework": "wrapper.xcframework" for s in ("sherpa-onnx", "onnxruntime")}
-        if t == "App":
             resources[".build/formatter/FormatNotices.txt"] = "text"
             sources.extend(["Keyboard/EnglishContext.swift", "Speech/Channel.swift",
                             "Speech/Nemotron.swift", "Speech/QuietWindows.swift"])
@@ -230,10 +237,9 @@ for t in targets:
     else:
         settings["LD_RUNPATH_SEARCH_PATHS"] = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
         settings["PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]"] = "$(VOICEMILL_PROFILE_" + t.upper() + ")"
-        if t != "Speech":
-            settings["OTHER_LDFLAGS"] = "$(inherited) -lc++ -lz -framework Accelerate -framework CoreML"
-            settings["CODE_SIGN_ENTITLEMENTS"] = t + "/Shared.entitlements"
+        settings["CODE_SIGN_ENTITLEMENTS"] = t + "/Shared.entitlements"
         if t == "App":
+            settings["OTHER_LDFLAGS"] = "$(inherited) -lc++ -lz -framework Accelerate -framework CoreML"
             settings.update(
                 ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",
                 OTHER_SWIFT_FLAGS="$(inherited) -D FORMAT_CONTEXT_ONLY",
@@ -245,6 +251,8 @@ for t in targets:
                 embeds.append(add(e + "embed", "BuildFile", fileRef=uid(e + "product"), settings=dict(ATTRIBUTES=["RemoveHeadersOnCopy"])))
             phases.append(add("embed", "CopyFilesBuildPhase", files=embeds, dstPath="", dstSubfolderSpec=13, name="Embed App Extensions", buildActionMask=2147483647, runOnlyForDeploymentPostprocessing=0))
         else:
+            if t == "Keyboard":
+                settings["OTHER_LDFLAGS"] = "$(inherited) -framework Accelerate"
             settings.update(APPLICATION_EXTENSION_API_ONLY="YES", SKIP_INSTALL="YES")
 
     add(
@@ -273,9 +281,10 @@ settings = dict(
     CODE_SIGN_STYLE="Automatic",
     DEVELOPMENT_TEAM=team,
     MARKETING_VERSION="1.0",
-    CURRENT_PROJECT_VERSION="48",
+    CURRENT_PROJECT_VERSION="50",
     ENABLE_USER_SCRIPT_SANDBOXING="YES",
     VOICEMILL_BASE_ID=base,
+    VOICEMILL_MODEL_BASE_URL="",
     VOICEMILL_TIME_ZONE="GMT",
     VOICEMILL_REPORT_RECIPIENT="",
     VOICEMILL_PROFILE_APP="",

@@ -6,7 +6,8 @@ CORRECTION = Shared/Correction.swift Shared/SpokenNumbers.swift
 RELEASE_XCCONFIG = $(if $(wildcard .local/release.xcconfig),-xcconfig .local/release.xcconfig,)
 EXPORT_PLIST ?= $(if $(wildcard .local/Export-TestFlight.plist),.local/Export-TestFlight.plist,Tools/Export.plist)
 DUO_EXPORT_PLIST ?= .local/Export-Duo.plist
-BUILD = xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMill -jobs 5 -derivedDataPath .build/dd
+DERIVED_DATA ?= $(if $(and $(DEV_BUILD_ROOT),$(wildcard $(DEV_BUILD_ROOT)/.)),$(DEV_BUILD_ROOT)/voice-mill/dd,.build/dd)
+BUILD = xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMill -jobs 5 -derivedDataPath "$(DERIVED_DATA)"
 .PHONY: sim archive personal-archive export duo-export testflight-export test privacy-check
 sim:
 	$(BUILD) -configuration Debug -destination '$(SIM_DEST)' build
@@ -34,13 +35,17 @@ test: report-test
 	.build/conventions
 	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/InlineDraft.swift Tests/DraftTests.swift -o .build/drafts
 	.build/drafts
+	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/ModelStore.swift App/ModelInstaller.swift Tests/ModelStoreTests.swift -o .build/model-store-tests
+	.build/model-store-tests
 	node Tests/capture.mjs
 	python3 -B Tests/cleanup_test.py
 
-.PHONY: check cleanup model fixture
+.PHONY: check cleanup model package-models fixture
 model:
 	python3 Tools/model.py --fetch
 	python3 Tools/model.py --nemotron --fetch
+package-models:
+	python3 -B Tools/package-models.py
 .PHONY: check-context
 check-context:
 	python3 -B Tests/context_probe.py Keyboard/English/context_model.bin
@@ -66,19 +71,19 @@ mac-test: context-assets
 	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Shared/Formatting/*.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Engine/IncrementalSegmenter.swift Mac/Storage/MacPreferences.swift Mac/Storage/TranscriptHistory.swift Tests/Mac/MacCoreTests.swift -o .build/mac-tests
 	.build/mac-tests
 mac-build:
-	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath .build/dd -configuration Debug -destination 'platform=macOS' CODE_SIGN_IDENTITY='-' CODE_SIGNING_REQUIRED=NO build
+	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath "$(DERIVED_DATA)" -configuration Debug -destination 'platform=macOS' CODE_SIGN_IDENTITY='-' CODE_SIGNING_REQUIRED=NO build
 mac-release:
-	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath .build/dd -configuration Release -destination 'platform=macOS' $(MAC_SIGN) build
+	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath "$(DERIVED_DATA)" -configuration Release -destination 'platform=macOS' $(MAC_SIGN) build
 mac-run: mac-release
-	open .build/dd/Build/Products/Release/VoiceMillMac.app
+	open "$(DERIVED_DATA)/Build/Products/Release/VoiceMillMac.app"
 mac-install: mac-release
 	@pkill -x VoiceMillMac 2>/dev/null || true
 	@sleep 0.5
 	rm -rf "$(MAC_INSTALL_APP)"
-	ditto .build/dd/Build/Products/Release/VoiceMillMac.app "$(MAC_INSTALL_APP)"
+	ditto "$(DERIVED_DATA)/Build/Products/Release/VoiceMillMac.app" "$(MAC_INSTALL_APP)"
 	open "$(MAC_INSTALL_APP)"
 mac-archive:
-	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath .build/dd $(RELEASE_XCCONFIG) -configuration Release -destination 'platform=macOS' -archivePath .build/VoiceMillMac.xcarchive archive
+	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath "$(DERIVED_DATA)" $(RELEASE_XCCONFIG) -configuration Release -destination 'platform=macOS' -archivePath .build/VoiceMillMac.xcarchive archive
 format-test:
 	mkdir -p .build
 	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Tests/FormatTrialTests.swift -o .build/format-tests
