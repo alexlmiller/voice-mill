@@ -426,6 +426,13 @@ struct SpatialDecoder {
   }
 
   func shortlist(_ lower: String, taps: [TapCosts], left: [String]) -> [Option] {
+    // An exact missing apostrophe needs no key substitutions. Score the
+    // expansion for neighboring words without competing against edge taps.
+    if config.contractions, let fix = Words.exactContraction(lower) {
+      return [Option(
+        text: fix, parts: [fix.lowercased()], cost: 0, maxTap: 0,
+        isLiteral: false, isContraction: true, isAmbiguousContraction: false, bonus: 0)]
+    }
     let bytes = Array(lower.utf8)
     let (tier, uni) = lexiconTier(lower, bytes: bytes)
     let isKnown = tier != .unknown
@@ -688,14 +695,12 @@ struct SpatialDecoder {
   func choose(
     lower: String, options: [Option], after history: [String], next: [Option]
   ) -> (chosen: Option, bestScore: Double) {
-    guard let literal = options.first(where: \.isLiteral) else {
+    guard !options.isEmpty else {
       let fallback = Option(
         text: lower, parts: [lower], cost: 0, maxTap: 0, isLiteral: true,
         isContraction: false, isAmbiguousContraction: false, bonus: 0)
       return (fallback, 0)
     }
-    let (tier, _) = lexiconTier(lower, bytes: Array(lower.utf8))
-    let isKnown = tier != .unknown
     let scored = options.map {
       item -> (opt: Option, score: Double, hasContext: Bool, leftOrd: Int, rightOrd: Int) in
       let (v, leftOrd, h) = lmScore(item, after: history)
@@ -721,9 +726,12 @@ struct SpatialDecoder {
     }.sorted { (-$0.score, $0.opt.text) < (-$1.score, $1.opt.text) }
 
     let top = scored[0]
-    guard !top.opt.isLiteral else { return (literal, top.score) }
+    guard !top.opt.isLiteral, let literalEntry = scored.first(where: { $0.opt.isLiteral })
+    else { return (top.opt, top.score) }
+    let literal = literalEntry.opt
+    let (tier, _) = lexiconTier(lower, bytes: Array(lower.utf8))
+    let isKnown = tier != .unknown
     let runnerUpScore = scored.count > 1 ? scored[1].score : -.infinity
-    let literalEntry = scored.first { $0.opt.isLiteral }!
     let lead = top.score - runnerUpScore
     let gainOverLiteral = top.score - literalEntry.score
 
@@ -847,7 +855,6 @@ struct SpatialDecoder {
       if ProcessInfo.processInfo.systemUptime >= deadline { return raw }
       if phrase.gaps[i].contains(where: { $0 != " " }) { left = [] }
       let lower = word.lowercased()
-      let isAsciiAlpha = lower.utf8.allSatisfy { $0 >= 97 && $0 <= 122 }
       let isSentenceStart = i == 0 || phrase.gaps[i].contains(where: { ".!?\n".contains($0) })
       let isAuto = autoCap && isSentenceStart && word.first?.isUppercase == true
         && word.dropFirst() == word.dropFirst().lowercased()
@@ -860,8 +867,7 @@ struct SpatialDecoder {
         if nextGap == "." && i + 1 < phrase.words.count { return true }
         return false
       }()
-      let okWord = isAsciiAlpha && lower.count >= 1 && lower.count <= 18
-        && !attachedToSymbol && (word == lower || isAuto) && names[lower] == nil
+      let okWord = !attachedToSymbol && isEligible(word, automaticInitial: isAuto)
 
       isAutoCapFlags.append(isAuto)
       if okWord {
@@ -1043,8 +1049,8 @@ struct SpatialDecoder {
     let lower = word.lowercased()
     guard (1...18).contains(lower.utf8.count),
       lower.utf8.allSatisfy({ $0 >= 97 && $0 <= 122 }),
-      word == lower || (automaticInitial && word.first?.isUppercase == true
-        && word.dropFirst() == lower.dropFirst()),
+      word == lower || (word.first?.isUppercase == true && word.dropFirst() == lower.dropFirst()
+        && (automaticInitial || (config.contractions && Words.exactContraction(lower) != nil))),
       names[lower] == nil
     else { return false }
     return true

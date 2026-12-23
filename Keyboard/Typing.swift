@@ -251,7 +251,9 @@ final class Typing {
     where !entry.userInput.isEmpty && entry.userInput.count <= 22
       && entry.userInput != entry.documentText && !entry.documentText.isEmpty
     {
-      shortcuts[entry.userInput.lowercased()] = entry.documentText
+      let key = entry.userInput.lowercased()
+      guard Words.allowsPersonalSpelling(entry.documentText, for: key) else { continue }
+      shortcuts[key] = entry.documentText
     }
   }
   private weak var board: Board?

@@ -123,6 +123,36 @@ import Foundation
     expect(c1 == "I don't think he's ready", "contractions 1: \(c1)")
     let c2 = decode("it couldve been better", points: centeredPoints(for: "it couldve been better", in: boxes))
     expect(c2 == "it could've been better", "contractions 2: \(c2)")
+    for (raw, expected) in [
+      ("im ready", "I'm ready"), ("Im here.\nIm back!", "I'm here.\nI'm back!"),
+      ("when Im ready", "when I'm ready"), ("say Theyre here", "say They're here"),
+      ("IM iM image important", "IM iM image important"),
+      ("im@example.com /im im_user", "im@example.com /im im_user"),
+    ] {
+      for online in [true, false] {
+        let out = decode(raw, online: online)
+        expect(out == expected, "Contraction (online=\(online)): \(raw) -> \(out)")
+      }
+    }
+    let edgeIM: [CGPoint?] = [
+      toward("i", "o", fraction: 0.48, in: boxes), toward("m", "n", fraction: 0.48, in: boxes),
+    ]
+    let edgePhrase = "but im"
+    let edgePoints = centeredPoints(for: "but ", in: boxes) + edgeIM
+    expect(decode(edgePhrase, points: edgePoints) == "but I'm", "Near-edge taps lost im on commit")
+    var personalized = words
+    for saved in [[], ["im"], ["Im"], ["IM"], ["Contact Im"]] {
+      personalized.personalize(["im"], dictionary: saved)
+      personalized.withPracticeLexicon { table, names in
+        let dec = SpatialDecoder(
+          table: table, context: context, names: names, config: .jointMerge, deadline: .infinity)
+        for raw in ["im", "Im", "IM"] {
+          let expected = raw == "IM" ? raw : "I'm"
+          expect(dec.decodeOnline(raw, points: edgeIM, grid: grid, autoCap: false) == expected,
+            "Saved name \(saved) interfered with \(raw)")
+        }
+      }
+    }
     let c3 = decode("this is definately right", points: centeredPoints(for: "this is definately right", in: boxes))
     expect(c3 == "this is definitely right", "curated usual: \(c3)")
     let c4 = decode("add the file and ill send it", points: centeredPoints(for: "add the file and ill send it", in: boxes))
@@ -227,6 +257,9 @@ import Foundation
     expect(barPick("thjbfs", before: "these ", points: thjbfsPts) == "things", "barSuggestion thjbfs->things")
     expect(barPick("alrwdy", before: "I ") == "already", "barSuggestion alrwdy->already")
     expect(barPick("dont", before: "I ") == "don't", "barSuggestion dont->don't")
+    expect(barPick("im", before: "but ", points: edgeIM) == "I'm", "Near-edge im preview")
+    expect(barPick("Im", before: "when ") == "I'm", "Shifted Im preview")
+    expect(barPick("IM", before: "send an ") == nil, "Keep all-caps IM")
     expect(barPick("ill", before: "i think ") == "I'll", "barSuggestion ill->I'll in context")
     expect(barPick("ill", before: "he was feeling ") == nil, "barSuggestion ill literal control")
     expect(barPick("ab", before: "your note ") == nil, "barSuggestion must not hijack prefix 'ab'")

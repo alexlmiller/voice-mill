@@ -44,6 +44,12 @@ struct Words: Sendable {
       throw PredictiveKeyboardError.invalidSwipeModel("English")
     }
   }
+  // Neither a name nor a case-only system entry should block im → I'm.
+  // Keep actual text replacements (e.g. a multiword shortcut) intact.
+  static func allowsPersonalSpelling(_ spelling: String, for key: String) -> Bool {
+    key != "im" || spelling.lowercased() != key
+  }
+
   mutating func personalize(_ learned: [String], dictionary: [String] = []) {
     // Only a single, explicitly saved name can promote a near match.
     // Learned spellings and individual pieces of phrases still complete.
@@ -63,6 +69,7 @@ struct Words: Sendable {
     var order = [String]()
     for word in words where !word.isEmpty && word.count <= 30 && word.allSatisfy({ $0.isLetter }) {
       let key = word.lowercased()
+      guard Self.allowsPersonalSpelling(word, for: key) else { continue }
       if next[key] == nil { order.append(key) }
       next[key] = word
     }
@@ -132,6 +139,11 @@ struct Words: Sendable {
     "werent": "weren't", "whats": "what's", "wheres": "where's", "whos": "who's",
     "heres": "here's", "thatll": "that'll", "itll": "it'll", "theyd": "they'd", "youd": "you'd",
   ]
+  static func exactContraction(_ lower: String) -> String? {
+    guard let fix = usual[lower], fix.contains("'") else { return nil }
+    return fix
+  }
+
   private static let contractionSuffixes = ["n't", "'re", "'ve", "'ll", "'d", "'m"]
   private static let contractionSpecials: Set<String> = ["o'clock", "y'all", "ma'am", "c'mon"]
 
@@ -1488,7 +1500,7 @@ extension Words {
     // Reserve the first choice after the literal for a complete contraction.
     // Two longer personal completions must not push it out of the bar.
     if shortcut == nil, names[lower] == nil, typed.dropFirst() == lower.dropFirst(),
-      let fix = Self.usual[lower], fix.contains("'")
+      let fix = Self.exactContraction(lower)
     {
       add(fix)
     }

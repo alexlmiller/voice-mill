@@ -700,7 +700,7 @@ import Foundation
 
   static func checkCapitalization(_ baseline: Words) {
     var words = baseline
-    words.personalize(["theyready", "theyreally"])
+    words.personalize(["theyready", "theyreally", "im"])
     for (literal, expanded) in [
       ("theyre", "they're"), ("youre", "you're"), ("theyve", "they've"), ("im", "I'm"),
       ("ive", "I've"), ("doesnt", "doesn't"), ("werent", "weren't"), ("theyd", "they'd"),
@@ -735,8 +735,14 @@ import Foundation
     }
     let custom = words.suggestions("Theyre", before: "", shortcut: "My text", smartQuotes: true)
     precondition(custom[1] == "My text" && !custom.contains("They’re"))
-    words.personalize([], dictionary: ["Theyre", "Chrkc"])
-    precondition(words.replay("Theyre Chrkc") == "Theyre Chrkc")
+    words.personalize(["im"], dictionary: ["Theyre", "Chrkc", "Im"])
+    precondition(words.replay("Theyre Chrkc im Im IM") == "Theyre Chrkc I'm I'm IM")
+    precondition(!Words.allowsPersonalSpelling("Im", for: "im"))
+    precondition(Words.allowsPersonalSpelling("instant message", for: "im"))
+    for raw in ["im", "Im"] {
+      precondition(words.suggestions(raw, before: "", shortcut: nil, smartQuotes: true)
+        .prefix(2) == [raw, "I’m"])
+    }
     print("Manual and automatic initials, contractions, smart quotes and protected spellings passed")
   }
 
