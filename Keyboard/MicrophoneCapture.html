@@ -30,6 +30,7 @@ function release() {
   if (source) { source.disconnect(); }
   if (stream) { stream.getTracks().forEach((track) => track.stop()); }
   const closing = context;
+  if (closing) { closing.onstatechange = null; }
   context = null; stream = null; source = null; processor = null;
   return closing ? closing.close() : Promise.resolve();
 }

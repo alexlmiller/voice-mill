@@ -778,6 +778,7 @@ struct Dashboard: View {
 
 private struct TryKeyboardSheet: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
   @Binding var text: String
   @FocusState private var focused: Bool
   @State private var marker = PracticeRound.tryPrefix + UUID().uuidString
@@ -859,7 +860,8 @@ private struct TryKeyboardSheet: View {
       .onReceive(NotificationCenter.default.publisher(for: UITextInputMode.currentInputModeDidChangeNotification)) { _ in
         checkConnection()
       }
-      .task {
+      .task(id: phase) {
+        guard phase == .active else { return }
         let started = ProcessInfo.processInfo.systemUptime
         while !Task.isCancelled {
           checkConnection()

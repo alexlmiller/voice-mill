@@ -322,6 +322,13 @@ final class Typing {
     resetEdit()
     board?.offer([])
   }
+  func releaseTransientState(dropWords: Bool = false) {
+    clear()
+    shortcuts.removeAll(keepingCapacity: false)
+    if dropWords {
+      wordsStorage = nil
+    }
+  }
   // Only immutable values cross threads. Obsolete lookups never touch UIKit
   // or write into a field, even when the same prefix is typed again.
   private func suggest(typed: Bool, _ lookup: @escaping @Sendable () -> [String]) {

@@ -1,22 +1,70 @@
 import AVFoundation
 import AudioToolbox
 
-private actor Recognizer {
+actor TranscriptionRecognizer {
   let resources: Bundle?
-  init(resources: Bundle?) { self.resources = resources }
+  private let idleTimeout: Duration
+  init(resources: Bundle?, idleTimeout: Duration = .seconds(90)) {
+    self.resources = resources
+    self.idleTimeout = idleTimeout
+  }
 
   private var model: Parakeet?
   private var nemo: NemotronSession?
+  private var idleTask: Task<Void, Never>?
+  private var generation: UInt64 = 0
+  private var activeOperations = 0
+  var hasLoadedModel: Bool { model != nil || nemo != nil }
+
+  func unload() {
+    generation &+= 1
+    idleTask?.cancel()
+    idleTask = nil
+    model?.unload()
+    model = nil
+    nemo = nil
+  }
+
+  private func scheduleIdleUnload() {
+    idleTask?.cancel()
+    guard activeOperations == 0, hasLoadedModel else {
+      idleTask = nil
+      return
+    }
+    let expectedGeneration = generation
+    let timeout = idleTimeout
+    idleTask = Task { [weak self] in
+      do { try await Task.sleep(for: timeout) } catch { return }
+      guard !Task.isCancelled else { return }
+      await self?.unloadIfIdle(generation: expectedGeneration)
+    }
+  }
+
+  private func unloadIfIdle(generation expectedGeneration: UInt64) {
+    guard activeOperations == 0, generation == expectedGeneration else { return }
+    unload()
+  }
+
   func prepareNemotron() throws {
+    idleTask?.cancel()
     if nemo == nil {
       model?.unload()
       model = nil
       guard let url = ModelStore.modelDirectory(for: .nemotron, bundle: resources ?? .main)
       else { throw ParakeetError.modelNotFound }
-      nemo = try NemotronSession(directory: url)
+      let loaded = try NemotronSession(directory: url)
+      if Task.isCancelled { return }
+      nemo = loaded
     }
+    scheduleIdleUnload()
   }
   func stream(_ data: Data, id: String, offset: Int, final: Bool) throws -> [String: String] {
+    idleTask?.cancel()
+    activeOperations += 1
+    defer {
+      activeOperations -= 1
+      scheduleIdleUnload()
+    }
     try Task.checkCancellation()
     try prepareNemotron()
     try Task.checkCancellation()
@@ -27,8 +75,12 @@ private actor Recognizer {
   func discard(_ id: String) { nemo?.discard(id) }
   private var cpu = false
   func prepare() throws -> Parakeet {
+    idleTask?.cancel()
     nemo = nil
-    if let model { return model }
+    if let model {
+      scheduleIdleUnload()
+      return model
+    }
     guard
       let url = ModelStore.modelDirectory(for: .parakeet, bundle: resources ?? .main)
     else { throw ParakeetError.modelNotFound }
@@ -36,11 +88,22 @@ private actor Recognizer {
     let loaded = try Parakeet(
       fromModelURL: url,
       backendFactory: { try ParakeetCoreMLBackend(modelDirectoryURL: $0, cpuOnly: useCPU) })
+    if Task.isCancelled {
+      loaded.unload()
+      throw CancellationError()
+    }
     model = loaded
+    scheduleIdleUnload()
     return loaded
   }
 
   func decode(_ data: Data, rate: Double) async throws -> [String: String] {
+    idleTask?.cancel()
+    activeOperations += 1
+    defer {
+      activeOperations -= 1
+      scheduleIdleUnload()
+    }
     guard rate == 16000, data.count % 4 == 0 else { throw ParakeetError.invalidFrames }
     var samples = [Float](repeating: 0, count: data.count / 4)
     _ = samples.withUnsafeMutableBytes { data.copyBytes(to: $0) }
@@ -77,9 +140,13 @@ private actor Recognizer {
 final class TranscriptionAUMessageChannel: NSObject, AUMessageChannel {
   var callHostBlock: CallHostBlock?
   private let lock = NSLock()
-  private let engine: Recognizer
+  private let engine: TranscriptionRecognizer
   init(resources: Bundle?) {
-    engine = Recognizer(resources: resources)
+    engine = TranscriptionRecognizer(resources: resources)
+    super.init()
+  }
+  init(engine: TranscriptionRecognizer) {
+    self.engine = engine
     super.init()
   }
 
@@ -87,6 +154,7 @@ final class TranscriptionAUMessageChannel: NSObject, AUMessageChannel {
   private var audio = Data()
   private var rate = 0.0
   private var job: Task<Void, Never>?
+  private var warmTask: Task<Void, Never>?
   private var reply = ["status": "waiting"]
 
   private func complete(_ answer: [String: String], for id: String) {
@@ -112,12 +180,21 @@ final class TranscriptionAUMessageChannel: NSObject, AUMessageChannel {
       Task { [engine] in await engine.discard(id) }
       return ok
     }
+    if command == "unload" {
+      warmTask?.cancel()
+      warmTask = nil
+      reset()
+      Task { [engine] in await engine.unload() }
+      return ok
+    }
     if command == "warmNemotron" {
-      Task(priority: .userInitiated) { [engine] in try? await engine.prepareNemotron() }
+      warmTask?.cancel()
+      warmTask = Task(priority: .userInitiated) { [engine] in try? await engine.prepareNemotron() }
       return ok
     }
     if command == "warm" {
-      Task(priority: .userInitiated) { [engine] in _ = try? await engine.prepare() }
+      warmTask?.cancel()
+      warmTask = Task(priority: .userInitiated) { [engine] in _ = try? await engine.prepare() }
       return ok
     }
     if command == "begin" {

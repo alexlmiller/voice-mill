@@ -724,6 +724,32 @@ final class Board: UIView, UIInputViewAudioFeedback {
       panel = nil
     }
   }
+  func releaseCachedViews(keepActivePage: Bool) {
+    clearTouches()
+    stopErase()
+    endPress()
+    search = nil
+    panel?.removeFromSuperview()
+    panel = nil
+    let activeKey = keepActivePage ? activePageKey : nil
+    for (key, cached) in pageCache where key != activeKey {
+      for row in cached.rows {
+        for (button, _) in row where button !== mic && button !== switcher {
+          button.removeFromSuperview()
+        }
+      }
+    }
+    if let activeKey, let kept = pageCache[activeKey] {
+      pageCache = [activeKey: kept]
+    } else {
+      pageCache.removeAll(keepingCapacity: false)
+      keys.removeAll(keepingCapacity: false)
+      letters.removeAll(keepingCapacity: false)
+      shiftKey = nil
+      returnKey = nil
+      activePageKey = nil
+    }
+  }
   override func layoutSubviews() {
     super.layoutSubviews()
     let inset = safeAreaInsets

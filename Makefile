@@ -37,6 +37,8 @@ test: report-test
 	.build/drafts
 	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/ModelStore.swift App/ModelInstaller.swift Tests/ModelStoreTests.swift -o .build/model-store-tests
 	.build/model-store-tests
+	swiftc -O -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Contract.swift Shared/SpeechLink.swift Shared/ModelStore.swift Speech/Channel.swift Speech/Nemotron.swift Speech/QuietWindows.swift Vendor/Parakeet/*.swift Vendor/Nemotron/*.swift Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Tests/LifecycleTests.swift -o .build/lifecycle-tests
+	.build/lifecycle-tests
 	node Tests/capture.mjs
 	python3 -B Tests/cleanup_test.py
 

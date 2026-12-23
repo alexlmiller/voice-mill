@@ -27,6 +27,9 @@ final class KeyboardMicrophoneCapture: NSObject {
     }
 
     private static let messageHandlerName = "capture"
+    // Reuse one non-persistent data store across keyboard view controllers so
+    // WebKit does not accumulate a separate ephemeral process pool per host app.
+    private static let sharedDataStore = WKWebsiteDataStore.nonPersistent()
 
     var onFirstAudio: (() -> Void)?
     var useShortPackets: (() -> Bool)?
@@ -50,6 +53,20 @@ final class KeyboardMicrophoneCapture: NSObject {
     private var pressTimeout: Task<Void, Never>?
     private var pendingMessages: [[String: Any]] = []
     private var pendingLimit = 48
+    var hasWebView: Bool { webView != nil }
+
+    deinit {
+        pressTimeout?.cancel()
+        let page = webView
+        webView = nil
+        if let page {
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { Self.dispose(page) }
+            } else {
+                DispatchQueue.main.async { Self.dispose(page) }
+            }
+        }
+    }
 
     func primePress() {
         // Defer WKWebView creation until the user actually touches the mic key so
@@ -129,6 +146,32 @@ final class KeyboardMicrophoneCapture: NSObject {
         webView?.evaluateJavaScript("cancelCapture(); 0")
     }
 
+    /// Destroys the hidden web view so idle or offscreen keyboard instances do
+    /// not hold WebKit WebContent, GPU, and Networking helper processes in RAM.
+    func teardown() {
+        let shouldCancelJS = isPageReady && (captureID != nil || startsWhenPageIsReady || provisional)
+        clearPress()
+        captureID = nil
+        startsWhenPageIsReady = false
+        isPageReady = false
+        isLoadingPage = false
+        sawFirstAudio = false
+        guard let page = webView else { return }
+        webView = nil
+        if shouldCancelJS {
+            page.evaluateJavaScript("cancelCapture(); 0")
+        }
+        Self.dispose(page)
+    }
+
+    private static func dispose(_ page: WKWebView) {
+        page.stopLoading()
+        page.configuration.userContentController.removeScriptMessageHandler(forName: messageHandlerName)
+        page.navigationDelegate = nil
+        page.uiDelegate = nil
+        page.removeFromSuperview()
+    }
+
     private func loadPageIfNeeded() {
         guard !isLoadingPage else { return }
         isLoadingPage = true
@@ -137,7 +180,7 @@ final class KeyboardMicrophoneCapture: NSObject {
 
     private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = Self.sharedDataStore
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.setURLSchemeHandler(
@@ -268,6 +311,9 @@ extension KeyboardMicrophoneCapture: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         isPageReady = false
         fail()
+        if self.webView === webView {
+            teardown()
+        }
     }
 }
 

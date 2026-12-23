@@ -32,8 +32,10 @@ import AVFoundation
 
 @MainActor final class SpeechLink {
   static var requests = [(Int, SpeechClient.Completion)]()
+  static var disconnects = [Bool]()
   func warm(nemotron: Bool = false) {}
   func abandon() {}
+  func disconnect(unload: Bool = true) { Self.disconnects.append(unload) }
   static var observed: ((Data, Bool) -> Void)?
   static var chunks = [(Int, Int, Bool)]()
   func discard(_ id: String) {}
@@ -434,6 +436,12 @@ import AVFoundation
     trial.clear()
     print("Parakeet and Nemotron preserve raw speech and share spoken number cleanup")
     await checkFormattingVariants()
+    SpeechLink.disconnects = []
+    c.begin(done)
+    speak()
+    c.releaseResources(unload: true)
+    precondition(!c.hasAudio && !c.canRetry && SpeechLink.disconnects == [true])
+    print("SpeechClient releaseResources disconnects and unloads passed")
     print("Comparison export, separate transcript stages, skip reasons and privacy passed")
     print("Identical engine inputs, timing, stream isolation, silence and stale comparisons passed")
     print("Nemotron streams, empty/stalled recovery, cancellation and rolling snapshots passed")

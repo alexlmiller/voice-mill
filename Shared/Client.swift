@@ -202,6 +202,10 @@ final class SpeechClient {
     backup = nil
     link.abandon()
   }
+  func releaseResources(unload: Bool = true) {
+    cancel()
+    link.disconnect(unload: unload)
+  }
   func finish(measure: ((VoiceBuffer.Margins) -> Void)? = nil) {
     guard let recording = buffer else { return }
     stopPreview()

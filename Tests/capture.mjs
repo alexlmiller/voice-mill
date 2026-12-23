@@ -4,7 +4,7 @@ import {runInNewContext} from 'node:vm'
 import assert from 'node:assert/strict'
 const path = "Keyboard/MicrophoneCapture.html"
 const source = readFileSync(path,'utf8').split('<script>')[1].split('</script>')[0]
-const openings=[],messages=[],processors=[]
+const openings=[],messages=[],processors=[],contexts=[]
 let resume, closeWait, rejectShort = false
 const harness = {
   btoa, performance,
@@ -14,6 +14,7 @@ const harness = {
     enumerateDevices: async ()=>[]
   }},
   AudioContext:class {
+    constructor(){contexts.push(this)}
     sampleRate=48000
     resume(){return resume || Promise.resolve()}
     createMediaStreamSource(){return {connect(){},disconnect(){}}}
@@ -116,6 +117,7 @@ for (const [id, short, reject, size] of [
   processors.at(-1).onaudioprocess(event)
   await harness.stopCapture()
   assert.equal(track.track.stops,1)
+  assert.equal(contexts.at(-1).onstatechange,null)
   assert.deepEqual(sent(id),['started','audio','stopped'])
 }
 console.log('Speak packet sizes, timing, fallback and normal capture passed')

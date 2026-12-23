@@ -12,4 +12,9 @@ final class TranscriptionAUViewController: AUViewController, AUAudioUnitFactory 
     func createAudioUnit(with componentDescription: AudioComponentDescription) throws -> AUAudioUnit {
         try TranscriptionAU(componentDescription: componentDescription)
     }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        Task { await TranscriptionAU.unloadSharedModels() }
+    }
 }

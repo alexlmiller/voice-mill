@@ -72,10 +72,12 @@ extension ParakeetCoreMLBackend {
                 usesCurrentArtifactLayout: usesCurrentArtifactLayout
             )
             try normalizeDecoderProjection(decoderStep.output, into: decoderStepInput)
-            let decision = try runJointDecision(
-                encoderStep: encoderStepInput,
-                decoderStep: decoderStepInput
-            )
+            let decision = try autoreleasepool {
+                try runJointDecision(
+                    encoderStep: encoderStepInput,
+                    decoderStep: decoderStepInput
+                )
+            }
             var duration = try mappedDuration(for: decision.duration)
             let isBlank = decision.tokenID == blankTokenID
 
@@ -163,7 +165,9 @@ extension ParakeetCoreMLBackend {
             }
 
             if decision.tokenID != blankTokenID && decision.tokenID != Constants.endOfTextTokenID {
-                decoderStep = try runDecoder(targetID: decision.tokenID, state: decoderStep.state)
+                decoderStep = try autoreleasepool {
+                    try runDecoder(targetID: decision.tokenID, state: decoderStep.state)
+                }
             }
 
             if emissionsAtCurrentTimeIndex >= Constants.maxSymbolsPerTimeStep {

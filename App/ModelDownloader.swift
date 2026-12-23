@@ -24,8 +24,11 @@ final class ModelDownloader: NSObject, ObservableObject {
 
   private var tasks: [SpeechModelID: URLSessionDownloadTask] = [:]
   private var taskIDs: [Int: SpeechModelID] = [:]
+  private var retriedFresh: Set<SpeechModelID> = []
   private var resumeBlobs: [SpeechModelID: Data] = [:]
   private var lastProgressUpdate: [SpeechModelID: TimeInterval] = [:]
+  private let progressLock = NSLock()
+  nonisolated(unsafe) private var lastDelegateProgress: [Int: TimeInterval] = [:]
   private var suppressedAuto: Set<SpeechModelID> = []
   private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
   private lazy var session: URLSession = {
@@ -33,6 +36,8 @@ final class ModelDownloader: NSObject, ObservableObject {
     config.waitsForConnectivity = true
     config.timeoutIntervalForRequest = 60
     config.timeoutIntervalForResource = 3600
+    config.urlCache = nil
+    config.requestCachePolicy = .reloadIgnoringLocalCacheData
     return URLSession(configuration: config, delegate: self, delegateQueue: nil)
   }()
 
@@ -73,6 +78,10 @@ final class ModelDownloader: NSObject, ObservableObject {
   }
 
   func start(_ id: SpeechModelID) {
+    start(id, freshRetry: false)
+  }
+
+  private func start(_ id: SpeechModelID, freshRetry: Bool) {
     if ModelStore.isInstalled(id) {
       states[id] = .installed
       return
@@ -85,11 +94,13 @@ final class ModelDownloader: NSObject, ObservableObject {
       return
     }
     suppressedAuto.remove(id)
+    if !freshRetry { retriedFresh.remove(id) }
     beginBackgroundProtectionIfNeeded()
     let task: URLSessionDownloadTask
-    if let resume = resumeBlobs.removeValue(forKey: id) {
+    if !freshRetry, let resume = resumeBlobs.removeValue(forKey: id) {
       task = session.downloadTask(withResumeData: resume)
     } else {
+      resumeBlobs.removeValue(forKey: id)
       task = session.downloadTask(with: url)
     }
     tasks[id] = task
@@ -101,8 +112,10 @@ final class ModelDownloader: NSObject, ObservableObject {
 
   func cancel(_ id: SpeechModelID) {
     suppressedAuto.insert(id)
+    retriedFresh.remove(id)
     if let task = tasks.removeValue(forKey: id) {
       taskIDs.removeValue(forKey: task.taskIdentifier)
+      clearDelegateProgress(task.taskIdentifier)
       task.cancel(byProducingResumeData: { [weak self] data in
         Task { @MainActor [weak self] in
           if let data { self?.resumeBlobs[id] = data }
@@ -115,9 +128,11 @@ final class ModelDownloader: NSObject, ObservableObject {
 
   func remove(_ id: SpeechModelID) {
     suppressedAuto.insert(id)
+    retriedFresh.remove(id)
     resumeBlobs.removeValue(forKey: id)
     if let task = tasks.removeValue(forKey: id) {
       taskIDs.removeValue(forKey: task.taskIdentifier)
+      clearDelegateProgress(task.taskIdentifier)
       task.cancel()
     }
     try? ModelStore.remove(id)
@@ -135,7 +150,7 @@ final class ModelDownloader: NSObject, ObservableObject {
     guard backgroundTask == .invalid else { return }
     backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "VoiceMillModelDownload") {
       [weak self] in
-      Task { @MainActor [weak self] in
+      MainActor.assumeIsolated {
         self?.endBackgroundProtection()
       }
     }
@@ -164,6 +179,7 @@ final class ModelDownloader: NSObject, ObservableObject {
   }
 
   private func handleDownloaded(taskID: Int, tempFile: URL, statusCode: Int?) {
+    clearDelegateProgress(taskID)
     guard let id = taskIDs.removeValue(forKey: taskID) else {
       try? FileManager.default.removeItem(at: tempFile)
       return
@@ -171,6 +187,17 @@ final class ModelDownloader: NSObject, ObservableObject {
     tasks.removeValue(forKey: id)
     if let statusCode, !(200...299).contains(statusCode) {
       try? FileManager.default.removeItem(at: tempFile)
+      // Hosts like GitHub Releases redirect to short-lived signed storage URLs that
+      // URLSession embeds inside resumeData or reuses across reconnects. If a
+      // download fails with 401/403/410/416, discard any resume blob and restart
+      // once from the canonical catalog URL.
+      if !retriedFresh.contains(id) && [401, 403, 410, 416].contains(statusCode) {
+        retriedFresh.insert(id)
+        resumeBlobs.removeValue(forKey: id)
+        states[id] = .notInstalled
+        start(id, freshRetry: true)
+        return
+      }
       states[id] = .failed("Download unavailable (HTTP \(statusCode)).")
       endBackgroundProtectionIfIdle()
       return
@@ -187,6 +214,7 @@ final class ModelDownloader: NSObject, ObservableObject {
       do {
         _ = try ModelInstaller.install(archiveURL: tempFile, spec: spec)
         await MainActor.run { [weak self] in
+          self?.retriedFresh.remove(id)
           self?.states[id] = .installed
           self?.endBackgroundProtectionIfIdle()
         }
@@ -201,6 +229,7 @@ final class ModelDownloader: NSObject, ObservableObject {
   }
 
   private func handleFailure(taskID: Int, error: Error) {
+    clearDelegateProgress(taskID)
     guard let id = taskIDs.removeValue(forKey: taskID) else { return }
     tasks.removeValue(forKey: id)
     let nsError = error as NSError
@@ -215,6 +244,23 @@ final class ModelDownloader: NSObject, ObservableObject {
     states[id] = .failed(error.localizedDescription)
     endBackgroundProtectionIfIdle()
   }
+
+  nonisolated private func shouldEmitDelegateProgress(taskID: Int, written: Int64, expected: Int64) -> Bool {
+    if expected > 0 && written >= expected { return true }
+    let now = ProcessInfo.processInfo.systemUptime
+    progressLock.lock()
+    defer { progressLock.unlock() }
+    let last = lastDelegateProgress[taskID] ?? 0
+    if now - last < 0.12 { return false }
+    lastDelegateProgress[taskID] = now
+    return true
+  }
+
+  nonisolated private func clearDelegateProgress(_ taskID: Int) {
+    progressLock.lock()
+    lastDelegateProgress.removeValue(forKey: taskID)
+    progressLock.unlock()
+  }
 }
 
 extension ModelDownloader: URLSessionDownloadDelegate {
@@ -223,6 +269,9 @@ extension ModelDownloader: URLSessionDownloadDelegate {
     didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
   ) {
     let taskID = downloadTask.taskIdentifier
+    guard shouldEmitDelegateProgress(
+      taskID: taskID, written: totalBytesWritten, expected: totalBytesExpectedToWrite)
+    else { return }
     Task { @MainActor [weak self] in
       self?.handleProgress(
         taskID: taskID, written: totalBytesWritten, expected: totalBytesExpectedToWrite)

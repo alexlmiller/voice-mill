@@ -23,9 +23,21 @@ final class SpeechLink: @unchecked Sendable {
   }
   private var attempt = 0
 
-  private func disconnect() {
+  private func dropConnection() {
     channel = nil
     unit = nil
+  }
+
+  /// Releases the Audio Unit connection so the speech extension can unload
+  /// its Core ML models and suspend when the keyboard is offscreen or idle.
+  func disconnect(unload: Bool = true) {
+    queue.async { [self] in
+      ticket = UUID()
+      if busy { _ = send("cancel") }
+      if unload, channel != nil { _ = send("unload") }
+      clear()
+      dropConnection()
+    }
   }
   private func connect() -> Bool {
     if channel != nil { return true }
@@ -74,7 +86,7 @@ final class SpeechLink: @unchecked Sendable {
   }
   func warm(nemotron: Bool = false) {
     queue.async { [self] in
-      if !busy, connect(), send(nemotron ? "warmNemotron" : "warm") == nil { disconnect() }
+      if !busy, connect(), send(nemotron ? "warmNemotron" : "warm") == nil { dropConnection() }
     }
   }
   func abandon() {
@@ -110,7 +122,7 @@ final class SpeechLink: @unchecked Sendable {
     }
     for offset in stride(from: 0, to: audio.count, by: 32768) {
       #if DEBUG && targetEnvironment(simulator) && VOICE_MILL_DROP
-        if attempt == 1 && offset > 0 { disconnect() }
+        if attempt == 1 && offset > 0 { dropConnection() }
       #endif
       let data = audio.subdata(in: offset..<min(offset + 32768, audio.count))
       guard send("append", ["audio": data, "hz": 16000.0]) != nil else {
@@ -126,7 +138,7 @@ final class SpeechLink: @unchecked Sendable {
   }
   private func retry() {
     let active = ticket
-    disconnect()
+    dropConnection()
     guard streamInfo.isEmpty, attempt == 1, failure != "model", failure != "missingModel" else {
       complete(nil, failure)
       return
@@ -141,7 +153,7 @@ final class SpeechLink: @unchecked Sendable {
     guard remaining > 0 else {
       // The channel is still answering polls. Keep its loading model
       // alive for Retry instead of forcing a second compilation.
-      if send("cancel") == nil { disconnect() }
+      if send("cancel") == nil { dropConnection() }
       complete(nil, "timeout")
       return
     }

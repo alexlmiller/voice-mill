@@ -15,8 +15,31 @@ struct Words: Sendable {
   // Each approved pair is expected key, then observed key. Apply to
   // unknown words at a delimiter, never to raw taps.
   var keyBias = Set<String>()
+  // SwipeWordDecoder is read-only and memory-mapped. Share one instance per
+  // directory across KeyboardViewController instances to avoid duplicate maps.
+  private static let decoderLock = NSLock()
+  private static var sharedDecoders = [String: SwipeWordDecoder]()
+
+  private static func sharedDecoder(directory: URL) throws -> SwipeWordDecoder {
+    let key = directory.standardizedFileURL.path
+    decoderLock.lock()
+    if let existing = sharedDecoders[key] {
+      decoderLock.unlock()
+      return existing
+    }
+    decoderLock.unlock()
+    let loaded = try SwipeWordDecoder(directory: directory)
+    decoderLock.lock()
+    defer { decoderLock.unlock() }
+    if let existing = sharedDecoders[key] { return existing }
+    sharedDecoders[key] = loaded
+    return loaded
+  }
+
+  var decoderIdentity: ObjectIdentifier { ObjectIdentifier(decoder) }
+
   init(directory: URL) throws {
-    decoder = try SwipeWordDecoder(directory: directory)
+    decoder = try Self.sharedDecoder(directory: directory)
     guard decoder.settings.letters == "abcdefghijklmnopqrstuvwxyz" else {
       throw PredictiveKeyboardError.invalidSwipeModel("English")
     }

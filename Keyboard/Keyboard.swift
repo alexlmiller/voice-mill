@@ -139,6 +139,30 @@ final class KeyboardViewController: UIInputViewController {
   private var window: Correction?
   private var observedID: UUID?
   private var appleBackupAvailable = false
+  private static var cachedAppleBackup: (value: Bool, checkedAt: TimeInterval)?
+  private static let appleBackupTTL: TimeInterval = 300
+
+  private func refreshAppleBackupIfNeeded(for settings: Preferences) {
+    let localModelID: SpeechModelID = settings.speechEngine == .nemotron ? .nemotron : .parakeet
+    let needsAppleCheck =
+      settings.speechEngine == .apple
+      || settings.activePreview == .apple
+      || !ModelStore.isInstalled(localModelID)
+    guard needsAppleCheck else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+    if let cached = Self.cachedAppleBackup, now - cached.checkedAt < Self.appleBackupTTL {
+      appleBackupAvailable = cached.value
+      return
+    }
+    Task { [weak self] in
+      let installed = await LocalSpeech.installed()
+      let checkedAt = ProcessInfo.processInfo.systemUptime
+      await MainActor.run {
+        Self.cachedAppleBackup = (installed, checkedAt)
+        self?.appleBackupAvailable = installed
+      }
+    }
+  }
 
   private func resolvedSpeechPlan(for settings: Preferences) -> (
     engine: PreviewMode, preview: PreviewMode?, hasLocalModel: Bool
@@ -359,6 +383,18 @@ final class KeyboardViewController: UIInputViewController {
     capture.onFailure = { [weak self] in self?.fail("Check mic in Voice Mill") }
     capture.onBusy = { [weak self] in self?.fail("Microphone busy") }
     capture.onInterrupted = { [weak self] in self?.fail("Interrupted · Try again") }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(hostDidEnterBackground),
+      name: .NSExtensionHostDidEnterBackground, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(hostDidEnterBackground),
+      name: UIApplication.didEnterBackgroundNotification, object: nil)
+  }
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+    limit?.invalidate()
+    watchdog?.invalidate()
+    expiry?.invalidate()
   }
   private func receiveAudio(_ data: Data, _ hz: Double) {
     guard request != nil else { return }
@@ -381,10 +417,7 @@ final class KeyboardViewController: UIInputViewController {
     prefs = settings ?? Preferences()
     typing.setup(board, prefs, storage: settings != nil)
     board.prepareHaptics()
-    Task { [weak self] in
-      let installed = await LocalSpeech.installed()
-      await MainActor.run { self?.appleBackupAvailable = installed }
-    }
+    refreshAppleBackupIfNeeded(for: prefs)
     updateTypingLayout(force: true)
     board.hand = prefs.hand ?? 0
     focused = field
@@ -901,6 +934,32 @@ final class KeyboardViewController: UIInputViewController {
     clearTryHandshake()
     super.viewWillDisappear(animated)
   }
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    releaseHeavyResources(dropWords: false)
+  }
+  override func didReceiveMemoryWarning() {
+    super.didReceiveMemoryWarning()
+    if request == nil {
+      releaseHeavyResources(dropWords: view.window == nil)
+    } else {
+      board.releaseCachedViews(keepActivePage: true)
+    }
+  }
+  @objc private func hostDidEnterBackground() {
+    releaseHeavyResources(dropWords: false)
+  }
+  private func releaseHeavyResources(dropWords: Bool) {
+    unprime()
+    if request != nil { fail("Canceled", discard: true) }
+    close(lost: true)
+    capture.teardown()
+    engine.releaseResources(unload: true)
+    playback.release()
+    typing.flushSpatial()
+    typing.releaseTransientState(dropWords: dropWords)
+    board.releaseCachedViews(keepActivePage: !dropWords)
+  }
 
   private var field: UUID? { KeyboardDocumentIdentifier.read(from: textDocumentProxy) }
   private func boundary() -> Boundary? {
@@ -1276,6 +1335,7 @@ final class KeyboardViewController: UIInputViewController {
     request = nil
     target = nil
     limit?.invalidate()
+    limit = nil
     watchdog?.invalidate()
     watchdog = nil
     playback.release()
@@ -1489,6 +1549,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     score(observation, review)
     expiry?.invalidate()
+    expiry = nil
     window = nil
     observedID = nil
     pendingVerification = nil
