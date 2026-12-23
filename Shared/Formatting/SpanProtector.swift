@@ -163,7 +163,7 @@ struct SpanProtector {
 
   private static func neutralPlaceholder(for word: String) -> String {
     if word.first?.isUppercase == true {
-      return "alex"
+      return "person"
     }
     return "item"
   }
