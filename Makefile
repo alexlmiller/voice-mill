@@ -6,7 +6,8 @@ CORRECTION = Shared/Correction.swift Shared/SpokenNumbers.swift
 RELEASE_XCCONFIG = $(if $(wildcard .local/release.xcconfig),-xcconfig .local/release.xcconfig,)
 EXPORT_PLIST ?= $(if $(wildcard .local/Export-TestFlight.plist),.local/Export-TestFlight.plist,Tools/Export.plist)
 DUO_EXPORT_PLIST ?= .local/Export-Duo.plist
-BUILD = xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMill -jobs 5 -derivedDataPath .build/dd
+DERIVED_DATA ?= $(if $(and $(DEV_BUILD_ROOT),$(wildcard $(DEV_BUILD_ROOT)/.)),$(DEV_BUILD_ROOT)/voice-mill/dd,.build/dd)
+BUILD = xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMill -jobs 5 -derivedDataPath "$(DERIVED_DATA)"
 .PHONY: sim archive personal-archive export duo-export testflight-export test privacy-check
 sim:
 	$(BUILD) -configuration Debug -destination '$(SIM_DEST)' build
