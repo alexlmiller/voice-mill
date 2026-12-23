@@ -35,13 +35,17 @@ test: report-test
 	.build/conventions
 	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/InlineDraft.swift Tests/DraftTests.swift -o .build/drafts
 	.build/drafts
+	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/ModelStore.swift App/ModelInstaller.swift Tests/ModelStoreTests.swift -o .build/model-store-tests
+	.build/model-store-tests
 	node Tests/capture.mjs
 	python3 -B Tests/cleanup_test.py
 
-.PHONY: check cleanup model fixture
+.PHONY: check cleanup model package-models fixture
 model:
 	python3 Tools/model.py --fetch
 	python3 Tools/model.py --nemotron --fetch
+package-models:
+	python3 -B Tools/package-models.py
 .PHONY: check-context
 check-context:
 	python3 -B Tests/context_probe.py Keyboard/English/context_model.bin

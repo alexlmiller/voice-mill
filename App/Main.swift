@@ -18,6 +18,7 @@ struct VoiceMill: App {
 
 struct Dashboard: View {
   @Environment(\.scenePhase) private var phase
+  @StateObject private var models = ModelDownloader.shared
   @State private var prefs = Preferences()
   @State private var stats = Metrics()
   @State private var mic = false
@@ -39,7 +40,8 @@ struct Dashboard: View {
     @State private var probeResult = ""
   #endif
 
-  private var needsSetup: Bool { !mic || !keyboardAdded }
+  private var parakeetReady: Bool { models.state(for: .parakeet) == .installed }
+  private var needsSetup: Bool { !mic || !keyboardAdded || !parakeetReady }
 
   private var livePreviewOn: Binding<Bool> {
     Binding(
@@ -151,6 +153,7 @@ struct Dashboard: View {
     }
     .onAppear {
       refresh()
+      models.ensureDefaultModelIfNeeded()
       if loaded, prefs.layoutBias?.isEmpty == false,
         let history = Vault.read(PracticeRound.historyKey, initial: PracticeBook())
       {
@@ -233,9 +236,84 @@ struct Dashboard: View {
         }
       }
     }
+    modelRow(.parakeet, title: "Speech model", actionName: "speech model", showRemove: false)
+  }
+
+  @ViewBuilder private func modelRow(
+    _ id: SpeechModelID, title: String, actionName: String, showRemove: Bool
+  ) -> some View {
+    let state = models.state(for: id)
+    let sizeText = models.spec(for: id).map { ModelDownloader.formatBytes($0.archiveBytes) } ?? ""
+    switch state {
+    case .installed:
+      HStack {
+        Label(title, systemImage: "waveform")
+        Spacer()
+        if showRemove {
+          Text("Installed").foregroundStyle(.secondary)
+          Button("Remove", role: .destructive) {
+            models.remove(id)
+          }
+          .buttonStyle(.borderless)
+          .font(.footnote)
+        } else {
+          Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+        }
+      }
+    case .downloading(let fraction, let written, let total):
+      VStack(alignment: .leading, spacing: 6) {
+        HStack {
+          Label("Downloading \(actionName)", systemImage: "arrow.down.circle")
+          Spacer()
+          Text("\(ModelDownloader.formatBytes(written)) / \(ModelDownloader.formatBytes(total))")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+          Button("Cancel") { models.cancel(id) }
+            .buttonStyle(.borderless)
+            .font(.footnote)
+        }
+        ProgressView(value: fraction)
+      }
+      .padding(.vertical, 2)
+    case .verifying:
+      HStack {
+        Label("Verifying \(actionName)…", systemImage: "checkmark.shield")
+        Spacer()
+        ProgressView()
+      }
+    case .failed(let message):
+      VStack(alignment: .leading, spacing: 4) {
+        Button {
+          models.start(id)
+        } label: {
+          HStack {
+            Label("Retry \(actionName)", systemImage: "arrow.clockwise")
+            Spacer()
+            if !sizeText.isEmpty {
+              Text(sizeText).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+            }
+          }
+        }
+        Text(message).font(.footnote).foregroundStyle(.secondary)
+      }
+    case .notInstalled:
+      Button {
+        models.start(id)
+      } label: {
+        HStack {
+          Label("Download \(actionName)", systemImage: "arrow.down.circle")
+          Spacer()
+          if !sizeText.isEmpty {
+            Text(sizeText).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+          }
+        }
+      }
+    }
   }
 
   func refresh() {
+    models.refresh()
     mic = AVAudioApplication.shared.recordPermission == .granted
     let keyboardID = AppIdentity.base + ".keyboard"
     let installed = (UserDefaults.standard.array(forKey: "AppleKeyboards") as? [String]) ?? []
@@ -348,6 +426,11 @@ struct Dashboard: View {
         if prefs.speechEngine == .nemotron {
           Toggle("Stream live drafts", isOn: Binding(
             get: { prefs.showNemotronDraft == true }, set: { prefs.showNemotronDraft = $0 }))
+          if models.state(for: .nemotron) != .installed {
+            Text("Dictation uses Parakeet until Nemotron is downloaded.")
+              .font(.footnote)
+              .foregroundStyle(.secondary)
+          }
         } else {
           Picker("Live preview model", selection: $prefs.livePreview) {
             Text("Off").tag(PreviewMode?.none)
@@ -355,6 +438,8 @@ struct Dashboard: View {
             Text("Apple").tag(Optional(PreviewMode.apple))
           }
         }
+        modelRow(.parakeet, title: "Parakeet", actionName: "Parakeet", showRemove: true)
+        modelRow(.nemotron, title: "Nemotron", actionName: "Nemotron", showRemove: true)
         if backupReady {
           LabeledContent("Apple offline backup", value: "Installed")
         } else {
@@ -440,7 +525,7 @@ struct Dashboard: View {
     List {
       Section("Full Access") {
         Text(
-          "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. If Apple is preferred, Parakeet also starts after half a second or on failure. The first successful result wins. Nemotron streams locally and falls back to Parakeet if needed. For Parakeet, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server. The optional model download contacts Apple."
+          "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. Speech models are downloaded once over HTTPS from GitHub Releases, verified by SHA-256 on device, and stored in the shared App Group container so app updates do not re-download them. After download, all dictation runs offline on this iPhone. If Apple is preferred, Parakeet also starts after half a second or on failure. The first successful result wins. Nemotron streams locally and falls back to Parakeet if needed. For Parakeet, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server."
         )
         Text(
           "Audio starts on mic press and stops on release outside, cancellation, dismissal or stop. The limit is one minute. Playback resumption depends on iOS and the player."

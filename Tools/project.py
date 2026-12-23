@@ -21,15 +21,18 @@ for t in targets:
         CFBundleInfoDictionaryVersion="6.0",CFBundleName="$(PRODUCT_NAME)",CFBundleDevelopmentRegion="en",
         CFBundlePackageType="APPL" if t=="App" else "XPC!")
     info["VoiceMillBaseID"] = "$(VOICEMILL_BASE_ID)"
+    info["VoiceMillAppGroup"] = "group.$(VOICEMILL_BASE_ID)"
+    info["VoiceMillModelBaseURL"] = "$(VOICEMILL_MODEL_BASE_URL)"
+    entitlements = {"com.apple.security.application-groups": ["group.$(VOICEMILL_BASE_ID)"]}
     if t!="Speech":
         info.update(NSMicrophoneUsageDescription="Voice Mill records when you tap the microphone and transcribes on this iPhone.")
         info["VoiceMillAccessGroup"] = "$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared"
         info["VoiceMillReportRecipient"] = "$(VOICEMILL_REPORT_RECIPIENT)"
         info["VoiceMillTimeZone"] = "$(VOICEMILL_TIME_ZONE)"
-        entitlements = {"keychain-access-groups":["$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared"]}
+        entitlements["keychain-access-groups"] = ["$(AppIdentifierPrefix)$(VOICEMILL_BASE_ID).shared"]
         if t == "Keyboard":
             entitlements["inter-app-audio"] = True
-        dump(t+"/Shared.entitlements",entitlements)
+    dump(t+"/Shared.entitlements",entitlements)
     if t=="App":
         info.update(UILaunchScreen={},ITSAppUsesNonExemptEncryption=False,
             UIApplicationSceneManifest=dict(UIApplicationSupportsMultipleScenes=False),
@@ -68,8 +71,10 @@ products=[]
 for t in targets:
     products.append(add(t+"product","FileReference",path=product(t),explicitFileType="wrapper.application" if t=="App" else "wrapper.app-extension",sourceTree="BUILT_PRODUCTS_DIR",includeInIndex=0))
 for t in targets:
-    sources=[str(p) for d in [t,"Shared"]+(["Vendor/Parakeet","Vendor/Nemotron"] if t in ("App", "Speech") else ["Vendor/Swipe"]) for p in sorted(Path(d).glob("*.swift")) if not (t=="Speech" and d=="Shared" and p.name!="Contract.swift") and not (t=="Keyboard" and d=="Shared" and p.name=="FormatTrial.swift")]
-    resources={"App":{"App/Assets.xcassets":"folder.assetcatalog","App/Notices.txt":"text","App/PrivacyInfo.xcprivacy":"text.xml"},"Keyboard":{"Keyboard/MicrophoneCapture.html":"text.html","Keyboard/English":"folder"},"Speech":{".build/models/parakeet":"folder",".build/models/nemotron":"folder"}}[t]
+    sources=[str(p) for d in [t,"Shared"]+(["Vendor/Parakeet","Vendor/Nemotron"] if t in ("App", "Speech") else ["Vendor/Swipe"]) for p in sorted(Path(d).glob("*.swift")) if not (t=="Speech" and d=="Shared" and p.name not in ("Contract.swift","ModelStore.swift")) and not (t=="Keyboard" and d=="Shared" and p.name=="FormatTrial.swift")]
+    resources={"App":{"App/Assets.xcassets":"folder.assetcatalog","App/Notices.txt":"text","App/PrivacyInfo.xcprivacy":"text.xml","Shared/ModelCatalog.json":"text.json"},"Keyboard":{"Keyboard/MicrophoneCapture.html":"text.html","Keyboard/English":"folder","Shared/ModelCatalog.json":"text.json"},"Speech":{"Shared/ModelCatalog.json":"text.json"}}[t]
+    if t=="Speech" and os.getenv("MILL_BUNDLE_MODELS")=="1":
+        resources.update({".build/models/parakeet":"folder",".build/models/nemotron":"folder"})
     frameworks={}
     if t=="App":
         resources.update({".build/formatter/model.int8.onnx":"file",".build/formatter/bpe.vocab":"file"})
@@ -92,12 +97,11 @@ for t in targets:
     deps=[]
     settings=dict(PRODUCT_NAME=name(t),PRODUCT_BUNDLE_IDENTIFIER="$(VOICEMILL_BASE_ID)"+("" if t=="App" else "."+t.lower()),INFOPLIST_FILE=t+"/Info.plist",LD_RUNPATH_SEARCH_PATHS="$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks")
     settings["PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]"]="$(VOICEMILL_PROFILE_"+t.upper()+")"
+    settings["CODE_SIGN_ENTITLEMENTS"]=t+"/Shared.entitlements"
     if t=="App":
         settings["OTHER_LDFLAGS"]="$(inherited) -lc++ -lz -framework Accelerate -framework CoreML"
-        settings["CODE_SIGN_ENTITLEMENTS"]=t+"/Shared.entitlements"
     elif t=="Keyboard":
         settings["OTHER_LDFLAGS"]="$(inherited) -framework Accelerate"
-        settings["CODE_SIGN_ENTITLEMENTS"]=t+"/Shared.entitlements"
     if t=="App":
         settings.update(ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",
                         OTHER_SWIFT_FLAGS="$(inherited) -D FORMAT_CONTEXT_ONLY")
@@ -112,7 +116,7 @@ for t in targets:
     add(t,"NativeTarget",buildConfigurationList=config(t,settings),name=name(t),productName=name(t),productReference=uid(t+"product"),productType="com.apple.product-type."+("application" if t=="App" else "app-extension"),buildPhases=phases,buildRules=[],dependencies=deps)
 group=add("products","Group",children=products,name="Products",sourceTree="<group>")
 tree=add("tree","Group",children=list(refs.values())+[group],sourceTree="<group>")
-settings=dict(SDKROOT="iphoneos",IPHONEOS_DEPLOYMENT_TARGET="26.0",TARGETED_DEVICE_FAMILY="1",CLANG_ENABLE_MODULES="YES",SWIFT_VERSION="5.0",SWIFT_STRICT_CONCURRENCY="minimal",OTHER_SWIFT_FLAGS="$(inherited) -enable-bare-slash-regex -Xcc -DACCELERATE_NEW_LAPACK",CODE_SIGN_STYLE="Automatic",DEVELOPMENT_TEAM=team,MARKETING_VERSION="1.0",CURRENT_PROJECT_VERSION="49",ENABLE_USER_SCRIPT_SANDBOXING="YES",VOICEMILL_BASE_ID=base,VOICEMILL_TIME_ZONE="GMT",VOICEMILL_REPORT_RECIPIENT="",VOICEMILL_PROFILE_APP="",VOICEMILL_PROFILE_KEYBOARD="",VOICEMILL_PROFILE_SPEECH="")
+settings=dict(SDKROOT="iphoneos",IPHONEOS_DEPLOYMENT_TARGET="26.0",TARGETED_DEVICE_FAMILY="1",CLANG_ENABLE_MODULES="YES",SWIFT_VERSION="5.0",SWIFT_STRICT_CONCURRENCY="minimal",OTHER_SWIFT_FLAGS="$(inherited) -enable-bare-slash-regex -Xcc -DACCELERATE_NEW_LAPACK",CODE_SIGN_STYLE="Automatic",DEVELOPMENT_TEAM=team,MARKETING_VERSION="1.0",CURRENT_PROJECT_VERSION="49",ENABLE_USER_SCRIPT_SANDBOXING="YES",VOICEMILL_BASE_ID=base,VOICEMILL_MODEL_BASE_URL="",VOICEMILL_TIME_ZONE="GMT",VOICEMILL_REPORT_RECIPIENT="",VOICEMILL_PROFILE_APP="",VOICEMILL_PROFILE_KEYBOARD="",VOICEMILL_PROFILE_SPEECH="")
 project=add("project","Project",buildConfigurationList=config("project",settings),compatibilityVersion="Xcode 14.0",developmentRegion="en",knownRegions=["en","Base"],mainGroup=tree,productRefGroup=group,projectDirPath="",projectRoot="",targets=list(map(uid,targets)))
 p=Path("VoiceMill.xcodeproj")
 p.mkdir(exist_ok=True)

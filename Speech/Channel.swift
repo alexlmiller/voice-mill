@@ -11,7 +11,7 @@ private actor Recognizer {
     if nemo == nil {
       model?.unload()
       model = nil
-      guard let url = resources?.url(forResource: "nemotron", withExtension: nil)
+      guard let url = ModelStore.modelDirectory(for: .nemotron, bundle: resources ?? .main)
       else { throw ParakeetError.modelNotFound }
       nemo = try NemotronSession(directory: url)
     }
@@ -30,7 +30,7 @@ private actor Recognizer {
     nemo = nil
     if let model { return model }
     guard
-      let url = resources?.url(forResource: "parakeet", withExtension: nil)
+      let url = ModelStore.modelDirectory(for: .parakeet, bundle: resources ?? .main)
     else { throw ParakeetError.modelNotFound }
     let useCPU = cpu
     let loaded = try Parakeet(
@@ -158,7 +158,8 @@ final class TranscriptionAUMessageChannel: NSObject, AUMessageChannel {
           response["ms"] = String(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
           self?.complete(response, for: id)
         } catch {
-          self?.complete(["status": "failed", "reason": "model"], for: id)
+          let reason = (error as? ParakeetError) == .modelNotFound ? "missingModel" : "model"
+          self?.complete(["status": "failed", "reason": reason], for: id)
         }
       }
       audio = Data()

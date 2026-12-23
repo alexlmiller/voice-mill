@@ -138,6 +138,33 @@ final class KeyboardViewController: UIInputViewController {
   private var expiry: Timer?
   private var window: Correction?
   private var observedID: UUID?
+  private var appleBackupAvailable = false
+
+  private func resolvedSpeechPlan(for settings: Preferences) -> (
+    engine: PreviewMode, preview: PreviewMode?, hasLocalModel: Bool
+  ) {
+    let hasParakeet = ModelStore.isInstalled(.parakeet)
+    let hasNemotron = ModelStore.isInstalled(.nemotron)
+    switch settings.speechEngine {
+    case .nemotron:
+      if hasNemotron {
+        return (.nemotron, settings.activePreview, true)
+      }
+      if hasParakeet {
+        let preview: PreviewMode? =
+          settings.activePreview == .nemotron ? .parakeet : settings.activePreview
+        return (.parakeet, preview, true)
+      }
+      return (.apple, appleBackupAvailable ? .apple : nil, false)
+    case .parakeet:
+      if hasParakeet {
+        return (.parakeet, settings.activePreview, true)
+      }
+      return (.apple, appleBackupAvailable ? .apple : nil, false)
+    case .apple:
+      return (.apple, settings.activePreview, true)
+    }
+  }
   private var primed = false
   private var lastVerifiedEdit: FeedbackMeter.Observation?
   private var practice: PracticeTrace?
@@ -184,7 +211,10 @@ final class KeyboardViewController: UIInputViewController {
         && prefs.reviewNext != false && (textDocumentProxy.keyboardType ?? .default) == .default
     } else if round.mode == .speak {
       #if !VOICE_MILL_FIXTURE
-        engine.prepare(nemotron: prefs.speechEngine == .nemotron)
+        let plan = resolvedSpeechPlan(for: prefs)
+        if plan.hasLocalModel && plan.engine != .apple {
+          engine.prepare(nemotron: plan.engine == .nemotron)
+        }
         capture.prepare()
       #endif
     }
@@ -351,6 +381,10 @@ final class KeyboardViewController: UIInputViewController {
     prefs = settings ?? Preferences()
     typing.setup(board, prefs, storage: settings != nil)
     board.prepareHaptics()
+    Task { [weak self] in
+      let installed = await LocalSpeech.installed()
+      await MainActor.run { self?.appleBackupAvailable = installed }
+    }
     updateTypingLayout(force: true)
     board.hand = prefs.hand ?? 0
     focused = field
@@ -882,7 +916,10 @@ final class KeyboardViewController: UIInputViewController {
     first = nil
     primed = true
     #if !VOICE_MILL_FIXTURE
-      engine.prepare(nemotron: prefs.speechEngine == .nemotron)
+      let plan = resolvedSpeechPlan(for: prefs)
+      if plan.hasLocalModel && plan.engine != .apple {
+        engine.prepare(nemotron: plan.engine == .nemotron)
+      }
     #endif
     capture.primePress()
   }
@@ -1063,11 +1100,23 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     close()
+    // Freeze the recognizer and draft policy together on each mic press.
+    let settings = Vault.read(Vault.settings, initial: Preferences()) ?? prefs
+    let plan = resolvedSpeechPlan(for: settings)
+    #if !VOICE_MILL_FIXTURE
+      if !plan.hasLocalModel && !appleBackupAvailable {
+        unprime()
+        board.show("Download speech model in Voice Mill")
+        return
+      }
+    #endif
     if !primed {
       down = Date()
       first = nil
       #if !VOICE_MILL_FIXTURE
-        engine.prepare(nemotron: prefs.speechEngine == .nemotron)
+        if plan.hasLocalModel && plan.engine != .apple {
+          engine.prepare(nemotron: plan.engine == .nemotron)
+        }
       #endif
     }
     primed = false
@@ -1088,16 +1137,14 @@ final class KeyboardViewController: UIInputViewController {
     notedStart = false
     board.show("Starting…", recording: true)
     if prefs.interruptPlayback { playback.pause() }
-    // Freeze the recognizer and draft policy together on each mic press.
-    let settings = Vault.read(Vault.settings, initial: Preferences()) ?? prefs
     engine.begin(
-      preferApple: settings.speechEngine == .apple, hints: Array(prefs.rules.prefix(80).map(\.intended))
+      preferApple: plan.engine == .apple, hints: Array(prefs.rules.prefix(80).map(\.intended))
     ) { [weak self] result in
       guard let self, self.request == id else { return }
       self.completed(result)
     }
-    beginPreview(settings.activePreview, session: id)
-    if settings.speechEngine == .nemotron && (settings.activePreview == nil || previewUnavailable) {
+    beginPreview(plan.preview, session: id)
+    if plan.engine == .nemotron && (plan.preview == nil || previewUnavailable) {
       engine.preview(.nemotron) { _, _ in }
     }
     watchdog = after(7) { $0.fail("No audio · Try again") }
@@ -1126,6 +1173,10 @@ final class KeyboardViewController: UIInputViewController {
   private func completed(_ result: SpeechResult) {
     guard let text = result.text else {
       update { $0.lastSpeech = result.route }
+      if result.route.contains("missingModel") {
+        fail("Download speech model in Voice Mill", discard: true)
+        return
+      }
       if engine.canRetry { offerRetry() } else { fail(result.route) }
       return
     }
