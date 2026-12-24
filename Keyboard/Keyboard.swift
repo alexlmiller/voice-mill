@@ -409,6 +409,8 @@ final class KeyboardViewController: UIInputViewController {
   }
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
+    // Declare our mic on each presentation. UIKit ignores this in viewDidLoad.
+    hasDictationKey = true
     lastSyncKey = nil
     pendingSync = false
     fullAccess = hasFullAccess
@@ -606,7 +608,7 @@ final class KeyboardViewController: UIInputViewController {
       board.layoutIfNeeded()
       let width = board.bounds.width - board.safeAreaInsets.left - board.safeAreaInsets.right
       let grid = board.grid(width: width, height: board.bounds.height)
-      guard board.hand == 0, board.page == 0, width > 0, grid.rowPitch > 0,
+      guard hasDictationKey, board.hand == 0, board.page == 0, width > 0, grid.rowPitch > 0,
         board.letters.count == 26,
         let space = board.currentRows.first(where: { ($0 as? GestureKey)?.key == "space" }),
         let mic = board.currentRows.first(where: { $0.accessibilityLabel == "Dictate" }),
