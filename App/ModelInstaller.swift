@@ -58,7 +58,34 @@ enum ModelInstaller {
     defer { try? fm.removeItem(at: staging) }
 
     try extractAppleArchive(from: archiveURL, to: staging)
+    return try verifyAndPublish(staging: staging, modelParent: modelParent, spec: spec)
+  }
 
+  /// Verify every file in a pre-staged directory (e.g. downloaded directly from Hugging Face)
+  /// against `spec.files` SHA-256 digests and atomically publish into the shared Models store.
+  @discardableResult
+  static func install(
+    directory stagedDirectory: URL, spec: SpeechModelSpec, bundle: Bundle = .main, overrideRoot: URL? = nil
+  ) throws -> URL {
+    guard let root = ModelStore.modelsRoot(bundle: bundle, overrideRoot: overrideRoot) else {
+      throw ModelInstallError.storageUnavailable
+    }
+    let fm = FileManager.default
+    let modelParent = root.appendingPathComponent(spec.id.rawValue, isDirectory: true)
+    try fm.createDirectory(at: modelParent, withIntermediateDirectories: true)
+    excludeFromBackup(root)
+    excludeFromBackup(modelParent)
+
+    let staging = modelParent.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
+    defer { try? fm.removeItem(at: staging) }
+    try fm.copyItem(at: stagedDirectory, to: staging)
+    return try verifyAndPublish(staging: staging, modelParent: modelParent, spec: spec)
+  }
+
+  private static func verifyAndPublish(
+    staging: URL, modelParent: URL, spec: SpeechModelSpec
+  ) throws -> URL {
+    let fm = FileManager.default
     for (relPath, expectedDigest) in spec.files {
       let fileURL = staging.appendingPathComponent(relPath)
       guard fm.fileExists(atPath: fileURL.path) else {

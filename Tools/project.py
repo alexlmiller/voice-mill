@@ -140,6 +140,8 @@ mac_shared_files = [
     "Shared/Feedback.swift",
     "Shared/Stats.swift",
     "Shared/FormatTrial.swift",
+    "Shared/ModelStore.swift",
+    "App/ModelInstaller.swift",
     "Keyboard/EnglishContext.swift",
     "Speech/QuietWindows.swift",
     "Speech/Nemotron.swift",
@@ -156,13 +158,17 @@ for t in targets:
         resources = {
             "Mac/Assets.xcassets": "folder.assetcatalog",
             "App/Notices.txt": "text",
+            "Shared/ModelCatalog.json": "text.json",
             "Keyboard/English/context_model.bin": "file",
             ".build/formatter-macos/model.int8.onnx": "file",
             ".build/formatter-macos/bpe.vocab": "file",
             ".build/formatter-macos/FormatNotices.txt": "text",
-            ".build/models/fluid-speech-pro": "folder",
-            ".build/models/nemotron": "folder",
         }
+        if os.getenv("MILL_BUNDLE_MODELS") == "1":
+            resources.update({
+                ".build/models/fluid-speech-pro": "folder",
+                ".build/models/nemotron": "folder",
+            })
         frameworks = {
             ".build/formatter-macos/" + s + ".xcframework": "wrapper.xcframework"
             for s in ("sherpa-onnx", "onnxruntime")

@@ -61,18 +61,24 @@ actor MacSpeechEngine {
   private var onLiveSegment: (@Sendable (String, Int) async -> Void)?
 
   static func modelDirectory(named name: String) -> URL? {
-    // 1. Bundled inside VoiceMillMac.app/Contents/Resources/<name>
+    // 1. On-demand verified model in shared ModelStore (Application Support / App Group)
+    if let id = SpeechModelID(rawValue: name),
+      let installed = ModelStore.installedDirectory(for: id)
+    {
+      return installed
+    }
+    // 2. Bundled inside VoiceMillMac.app/Contents/Resources/<name> (if MILL_BUNDLE_MODELS=1)
     if let bundled = Bundle.main.url(forResource: name, withExtension: nil),
       FileManager.default.fileExists(atPath: bundled.path)
     {
       return bundled
     }
-    // 2. Explicit environment override (Debug / CI fast iteration)
+    // 3. Explicit environment override (Debug / CI fast iteration)
     if let env = ProcessInfo.processInfo.environment["VOICEMILL_MODELS_DIR"], !env.isEmpty {
       let url = URL(fileURLWithPath: env).appendingPathComponent(name)
       if FileManager.default.fileExists(atPath: url.path) { return url }
     }
-    // 3. Shared Application Support location if user installed models externally
+    // 4. Legacy Application Support location if user placed models manually
     if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
       let url = support.appendingPathComponent("VoiceMill/Models/\(name)")
       if FileManager.default.fileExists(atPath: url.path) { return url }

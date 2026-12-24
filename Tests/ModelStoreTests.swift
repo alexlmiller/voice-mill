@@ -4,14 +4,15 @@ import Foundation
   static func main() throws {
     let fm = FileManager.default
 
-    // 1. Verify bundled Shared/ModelCatalog.json matches Tools/model.json & Tools/nemotron.json.
+    // 1. Verify bundled Shared/ModelCatalog.json matches Tools/model.json, nemotron.json, & fluid-speech-pro.json.
     let catalogData = try Data(contentsOf: URL(fileURLWithPath: "Shared/ModelCatalog.json"))
     let catalog = try JSONDecoder().decode(SpeechModelCatalog.self, from: catalogData)
     precondition(catalog.releaseTag == "models-v1")
-    precondition(catalog.models.count == 2)
+    precondition(catalog.models.count == 3)
     for (id, manifestPath) in [
       (SpeechModelID.parakeet, "Tools/model.json"),
       (SpeechModelID.nemotron, "Tools/nemotron.json"),
+      (SpeechModelID.fluidSpeechPro, "Tools/fluid-speech-pro.json"),
     ] {
       let spec = catalog.spec(for: id)!
       let raw = try JSONSerialization.jsonObject(
@@ -20,6 +21,8 @@ import Foundation
       precondition(spec.files == raw["files"] as? [String: String])
       precondition(spec.archiveSHA256.count == 64)
       precondition(spec.archiveBytes > 100_000_000)
+      let direct = ModelStore.directFileURLs(for: spec)
+      precondition(direct?.count == spec.files.count)
     }
 
     // 2. End-to-end streaming archive install, checksum verification, atomic swap,
@@ -122,9 +125,23 @@ import Foundation
     }
     precondition(ModelStore.installedDirectory(for: badFileSpec, overrideRoot: storeRoot) == nil)
 
+    // Direct directory install (Hugging Face flow) + tamper rejection.
+    let directSpec = SpeechModelSpec(
+      id: .fluidSpeechPro,
+      revision: "rev-hf-1234",
+      archive: "fluid-test.aar",
+      archiveSHA256: archiveHash,
+      archiveBytes: archiveSize,
+      sourceBaseURL: "https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-coreml/resolve/rev-hf-1234",
+      files: spec.files)
+    let directInstalled = try ModelInstaller.install(directory: src, spec: directSpec, overrideRoot: storeRoot)
+    precondition(ModelStore.installedDirectory(for: directSpec, overrideRoot: storeRoot) == directInstalled)
+    try ModelStore.remove(.fluidSpeechPro, overrideRoot: storeRoot)
+    precondition(ModelStore.installedDirectory(for: directSpec, overrideRoot: storeRoot) == nil)
+
     // Removal cleans up cleanly.
     try ModelStore.remove(.parakeet, overrideRoot: storeRoot)
     precondition(ModelStore.installedDirectory(for: spec, overrideRoot: storeRoot) == nil)
-    print("ModelStore catalog, streaming Apple Archive install, checksum guards and removal passed")
+    print("ModelStore catalog, streaming Apple Archive + direct HF install, checksum guards and removal passed")
   }
 }
