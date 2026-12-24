@@ -40,7 +40,11 @@ struct Dashboard: View {
     @State private var probeResult = ""
   #endif
 
-  private var parakeetReady: Bool { models.state(for: .parakeet) == .installed }
+  private var parakeetReady: Bool {
+    models.state(for: .fluidSpeechMini) == .installed
+      || models.state(for: .fluidSpeechPro) == .installed
+      || models.state(for: .parakeet) == .installed
+  }
   private var needsSetup: Bool { !mic || !keyboardAdded || !parakeetReady }
 
   private var livePreviewOn: Binding<Bool> {
@@ -236,7 +240,12 @@ struct Dashboard: View {
         }
       }
     }
-    modelRow(.parakeet, title: "Speech model", actionName: "speech model", showRemove: false)
+    modelRow(
+      models.state(for: .fluidSpeechPro) == .installed ? .fluidSpeechPro : .fluidSpeechMini,
+      title: "Speech model",
+      actionName: "Fluid Speech Mini",
+      showRemove: false
+    )
   }
 
   @ViewBuilder private func modelRow(
@@ -417,7 +426,7 @@ struct Dashboard: View {
     List {
       Section {
         Picker("Speech model", selection: $prefs.speechEngine) {
-          Text("Parakeet").tag(PreviewMode.parakeet)
+          Text("Fluid Speech").tag(PreviewMode.parakeet)
           Text("Nemotron").tag(PreviewMode.nemotron)
           if backupReady || prefs.speechEngine == .apple {
             Text("Apple").tag(PreviewMode.apple)
@@ -427,19 +436,20 @@ struct Dashboard: View {
           Toggle("Stream live drafts", isOn: Binding(
             get: { prefs.showNemotronDraft == true }, set: { prefs.showNemotronDraft = $0 }))
           if models.state(for: .nemotron) != .installed {
-            Text("Dictation uses Parakeet until Nemotron is downloaded.")
+            Text("Dictation uses Fluid Speech until Nemotron is downloaded.")
               .font(.footnote)
               .foregroundStyle(.secondary)
           }
         } else {
           Picker("Live preview model", selection: $prefs.livePreview) {
             Text("Off").tag(PreviewMode?.none)
-            Text("Parakeet").tag(Optional(PreviewMode.parakeet))
+            Text("Fluid Speech").tag(Optional(PreviewMode.parakeet))
             Text("Apple").tag(Optional(PreviewMode.apple))
           }
         }
-        modelRow(.parakeet, title: "Parakeet", actionName: "Parakeet", showRemove: true)
-        modelRow(.nemotron, title: "Nemotron", actionName: "Nemotron", showRemove: true)
+        modelRow(.fluidSpeechMini, title: "Fluid Speech Mini (Default)", actionName: "Fluid Speech Mini", showRemove: true)
+        modelRow(.fluidSpeechPro, title: "Fluid Speech Pro (25 langs)", actionName: "Fluid Speech Pro", showRemove: true)
+        modelRow(.nemotron, title: "Nemotron (Streaming)", actionName: "Nemotron", showRemove: true)
         if backupReady {
           LabeledContent("Apple offline backup", value: "Installed")
         } else {
@@ -451,7 +461,7 @@ struct Dashboard: View {
               .foregroundStyle(.secondary)
           }
           if prefs.speechEngine == .apple {
-            Button("Switch to Parakeet") { prefs.speechEngine = .parakeet }
+            Button("Switch to Fluid Speech") { prefs.speechEngine = .parakeet }
           }
         }
         if let status = stats.lastSpeech {
@@ -460,7 +470,7 @@ struct Dashboard: View {
       } header: {
         Text("Speech engine")
       } footer: {
-        Text("Parakeet transcribes when you stop for highest accuracy. Nemotron streams while you speak and falls back to Parakeet.")
+        Text("Fluid Speech Mini is the fast English default; install Fluid Speech Pro for 25 languages (used automatically when installed). Nemotron streams while you speak and falls back to Fluid Speech.")
       }
 
       Section("Autocorrect") {

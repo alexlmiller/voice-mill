@@ -4,15 +4,16 @@ import Foundation
   static func main() throws {
     let fm = FileManager.default
 
-    // 1. Verify bundled Shared/ModelCatalog.json matches Tools/model.json, nemotron.json, & fluid-speech-pro.json.
+    // 1. Verify bundled Shared/ModelCatalog.json matches all 4 pinned manifests.
     let catalogData = try Data(contentsOf: URL(fileURLWithPath: "Shared/ModelCatalog.json"))
     let catalog = try JSONDecoder().decode(SpeechModelCatalog.self, from: catalogData)
     precondition(catalog.releaseTag == "models-v1")
-    precondition(catalog.models.count == 3)
+    precondition(catalog.models.count == 4)
     for (id, manifestPath) in [
       (SpeechModelID.parakeet, "Tools/model.json"),
       (SpeechModelID.nemotron, "Tools/nemotron.json"),
       (SpeechModelID.fluidSpeechPro, "Tools/fluid-speech-pro.json"),
+      (SpeechModelID.fluidSpeechMini, "Tools/fluid-speech-mini.json"),
     ] {
       let spec = catalog.spec(for: id)!
       let raw = try JSONSerialization.jsonObject(

@@ -25,6 +25,12 @@ SPECS = [
         ROOT / ".build/models/fluid-speech-pro",
         "https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-coreml/resolve",
     ),
+    (
+        "fluid-speech-mini",
+        ROOT / "Tools/fluid-speech-mini.json",
+        ROOT / ".build/models/fluid-speech-mini",
+        "https://huggingface.co/FluidVoice-Labs/fluid-speech-mini-coreml/resolve",
+    ),
 ]
 
 

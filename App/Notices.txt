@@ -34,6 +34,11 @@ https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-coreml
 https://creativecommons.org/licenses/by/4.0/
 Built on NVIDIA Parakeet TDT 0.6B v3 and Moondream Parakeet Ultra, both CC BY 4.0. Bundled Core ML model files unchanged.
 
+Fluid Speech Mini by FluidVoice (Core ML), CC BY 4.0.
+https://huggingface.co/FluidVoice-Labs/fluid-speech-mini-coreml
+https://creativecommons.org/licenses/by/4.0/
+Built on NVIDIA Parakeet TDT 0.6B v3 and Moondream Parakeet Ultra, both CC BY 4.0. Core ML model files unchanged.
+
 English typing
 Swift swipe decoder, English encoder, model settings and lexicon adapted from KeyVox v1.9.1 (Dominic Esposito, MIT). Local geometry, selection and typing integration by Voice Mill. Upstream notices for the relevant English data follow.
 ### English Speller Database / SCOWL (bundled predictive-keyboard data)

@@ -11,6 +11,7 @@ parser.add_argument("--fetch", action="store_true")
 parser.add_argument("--ipa", type=Path)
 parser.add_argument("--nemotron", action="store_true")
 parser.add_argument("--fluid", action="store_true")
+parser.add_argument("--fluid-mini", action="store_true")
 args = parser.parse_args()
 manifest = json.loads(Path("Tools/model.json").read_text())
 base = Path(".build/models/parakeet")
@@ -26,6 +27,11 @@ elif args.fluid:
     base = base.with_name("fluid-speech-pro")
     source = "https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-coreml/resolve/" + manifest["revision"]
     prefix = "VoiceMillMac.app/Contents/Resources/fluid-speech-pro/"
+elif args.fluid_mini:
+    manifest = json.loads(Path("Tools/fluid-speech-mini.json").read_text())
+    base = base.with_name("fluid-speech-mini")
+    source = "https://huggingface.co/FluidVoice-Labs/fluid-speech-mini-coreml/resolve/" + manifest["revision"]
+    prefix = "Payload/VoiceMill.app/PlugIns/VoiceMillSpeech.appex/fluid-speech-mini/"
 archive = ZipFile(args.ipa) if args.ipa else None
 
 def digest(stream):

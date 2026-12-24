@@ -4,6 +4,7 @@ enum SpeechModelID: String, CaseIterable, Codable, Sendable, Identifiable {
   case parakeet
   case nemotron
   case fluidSpeechPro = "fluid-speech-pro"
+  case fluidSpeechMini = "fluid-speech-mini"
 
   var id: String { rawValue }
 
@@ -12,14 +13,16 @@ enum SpeechModelID: String, CaseIterable, Codable, Sendable, Identifiable {
     case .parakeet: return "Parakeet"
     case .nemotron: return "Nemotron"
     case .fluidSpeechPro: return "Fluid Speech Pro"
+    case .fluidSpeechMini: return "Fluid Speech Mini"
     }
   }
 
   var summary: String {
     switch self {
-    case .parakeet: return "Default · Highest accuracy (transcribes on stop)"
+    case .parakeet: return "Legacy · Multilingual offline model"
     case .nemotron: return "Optional · Streams live drafts while speaking"
-    case .fluidSpeechPro: return "Default · Highest accuracy (25 languages)"
+    case .fluidSpeechPro: return "Optional · Highest accuracy (25 languages)"
+    case .fluidSpeechMini: return "Default · Fast, accurate English (244 MB)"
     }
   }
 }
@@ -163,6 +166,19 @@ enum ModelStore {
       FileManager.default.fileExists(atPath: bundled.path)
     {
       return bundled
+    }
+    return nil
+  }
+
+  /// Resolves the highest-priority installed offline FastConformer-TDT model:
+  /// Fluid Speech Pro (if user opted in) → Fluid Speech Mini (default) → legacy Parakeet.
+  static func preferredOfflineModel(
+    bundle: Bundle = .main, overrideRoot: URL? = nil
+  ) -> (id: SpeechModelID, url: URL)? {
+    for id in [SpeechModelID.fluidSpeechPro, .fluidSpeechMini, .parakeet] {
+      if let url = modelDirectory(for: id, bundle: bundle, overrideRoot: overrideRoot) {
+        return (id, url)
+      }
     }
     return nil
   }

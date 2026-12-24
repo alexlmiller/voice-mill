@@ -76,7 +76,7 @@ def verify(ipa, cfg, *, internal=False):
                       == "16aa7f82f71ab07e41f5f5d77e0f7298a35c09f45ebc429766af94b596f17ace",
                       "Wrong context model")
             if suffix == ".speech":
-                for model_dir in ("parakeet", "nemotron"):
+                for model_dir in ("parakeet", "nemotron", "fluid-speech-pro", "fluid-speech-mini"):
                     check(not (root / model_dir).exists(),
                           target + " must not bundle downloadable model " + model_dir)
             binary = (root / target).read_bytes()
