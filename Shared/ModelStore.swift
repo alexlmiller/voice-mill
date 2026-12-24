@@ -3,6 +3,7 @@ import Foundation
 enum SpeechModelID: String, CaseIterable, Codable, Sendable, Identifiable {
   case parakeet
   case nemotron
+  case fluidSpeechPro = "fluid-speech-pro"
 
   var id: String { rawValue }
 
@@ -10,6 +11,7 @@ enum SpeechModelID: String, CaseIterable, Codable, Sendable, Identifiable {
     switch self {
     case .parakeet: return "Parakeet"
     case .nemotron: return "Nemotron"
+    case .fluidSpeechPro: return "Fluid Speech Pro"
     }
   }
 
@@ -17,6 +19,7 @@ enum SpeechModelID: String, CaseIterable, Codable, Sendable, Identifiable {
     switch self {
     case .parakeet: return "Default · Highest accuracy (transcribes on stop)"
     case .nemotron: return "Optional · Streams live drafts while speaking"
+    case .fluidSpeechPro: return "Default · Highest accuracy (25 languages)"
     }
   }
 }
@@ -27,7 +30,26 @@ struct SpeechModelSpec: Codable, Equatable, Sendable {
   let archive: String
   let archiveSHA256: String
   let archiveBytes: Int64
+  let sourceBaseURL: String?
   let files: [String: String]
+
+  init(
+    id: SpeechModelID,
+    revision: String,
+    archive: String,
+    archiveSHA256: String,
+    archiveBytes: Int64,
+    sourceBaseURL: String? = nil,
+    files: [String: String]
+  ) {
+    self.id = id
+    self.revision = revision
+    self.archive = archive
+    self.archiveSHA256 = archiveSHA256
+    self.archiveBytes = archiveBytes
+    self.sourceBaseURL = sourceBaseURL
+    self.files = files
+  }
 }
 
 struct SpeechModelCatalog: Codable, Equatable, Sendable {
@@ -70,6 +92,22 @@ enum ModelStore {
     return URL(string: trimmed + "/" + spec.archive)
   }
 
+  /// Direct per-file download URLs (e.g. pinned Hugging Face commit URLs) used when no
+  /// custom `.aar` mirror (`VoiceMillModelBaseURL` / R2) is configured.
+  static func directFileURLs(for spec: SpeechModelSpec) -> [(relativePath: String, url: URL)]? {
+    guard let raw = spec.sourceBaseURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !raw.isEmpty
+    else { return nil }
+    let base = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+    var result: [(relativePath: String, url: URL)] = []
+    result.reserveCapacity(spec.files.count)
+    for relPath in spec.files.keys.sorted() {
+      guard let url = URL(string: "\(base)/\(relPath)?download=true") else { return nil }
+      result.append((relPath, url))
+    }
+    return result
+  }
+
   // Resolve the App Group shared container used by App, Keyboard, and Speech.
   // Falls back to Application Support if App Group container isn't provisioned
   // (e.g. ad-hoc Simulator runs or unit tests).
@@ -100,7 +138,7 @@ enum ModelStore {
     guard let stamp = try? String(contentsOf: marker, encoding: .utf8),
       stamp.trimmingCharacters(in: .whitespacesAndNewlines) == spec.revision
     else { return nil }
-    let sentinel = spec.id == .parakeet ? "config.json" : "vocab.json"
+    let sentinel = spec.id == .nemotron ? "vocab.json" : "config.json"
     guard FileManager.default.fileExists(atPath: dir.appendingPathComponent(sentinel).path)
     else { return nil }
     return dir

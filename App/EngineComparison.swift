@@ -116,7 +116,7 @@ struct EngineComparison: View {
         ProgressView(trial.progress ?? "Comparing formatting").font(.subheadline)
       }
     } else {
-      let missing = SpeechModelID.allCases.filter { models.state(for: $0) != .installed }
+      let missing = [SpeechModelID.parakeet, .nemotron].filter { models.state(for: $0) != .installed }
       if !missing.isEmpty {
         VStack(spacing: 10) {
           ForEach(missing) { id in

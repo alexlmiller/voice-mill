@@ -1,8 +1,9 @@
 import Foundation
 
 /// Direct in-process macOS speech recognition engine supporting:
-/// - **Parakeet TDT 0.6B v3 (default):** Incremental background decoding of sealed quiet-window chunks
-///   during recording so Stop-to-paste latency stays sub-second even after 10+ minute sessions.
+/// - **Fluid Speech Pro (default, Parakeet-compatible Core ML):** Incremental background decoding of
+///   sealed quiet-window chunks during recording so Stop-to-paste latency stays sub-second even after
+///   10+ minute sessions. Automatically falls back to bundled `parakeet` if `fluid-speech-pro` is absent.
 /// - **Nemotron 0.6B Streaming:** True 560 ms cache-aware streaming up to 20 minutes.
 /// - **Apple SpeechAnalyzer (`LocalSpeech`):** Automatic offline fallback or selectable primary.
 actor MacSpeechEngine {
@@ -41,6 +42,7 @@ actor MacSpeechEngine {
   private var parakeet: Parakeet?
   private var parakeetWarmTask: Task<Parakeet, Error>?
   private var parakeetCPUOnly = false
+  private var parakeetModelName = "Fluid Speech Pro"
   private var nemotron: NemotronSession?
   private var lastActivity = Date()
   private var idleUnloadTask: Task<Void, Never>?
@@ -59,21 +61,39 @@ actor MacSpeechEngine {
   private var onLiveSegment: (@Sendable (String, Int) async -> Void)?
 
   static func modelDirectory(named name: String) -> URL? {
-    // 1. Bundled inside VoiceMillMac.app/Contents/Resources/<name>
+    // 1. On-demand verified model in shared ModelStore (Application Support / App Group)
+    if let id = SpeechModelID(rawValue: name),
+      let installed = ModelStore.installedDirectory(for: id)
+    {
+      return installed
+    }
+    // 2. Bundled inside VoiceMillMac.app/Contents/Resources/<name> (if MILL_BUNDLE_MODELS=1)
     if let bundled = Bundle.main.url(forResource: name, withExtension: nil),
       FileManager.default.fileExists(atPath: bundled.path)
     {
       return bundled
     }
-    // 2. Explicit environment override (Debug / CI fast iteration)
+    // 3. Explicit environment override (Debug / CI fast iteration)
     if let env = ProcessInfo.processInfo.environment["VOICEMILL_MODELS_DIR"], !env.isEmpty {
       let url = URL(fileURLWithPath: env).appendingPathComponent(name)
       if FileManager.default.fileExists(atPath: url.path) { return url }
     }
-    // 3. Shared Application Support location if user installed models externally
+    // 4. Legacy Application Support location if user placed models manually
     if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
       let url = support.appendingPathComponent("VoiceMill/Models/\(name)")
       if FileManager.default.fileExists(atPath: url.path) { return url }
+    }
+    return nil
+  }
+
+  /// Resolves the preferred primary FastConformer-TDT model bundle:
+  /// `fluid-speech-pro` (default) with automatic fallback to `parakeet`.
+  static func primaryModelDirectory() -> (url: URL, name: String)? {
+    if let fluid = modelDirectory(named: "fluid-speech-pro") {
+      return (fluid, "Fluid Speech Pro")
+    }
+    if let parakeet = modelDirectory(named: "parakeet") {
+      return (parakeet, "Parakeet")
     }
     return nil
   }
@@ -213,7 +233,7 @@ actor MacSpeechEngine {
               text: fallbackText,
               segments: [seg],
               unstreamedTailText: fallbackText,
-              engineName: "\(route) (Parakeet warming)",
+              engineName: "\(route) (\(parakeetModelName) warming)",
               totalInferenceMS: ms
             )
           }
@@ -247,7 +267,7 @@ actor MacSpeechEngine {
           text: combined,
           segments: segments,
           unstreamedTailText: unstreamedTailText,
-          engineName: parakeetCPUOnly ? "Parakeet (CPU)" : "Parakeet",
+          engineName: parakeetCPUOnly ? "\(parakeetModelName) (CPU)" : parakeetModelName,
           totalInferenceMS: totalMS
         )
       }
@@ -315,9 +335,11 @@ actor MacSpeechEngine {
     if let existing = parakeetWarmTask {
       return try await existing.value
     }
-    guard let url = Self.modelDirectory(named: "parakeet") else {
-      throw EngineError.modelDirectoryMissing("parakeet")
+    guard let resolved = Self.primaryModelDirectory() else {
+      throw EngineError.modelDirectoryMissing("fluid-speech-pro")
     }
+    parakeetModelName = resolved.name
+    let url = resolved.url
     let cpu = parakeetCPUOnly
     let task = Task.detached(priority: .userInitiated) { () throws -> Parakeet in
       let loaded = try Parakeet(

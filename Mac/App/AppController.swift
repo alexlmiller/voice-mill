@@ -93,6 +93,7 @@ final class AppController {
 
   // Core subsystems
   let hotkeyMonitor = HotkeyMonitor()
+  let modelDownloader = MacModelDownloader()
   private let audioCapture = MacAudioCapture()
   private let speechEngine = MacSpeechEngine()
   private let textInserter = TextInserter()
@@ -155,6 +156,29 @@ final class AppController {
     hotkeyMonitor.start()
     ensurePillPanel()
     updatePillVisibility()
+
+    modelDownloader.onModelInstalled = { [weak self] id in
+      guard let self else { return }
+      self.refreshSystemStatus()
+      let matchesActive =
+        (id == .fluidSpeechPro && self.prefs.speechEngine == .parakeet)
+        || (id == .nemotron && self.prefs.speechEngine == .nemotron)
+      if matchesActive {
+        let engine = self.prefs.speechEngine
+        let unloadMins = self.prefs.idleUnloadMinutes
+        self.isSpeechModelWarming = true
+        self.isSpeechModelReady = false
+        Task.detached(priority: .userInitiated) { [speechEngine = self.speechEngine] in
+          await speechEngine.warm(engine: engine, idleUnloadMinutes: unloadMins)
+          let ready = await (engine == .parakeet ? speechEngine.isParakeetLoaded : speechEngine.isNemotronLoaded)
+          await MainActor.run { [weak self] in
+            self?.isSpeechModelWarming = false
+            self?.isSpeechModelReady = ready
+          }
+        }
+      }
+    }
+    modelDownloader.ensureDefaultModelIfNeeded()
 
     // Warm speech model, Edge ONNX, EnglishContext, FoundationModels, and Apple backup
     // CONCURRENTLY at launch so nothing serializes behind Core ML initialization.
@@ -758,8 +782,9 @@ final class AppController {
     fnKeyUsage = FnKeyUsage.currentSystemSetting()
     availableMics = AudioDeviceManager.inputDevices()
     foundationModelAvailable = AppleFoundationModelBackend().isAvailable
-    parakeetAvailable = MacSpeechEngine.modelDirectory(named: "parakeet") != nil
+    parakeetAvailable = MacSpeechEngine.primaryModelDirectory() != nil
     nemotronAvailable = MacSpeechEngine.modelDirectory(named: "nemotron") != nil
+    modelDownloader.refresh()
     launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
   }
 

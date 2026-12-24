@@ -7,8 +7,24 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_TAG = "models-v1"
 SPECS = [
-    ("parakeet", ROOT / "Tools/model.json", ROOT / ".build/models/parakeet"),
-    ("nemotron", ROOT / "Tools/nemotron.json", ROOT / ".build/models/nemotron"),
+    (
+        "parakeet",
+        ROOT / "Tools/model.json",
+        ROOT / ".build/models/parakeet",
+        "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve",
+    ),
+    (
+        "nemotron",
+        ROOT / "Tools/nemotron.json",
+        ROOT / ".build/models/nemotron",
+        "https://huggingface.co/mattt/nemotron-3.5-asr-streaming-0.6b-coreml/resolve",
+    ),
+    (
+        "fluid-speech-pro",
+        ROOT / "Tools/fluid-speech-pro.json",
+        ROOT / ".build/models/fluid-speech-pro",
+        "https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-coreml/resolve",
+    ),
 ]
 
 
@@ -37,7 +53,7 @@ def main() -> None:
     catalog_models = []
     checksum_lines = []
 
-    for model_id, manifest_path, source_dir in SPECS:
+    for model_id, manifest_path, source_dir, source_root in SPECS:
         manifest = json.loads(manifest_path.read_text())
         verify_directory(source_dir, manifest)
         revision = manifest["revision"]
@@ -68,6 +84,7 @@ def main() -> None:
             "archive": archive_name,
             "archiveSHA256": digest,
             "archiveBytes": size,
+            "sourceBaseURL": f"{source_root}/{revision}",
             "files": manifest["files"],
         })
         print(f"Packaged {archive_name}: {size / (1024 * 1024):.1f} MiB  sha256={digest}")

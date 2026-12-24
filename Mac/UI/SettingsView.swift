@@ -144,7 +144,7 @@ struct SettingsView: View {
   private var modelsAndFormattingSection: some View {
     Section {
       Picker("Speech engine", selection: $controller.prefs.speechEngine) {
-        Text("Parakeet (Highest accuracy · incremental)").tag(PreviewMode.parakeet)
+        Text("Fluid Speech Pro (Highest accuracy · 25 languages)").tag(PreviewMode.parakeet)
         Text("Nemotron (True streaming)").tag(PreviewMode.nemotron)
         if controller.appleSpeechInstalled || controller.prefs.speechEngine == .apple {
           Text("Apple SpeechAnalyzer").tag(PreviewMode.apple)
@@ -158,12 +158,8 @@ struct SettingsView: View {
         Text("Keep warm in memory").tag(0)
       }
 
-      LabeledContent("Parakeet 0.6B Core ML") {
-        statusBadge(available: controller.parakeetAvailable, ok: "Ready", bad: "Not bundled")
-      }
-      LabeledContent("Nemotron 0.6B Core ML") {
-        statusBadge(available: controller.nemotronAvailable, ok: "Ready", bad: "Not bundled")
-      }
+      modelRow(id: .fluidSpeechPro, title: "Fluid Speech Pro 0.6B Core ML")
+      modelRow(id: .nemotron, title: "Nemotron 0.6B Core ML")
       LabeledContent("Apple On-Device Formatter (FoundationModels)") {
         statusBadge(available: controller.foundationModelAvailable, ok: "Available", bad: "Unavailable (Edge fallback)")
       }
@@ -228,6 +224,60 @@ struct SettingsView: View {
       }
     } header: {
       Text("Privacy & Permissions")
+    }
+  }
+
+  private func modelRow(id: SpeechModelID, title: String) -> some View {
+    let state = controller.modelDownloader.state(for: id)
+    return VStack(alignment: .leading, spacing: 6) {
+      LabeledContent(title) {
+        switch state {
+        case .installed:
+          HStack(spacing: 8) {
+            statusBadge(available: true, ok: "Ready", bad: "")
+            if ModelStore.isDownloaded(id) {
+              Button("Remove", role: .destructive) {
+                controller.modelDownloader.remove(id)
+                controller.refreshSystemStatus()
+              }
+              .controlSize(.small)
+            }
+          }
+        case .notInstalled:
+          Button("Download") {
+            controller.modelDownloader.start(id)
+          }
+          .controlSize(.small)
+        case .downloading(_, _, _, _):
+          Button("Cancel") {
+            controller.modelDownloader.cancel(id)
+          }
+          .controlSize(.small)
+        case .verifying:
+          HStack(spacing: 6) {
+            ProgressView().controlSize(.small)
+            Text("Verifying SHA-256…")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
+        case .failed:
+          Button("Retry") {
+            controller.modelDownloader.start(id)
+          }
+          .controlSize(.small)
+        }
+      }
+      if case let .downloading(fraction, _, _, label) = state {
+        ProgressView(value: fraction)
+          .progressViewStyle(.linear)
+        Text(label)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      } else if case let .failed(message) = state {
+        Text(message)
+          .font(.caption)
+          .foregroundStyle(.orange)
+      }
     }
   }
 

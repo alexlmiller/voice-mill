@@ -10,13 +10,6 @@
 	<string>56</string>
 	<key>objects</key>
 	<dict>
-		<key>00F1DF67EE337947B9467D01</key>
-		<dict>
-			<key>fileRef</key>
-			<string>25F2B916877A8789AC08437A</string>
-			<key>isa</key>
-			<string>PBXBuildFile</string>
-		</dict>
 		<key>010B4F7D83F30BB128FB298D</key>
 		<dict>
 			<key>fileRef</key>
@@ -180,12 +173,11 @@
 			<array>
 				<string>35DEA9D826BB4B5305F399DD</string>
 				<string>19B91253F87E494623C74912</string>
+				<string>22B0DCECDBFD6BB8C46F2D14</string>
 				<string>3AA2F6283808B7765BD7852C</string>
 				<string>D896D12E3B36D96D0960C180</string>
 				<string>90053BAA1175E1BC5D47DC41</string>
 				<string>42708076E5B9D283B1CEDC2E</string>
-				<string>755BA7B38CEA591DF77C21A4</string>
-				<string>00F1DF67EE337947B9467D01</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
@@ -522,6 +514,13 @@
 			<key>name</key>
 			<string>Release</string>
 		</dict>
+		<key>22B0DCECDBFD6BB8C46F2D14</key>
+		<dict>
+			<key>fileRef</key>
+			<string>D7F4403ED399D57245B0372E</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>22C643845B7FC01461E30025</key>
 		<dict>
 			<key>isa</key>
@@ -551,17 +550,6 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
-		<key>25F2B916877A8789AC08437A</key>
-		<dict>
-			<key>isa</key>
-			<string>PBXFileReference</string>
-			<key>lastKnownFileType</key>
-			<string>folder</string>
-			<key>path</key>
-			<string>.build/models/nemotron</string>
-			<key>sourceTree</key>
-			<string>&lt;group&gt;</string>
-		</dict>
 		<key>2634A47CD9073BE98F5A9A84</key>
 		<dict>
 			<key>isa</key>
@@ -572,6 +560,13 @@
 			<string>Vendor/Swipe/SwipeTwinFacts.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
+		</dict>
+		<key>265D4E866429F8200D8A930E</key>
+		<dict>
+			<key>fileRef</key>
+			<string>736B053DC0465CCBE7DF4B1C</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>26D75FAB24118E124C7E0662</key>
 		<dict>
@@ -732,6 +727,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>2E894079649F8F016F489EE3</key>
+		<dict>
+			<key>fileRef</key>
+			<string>3339FC67905CA96AFCD520A1</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>2E9614D6101BB136F71E5666</key>
 		<dict>
 			<key>fileRef</key>
@@ -813,6 +815,17 @@
 			<string>sourcecode.swift</string>
 			<key>path</key>
 			<string>Vendor/Swipe/SwipeKeyVisits.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>3339FC67905CA96AFCD520A1</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Mac/Engine/MacModelDownloader.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
@@ -1869,6 +1882,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>69CD6064E48A17D070F9AC48</key>
+		<dict>
+			<key>fileRef</key>
+			<string>61898F5C4D418C771B2E107A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>6A501798551E98D615D8076E</key>
 		<dict>
 			<key>isa</key>
@@ -2073,13 +2093,6 @@
 		<dict>
 			<key>fileRef</key>
 			<string>44C5783D550071D5850F6E1D</string>
-			<key>isa</key>
-			<string>PBXBuildFile</string>
-		</dict>
-		<key>755BA7B38CEA591DF77C21A4</key>
-		<dict>
-			<key>fileRef</key>
-			<string>8D5D14BE937143B6D25682C5</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -2326,6 +2339,7 @@
 				<string>768D76118407D22952DD030E</string>
 				<string>2D95AB3B8F7A74A27A736E63</string>
 				<string>68FB6025139E996D5EBE779D</string>
+				<string>3339FC67905CA96AFCD520A1</string>
 				<string>1B3EBF6B2C44B1B3E20261EE</string>
 				<string>816AF58F9D8552627C18DA9A</string>
 				<string>60A91E86A809167E942FA01E</string>
@@ -2353,8 +2367,6 @@
 				<string>BD0B6285FC4885AFD1A31E6E</string>
 				<string>9CDF04F82A3AD36B3B1129B7</string>
 				<string>026ACCF56FD4DB6B78CEDADA</string>
-				<string>8D5D14BE937143B6D25682C5</string>
-				<string>25F2B916877A8789AC08437A</string>
 				<string>C61A3F9EA59C383DB95931F4</string>
 				<string>85F4CC63F91283312DD4651E</string>
 				<string>FBDC4F23F93125BBEEAE800C</string>
@@ -2594,17 +2606,6 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
-		<key>8D5D14BE937143B6D25682C5</key>
-		<dict>
-			<key>isa</key>
-			<string>PBXFileReference</string>
-			<key>lastKnownFileType</key>
-			<string>folder</string>
-			<key>path</key>
-			<string>.build/models/parakeet</string>
-			<key>sourceTree</key>
-			<string>&lt;group&gt;</string>
-		</dict>
 		<key>8DDAD727EFCE04C447212396</key>
 		<dict>
 			<key>isa</key>
@@ -2704,6 +2705,7 @@
 				<string>3755A0C7AFC2237E1EAB2CEC</string>
 				<string>B9D855A3FDC85394776579CA</string>
 				<string>9813FD402540D620A9B53544</string>
+				<string>2E894079649F8F016F489EE3</string>
 				<string>35DDB832414BD4ABECDF90C0</string>
 				<string>D3A1F225A5084DDFCC5F27C0</string>
 				<string>3822D7AAC28636544CDBB74F</string>
@@ -2734,6 +2736,8 @@
 				<string>0A1EB9574D406DFF5A8EFE62</string>
 				<string>7BB000593D5483BE89C3BA26</string>
 				<string>1AA2D6C0C1E4805CDC0DF621</string>
+				<string>69CD6064E48A17D070F9AC48</string>
+				<string>265D4E866429F8200D8A930E</string>
 				<string>DC9A92E754153EE27C65CBA3</string>
 				<string>BA896A4D8AD01D67E4B80562</string>
 				<string>683A37ECBA4A8F22349A1E2F</string>

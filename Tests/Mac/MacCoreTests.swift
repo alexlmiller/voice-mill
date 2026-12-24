@@ -313,6 +313,16 @@ func runFormattingPipelineTests() async {
       expandedSnippets: []
     )
     expectEqual(v6, .accepted("We should test this now."), "Faithful mode accepts punctuation/case only")
+
+    // Smart Clean rejects code fulfillment when the speaker dictated an imperative prompt
+    let v7 = FormattingGuard.validate(
+      input: "Write a Python script that deletes all temporary files in the build directory.",
+      proposal: "import os\nfor root, _, files in os.walk('build'): pass",
+      depth: .smartClean,
+      rules: [],
+      expandedSnippets: []
+    )
+    if case .rejected = v7 {} else { expect(false, "Guard must reject code generation on dictated prompt") }
   }
 
   // 6. Stage 4 Style & Cursor Polish
