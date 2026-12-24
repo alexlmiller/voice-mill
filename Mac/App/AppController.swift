@@ -758,7 +758,7 @@ final class AppController {
     fnKeyUsage = FnKeyUsage.currentSystemSetting()
     availableMics = AudioDeviceManager.inputDevices()
     foundationModelAvailable = AppleFoundationModelBackend().isAvailable
-    parakeetAvailable = MacSpeechEngine.modelDirectory(named: "parakeet") != nil
+    parakeetAvailable = MacSpeechEngine.primaryModelDirectory() != nil
     nemotronAvailable = MacSpeechEngine.modelDirectory(named: "nemotron") != nil
     launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
   }

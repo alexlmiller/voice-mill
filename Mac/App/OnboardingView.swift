@@ -97,7 +97,7 @@ struct OnboardingView: View {
         featureRow(
           symbol: "lock.shield",
           title: "100% On-Device",
-          detail: "Powered by Parakeet, Nemotron, Edge punctuation, and Apple's on-device language model."
+          detail: "Powered by Fluid Speech Pro, Nemotron, Edge punctuation, and Apple's on-device language model."
         )
       }
       .padding(16)

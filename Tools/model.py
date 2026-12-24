@@ -10,6 +10,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--fetch", action="store_true")
 parser.add_argument("--ipa", type=Path)
 parser.add_argument("--nemotron", action="store_true")
+parser.add_argument("--fluid", action="store_true")
 args = parser.parse_args()
 manifest = json.loads(Path("Tools/model.json").read_text())
 base = Path(".build/models/parakeet")
@@ -20,6 +21,11 @@ if args.nemotron:
     base = base.with_name("nemotron")
     source = "https://huggingface.co/mattt/nemotron-3.5-asr-streaming-0.6b-coreml/resolve/" + manifest["revision"]
     prefix = prefix.replace("parakeet/", "nemotron/")
+elif args.fluid:
+    manifest = json.loads(Path("Tools/fluid-speech-pro.json").read_text())
+    base = base.with_name("fluid-speech-pro")
+    source = "https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-coreml/resolve/" + manifest["revision"]
+    prefix = "VoiceMillMac.app/Contents/Resources/fluid-speech-pro/"
 archive = ZipFile(args.ipa) if args.ipa else None
 
 def digest(stream):

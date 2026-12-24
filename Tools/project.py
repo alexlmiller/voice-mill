@@ -160,7 +160,7 @@ for t in targets:
             ".build/formatter-macos/model.int8.onnx": "file",
             ".build/formatter-macos/bpe.vocab": "file",
             ".build/formatter-macos/FormatNotices.txt": "text",
-            ".build/models/parakeet": "folder",
+            ".build/models/fluid-speech-pro": "folder",
             ".build/models/nemotron": "folder",
         }
         frameworks = {

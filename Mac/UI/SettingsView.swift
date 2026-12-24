@@ -144,7 +144,7 @@ struct SettingsView: View {
   private var modelsAndFormattingSection: some View {
     Section {
       Picker("Speech engine", selection: $controller.prefs.speechEngine) {
-        Text("Parakeet (Highest accuracy · incremental)").tag(PreviewMode.parakeet)
+        Text("Fluid Speech Pro (Highest accuracy · 25 languages)").tag(PreviewMode.parakeet)
         Text("Nemotron (True streaming)").tag(PreviewMode.nemotron)
         if controller.appleSpeechInstalled || controller.prefs.speechEngine == .apple {
           Text("Apple SpeechAnalyzer").tag(PreviewMode.apple)
@@ -158,7 +158,7 @@ struct SettingsView: View {
         Text("Keep warm in memory").tag(0)
       }
 
-      LabeledContent("Parakeet 0.6B Core ML") {
+      LabeledContent("Fluid Speech Pro 0.6B Core ML") {
         statusBadge(available: controller.parakeetAvailable, ok: "Ready", bad: "Not bundled")
       }
       LabeledContent("Nemotron 0.6B Core ML") {

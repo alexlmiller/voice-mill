@@ -46,6 +46,7 @@ test: report-test
 model:
 	python3 Tools/model.py --fetch
 	python3 Tools/model.py --nemotron --fetch
+	python3 Tools/model.py --fluid --fetch
 package-models:
 	python3 -B Tools/package-models.py
 .PHONY: check-context
@@ -54,6 +55,7 @@ check-context:
 check: privacy-check check-context test input-test format-test mac-test
 	python3 Tools/model.py
 	python3 Tools/model.py --nemotron
+	python3 Tools/model.py --fluid
 	plutil -lint */Info.plist App/PrivacyInfo.xcprivacy */Shared.entitlements Tools/Export.plist VoiceMill.xcodeproj/project.pbxproj
 	$(MAKE) sim
 fixture:
