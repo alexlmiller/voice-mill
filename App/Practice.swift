@@ -120,7 +120,11 @@ struct PracticeView: View {
     guard mode == .speak else { return nil }
     switch prefs.speechEngine {
     case .nemotron: return models.state(for: .nemotron) == .installed ? nil : .nemotron
-    case .parakeet: return models.state(for: .parakeet) == .installed ? nil : .parakeet
+    case .parakeet:
+      let ready = models.state(for: .fluidSpeechMini) == .installed
+        || models.state(for: .fluidSpeechPro) == .installed
+        || models.state(for: .parakeet) == .installed
+      return ready ? nil : .fluidSpeechMini
     case .apple: return nil
     }
   }

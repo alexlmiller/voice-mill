@@ -22,6 +22,7 @@ actor TranscriptionRecognizer {
     idleTask = nil
     model?.unload()
     model = nil
+    loadedModelID = nil
     nemo = nil
   }
 
@@ -74,25 +75,30 @@ actor TranscriptionRecognizer {
   }
   func discard(_ id: String) { nemo?.discard(id) }
   private var cpu = false
+  private var loadedModelID: SpeechModelID?
   func prepare() throws -> Parakeet {
     idleTask?.cancel()
     nemo = nil
-    if let model {
+    guard
+      let resolved = ModelStore.preferredOfflineModel(bundle: resources ?? .main)
+    else { throw ParakeetError.modelNotFound }
+    if let model, loadedModelID == resolved.id {
       scheduleIdleUnload()
       return model
     }
-    guard
-      let url = ModelStore.modelDirectory(for: .parakeet, bundle: resources ?? .main)
-    else { throw ParakeetError.modelNotFound }
+    model?.unload()
+    model = nil
+    loadedModelID = nil
     let useCPU = cpu
     let loaded = try Parakeet(
-      fromModelURL: url,
+      fromModelURL: resolved.url,
       backendFactory: { try ParakeetCoreMLBackend(modelDirectoryURL: $0, cpuOnly: useCPU) })
     if Task.isCancelled {
       loaded.unload()
       throw CancellationError()
     }
     model = loaded
+    loadedModelID = resolved.id
     scheduleIdleUnload()
     return loaded
   }
@@ -133,7 +139,8 @@ actor TranscriptionRecognizer {
       if !words.isEmpty { parts.append(words) }
     }
     let text = parts.joined(separator: " ")
-    return ["status": "done", "text": text, "cpu": cpu ? "yes" : "no"]
+    let engineName = loadedModelID?.displayName ?? "Fluid Speech"
+    return ["status": "done", "text": text, "engine": engineName, "cpu": cpu ? "yes" : "no"]
   }
 }
 

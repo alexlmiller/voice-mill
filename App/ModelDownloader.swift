@@ -23,6 +23,7 @@ final class ModelDownloader: NSObject, ObservableObject {
   @Published private(set) var states: [SpeechModelID: ModelDownloadState] = [:]
 
   private var tasks: [SpeechModelID: URLSessionDownloadTask] = [:]
+  private var directTasks: [SpeechModelID: Task<Void, Never>] = [:]
   private var taskIDs: [Int: SpeechModelID] = [:]
   private var retriedFresh: Set<SpeechModelID> = []
   private var resumeBlobs: [SpeechModelID: Data] = [:]
@@ -67,13 +68,16 @@ final class ModelDownloader: NSObject, ObservableObject {
     }
   }
 
-  // Kick off the default Parakeet download automatically on first app open
-  // unless the user explicitly cancelled or removed it during this session.
+  // Kick off the default Fluid Speech Mini download automatically on first app open
+  // unless Fluid Speech Mini or Pro is already installed or explicitly cancelled/removed.
   func ensureDefaultModelIfNeeded() {
     refresh()
-    guard !suppressedAuto.contains(.parakeet) else { return }
-    if case .notInstalled = state(for: .parakeet) {
-      start(.parakeet)
+    guard !suppressedAuto.contains(.fluidSpeechMini) else { return }
+    if state(for: .fluidSpeechMini) == .installed || state(for: .fluidSpeechPro) == .installed {
+      return
+    }
+    if case .notInstalled = state(for: .fluidSpeechMini) {
+      start(.fluidSpeechMini)
     }
   }
 
@@ -87,10 +91,16 @@ final class ModelDownloader: NSObject, ObservableObject {
       return
     }
     if let existing = states[id], existing.isBusy { return }
-    guard let spec = ModelStore.spec(for: id),
-      let url = ModelStore.downloadURL(for: spec)
-    else {
+    guard let spec = ModelStore.spec(for: id) else {
       states[id] = .failed("Model catalog unavailable.")
+      return
+    }
+    guard let url = ModelStore.downloadURL(for: spec) else {
+      if ModelStore.directFileURLs(for: spec) != nil {
+        startDirectHuggingFaceDownload(id: id, spec: spec)
+      } else {
+        states[id] = .failed("Model catalog unavailable.")
+      }
       return
     }
     suppressedAuto.remove(id)
@@ -113,6 +123,7 @@ final class ModelDownloader: NSObject, ObservableObject {
   func cancel(_ id: SpeechModelID) {
     suppressedAuto.insert(id)
     retriedFresh.remove(id)
+    directTasks.removeValue(forKey: id)?.cancel()
     if let task = tasks.removeValue(forKey: id) {
       taskIDs.removeValue(forKey: task.taskIdentifier)
       clearDelegateProgress(task.taskIdentifier)
@@ -130,6 +141,7 @@ final class ModelDownloader: NSObject, ObservableObject {
     suppressedAuto.insert(id)
     retriedFresh.remove(id)
     resumeBlobs.removeValue(forKey: id)
+    directTasks.removeValue(forKey: id)?.cancel()
     if let task = tasks.removeValue(forKey: id) {
       taskIDs.removeValue(forKey: task.taskIdentifier)
       clearDelegateProgress(task.taskIdentifier)
@@ -191,6 +203,14 @@ final class ModelDownloader: NSObject, ObservableObject {
       // URLSession embeds inside resumeData or reuses across reconnects. If a
       // download fails with 401/403/410/416, discard any resume blob and restart
       // once from the canonical catalog URL.
+      if let spec = ModelStore.spec(for: id),
+        [403, 404, 410].contains(statusCode),
+        ModelStore.directFileURLs(for: spec) != nil
+      {
+        resumeBlobs.removeValue(forKey: id)
+        startDirectHuggingFaceDownload(id: id, spec: spec)
+        return
+      }
       if !retriedFresh.contains(id) && [401, 403, 410, 416].contains(statusCode) {
         retriedFresh.insert(id)
         resumeBlobs.removeValue(forKey: id)
@@ -221,6 +241,91 @@ final class ModelDownloader: NSObject, ObservableObject {
       } catch {
         let message = error.localizedDescription
         await MainActor.run { [weak self] in
+          self?.states[id] = .failed(message)
+          self?.endBackgroundProtectionIfIdle()
+        }
+      }
+    }
+  }
+
+  private func startDirectHuggingFaceDownload(id: SpeechModelID, spec: SpeechModelSpec) {
+    guard let files = ModelStore.directFileURLs(for: spec), !files.isEmpty else {
+      states[id] = .failed("Model download source unavailable.")
+      endBackgroundProtectionIfIdle()
+      return
+    }
+    suppressedAuto.remove(id)
+    beginBackgroundProtectionIfNeeded()
+    directTasks[id]?.cancel()
+    let estimatedTotal = max(spec.archiveBytes, 1)
+    states[id] = .downloading(fraction: 0, writtenBytes: 0, totalBytes: estimatedTotal)
+
+    directTasks[id] = Task { [weak self] in
+      let fm = FileManager.default
+      let staging = fm.temporaryDirectory
+        .appendingPathComponent("voicemill-hf-\(id.rawValue)-\(UUID().uuidString)", isDirectory: true)
+      defer { try? fm.removeItem(at: staging) }
+      do {
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        let config = URLSessionConfiguration.default
+        config.waitsForConnectivity = true
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 3600
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let directSession = URLSession(configuration: config)
+        defer { directSession.finishTasksAndInvalidate() }
+
+        var written: Int64 = 0
+        for (index, entry) in files.enumerated() {
+          try Task.checkCancellation()
+          let (tempFile, response) = try await directSession.download(from: entry.url)
+          if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            try? fm.removeItem(at: tempFile)
+            throw NSError(
+              domain: "VoiceMillModelDownload",
+              code: http.statusCode,
+              userInfo: [NSLocalizedDescriptionKey: "Hugging Face returned HTTP \(http.statusCode) for \(entry.relativePath)."]
+            )
+          }
+          let dest = staging.appendingPathComponent(entry.relativePath, isDirectory: false)
+          try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+          if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+          try fm.moveItem(at: tempFile, to: dest)
+          if let size = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.int64Value {
+            written += size
+          }
+          let total = max(estimatedTotal, written)
+          let byteFraction = Double(written) / Double(total)
+          let countFraction = Double(index + 1) / Double(files.count)
+          let fraction = min(0.99, max(byteFraction, countFraction * 0.15))
+          await MainActor.run { [weak self] in
+            self?.states[id] = .downloading(fraction: fraction, writtenBytes: written, totalBytes: total)
+          }
+        }
+        try Task.checkCancellation()
+        await MainActor.run { [weak self] in
+          self?.states[id] = .verifying
+        }
+        _ = try await Task.detached(priority: .userInitiated) {
+          try ModelInstaller.install(directory: staging, spec: spec)
+        }.value
+        await MainActor.run { [weak self] in
+          self?.directTasks.removeValue(forKey: id)
+          self?.retriedFresh.remove(id)
+          self?.states[id] = .installed
+          self?.endBackgroundProtectionIfIdle()
+        }
+      } catch is CancellationError {
+        await MainActor.run { [weak self] in
+          self?.directTasks.removeValue(forKey: id)
+          self?.states[id] = ModelStore.isInstalled(id) ? .installed : .notInstalled
+          self?.endBackgroundProtectionIfIdle()
+        }
+      } catch {
+        let message = error.localizedDescription
+        await MainActor.run { [weak self] in
+          self?.directTasks.removeValue(forKey: id)
           self?.states[id] = .failed(message)
           self?.endBackgroundProtectionIfIdle()
         }

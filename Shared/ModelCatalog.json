@@ -97,6 +97,40 @@
         "config.json": "b688c4d174c4fb043b368dad402ae91d4ae68cf2a53db42ff663340913c907db",
         "parakeet_vocab.json": "7ec60e05f1b24480736ec0eed40900f4626bce1fa9a60fd700ec7e2a59198735"
       }
+    },
+    {
+      "id": "fluid-speech-mini",
+      "revision": "d81c3160dfe5a5e1f8f7267164a07d30617a3a1a",
+      "archive": "fluid-speech-mini-d81c3160.aar",
+      "archiveSHA256": "a853d63c01f96a76e2e45d77fb48703017d3d0d88c128068a1e894af56718850",
+      "archiveBytes": 246510083,
+      "sourceBaseURL": "https://huggingface.co/FluidVoice-Labs/fluid-speech-mini-coreml/resolve/d81c3160dfe5a5e1f8f7267164a07d30617a3a1a",
+      "files": {
+        "Decoder.mlmodelc/analytics/coremldata.bin": "d4beee43a6eab29b2adcc298f2e8582e8fb79d5fe3aa9f1ab692ade681ca369d",
+        "Decoder.mlmodelc/coremldata.bin": "6094d06d05c1ca4599c7b13c9a4ca7c00826ee2396796cf3084ce602a9884468",
+        "Decoder.mlmodelc/metadata.json": "13fcb358af8b028703dc7f424fd149ce9524642de510f3d682b75d471b1a001d",
+        "Decoder.mlmodelc/model.mil": "4ccd8ecbc7eb59bed7ad38d471bf6b78ef52a24500bf64619c549ed45fbee4e9",
+        "Decoder.mlmodelc/weights/weight.bin": "d173e381488d07fd7648e2ccecbfb1bceff0457d75461550b26ba7fa2d23309a",
+        "Encoder.mlmodelc/analytics/coremldata.bin": "3a3caa2c6aec983d94a5659eff09a00f77077147ea6726b8ddfdf022f0238ce9",
+        "Encoder.mlmodelc/coremldata.bin": "494d8e2ce30b37bcdf494b3ba7ddf6e1bc921b9a59e369a9efd44d013ca3bf7d",
+        "Encoder.mlmodelc/metadata.json": "1a2229e2cc4c271e4876715c9e36aef18bc7287e35690022c7f3939d85260ea9",
+        "Encoder.mlmodelc/model.mil": "f96b7707936ea7ce5517c5b0f5c15cc634006bc58af1fe2587ac5979dd180343",
+        "Encoder.mlmodelc/weights/weight.bin": "cf0b61022de8c698984a8c7185c2d093fa744694621881ff062c46fee2546131",
+        "JointDecision.mlmodelc/analytics/coremldata.bin": "9e767d69e1092b27b28d9f236b9cbcded58ff3891e320cba7855e2c24e803d69",
+        "JointDecision.mlmodelc/coremldata.bin": "284b235c08cd4769202af017f854deace69c0209c29f2253a2073bb68d58d38d",
+        "JointDecision.mlmodelc/metadata.json": "fe1ce083f9ff57524926a92fc264b0cf7d88f3ba9852f7acf9f59dcdf427e01f",
+        "JointDecision.mlmodelc/model.mil": "1109ce72f6d014a6b99e49b41e83b3082d7555d74a6275838e7cbea42a6bd0ee",
+        "JointDecision.mlmodelc/weights/weight.bin": "f991f65979c1b3fee3db39a645aa87e6bef1a304ed1816d074b17479bea797fc",
+        "LICENSE": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+        "NOTICE": "05119420d65cf41d7434a83027c23f1360740d7e8c25d6b47263698ffe1f4c86",
+        "Preprocessor.mlmodelc/analytics/coremldata.bin": "c9beeb989c8d66f8be11df59bc6df277ec76cee404f6865b46243835ef562f6d",
+        "Preprocessor.mlmodelc/coremldata.bin": "dbde3f2300842c1fd51ef3ff948a0bcffe65ffd2dca10707f2509f32c1d65b1d",
+        "Preprocessor.mlmodelc/metadata.json": "2a98699e22d279dd37fa1d238aeb1c6db1df0d6fad687775324157689d8f3acf",
+        "Preprocessor.mlmodelc/model.mil": "4b8518a956450fec57f06c2a21bdffc26973f7f1fa6842fb38fe917f896b6b93",
+        "Preprocessor.mlmodelc/weights/weight.bin": "129b76e3aeafa8afa3ea76d995b964b145fe83700d579f6ff42c4c38fa0968ea",
+        "config.json": "5e6e1189fd8e9da59633b929a977c716d696b84aff6ab9b040423bc8b9c8b3be",
+        "parakeet_vocab.json": "7ec60e05f1b24480736ec0eed40900f4626bce1fa9a60fd700ec7e2a59198735"
+      }
     }
   ]
 }
