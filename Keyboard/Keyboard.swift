@@ -97,18 +97,21 @@ final class KeyboardViewController: UIInputViewController {
     // Keep live drafts inside the text field; never move text into the keyboard bar.
     // Once Parakeet rolls past its 14-second snapshot window, leave the inline draft
     // intact until Stop inserts the full recording.
-    guard !engine.rollingPreview else { return }
     if !matchesTarget(target) {
       failForChangedField()
       return
     }
+    guard !engine.rollingPreview else { return }
     draft.show(text, proxy: textDocumentProxy, target: target)
     if draft.active && firstDraftMS == nil { firstDraftMS = Self.ms(Date(), down) }
   }
   private func failForChangedField() {
-    let cleared = draft.active
-      && (textDocumentProxy.documentContextBeforeInput ?? "").isEmpty
+    let sameField = target.map { field == $0.field } ?? false
+    let emptyBox =
+      (textDocumentProxy.documentContextBeforeInput ?? "").isEmpty
       && (textDocumentProxy.documentContextAfterInput ?? "").isEmpty
+      && !textDocumentProxy.hasText
+    let cleared = emptyBox && (draft.active || sameField)
     fail(cleared ? "" : "Field changed · Retry", discard: cleared)
   }
   private func updateTryHandshake() {
@@ -1294,6 +1297,10 @@ final class KeyboardViewController: UIInputViewController {
   }
   private func stop() {
     guard request != nil, stopped == nil else { return }
+    if let anchor = target, !matchesTarget(anchor) {
+      failForChangedField()
+      return
+    }
     holding = false
     let end = Date()
     stopped = end
@@ -1370,7 +1377,7 @@ final class KeyboardViewController: UIInputViewController {
     var before = textDocumentProxy.documentContextBeforeInput ?? ""
     if draft.active {
       guard let original = draft.base(textDocumentProxy, target: anchor) else {
-        fail("Field changed · Retry")
+        failForChangedField()
         return
       }
       before = original

@@ -11,7 +11,13 @@ import Foundation
   var ignoresMark = false
   var mark = ""
   var writes = 0
+  var overrideHasText: Bool?
   var documentContextBeforeInput: String? { left + (exposesMark ? mark : "") }
+  var hasText: Bool {
+    overrideHasText
+      ?? (!left.isEmpty || !mark.isEmpty || !(documentContextAfterInput ?? "").isEmpty
+        || !(selectedText ?? "").isEmpty)
+  }
   func setMarkedText(_ text: String, selectedRange: NSRange) {
     precondition(selectedRange == NSRange(location: text.utf16.count, length: 0))
     writes += 1
@@ -71,6 +77,65 @@ import Foundation
       precondition(draft.base(p, target: edge) == nil)
       draft.end(p)
       precondition(p.writes == 1 && !draft.active)
+    }
+    // Real iOS UITextView / UITextField keeps markedText out of
+    // documentContextBeforeInput (exposesMark == false) while flipping
+    // hasText from false to true on setMarkedText and back to false on Send.
+    // base() must detect the hasText drop and refuse any subsequent show/insert.
+    do {
+      let p = UITextDocumentProxy()
+      p.left = ""
+      p.documentContextAfterInput = ""
+      p.exposesMark = false
+      let edge = Boundary(field: p.field, before: "", after: "")
+      let draft = InlineDraft()
+      draft.show("Sounds good see you then", proxy: p, target: edge)
+      precondition(p.hasText && (p.documentContextBeforeInput ?? "").isEmpty)
+      precondition(draft.base(p, target: edge) == "")
+      // Host Send clears the message box directly without unmarkText().
+      p.mark = ""
+      p.left = ""
+      precondition(!p.hasText)
+      precondition(draft.base(p, target: edge) == nil)
+      draft.show("Sounds good see you then bye", proxy: p, target: edge)
+      draft.end(p)
+      precondition(p.writes == 1 && p.mark.isEmpty && !draft.active)
+    }
+    // Async hasText update: host does not expose marked text and updates hasText
+    // after setMarkedText returns; once observed true, dropping to false means Send.
+    do {
+      let p = UITextDocumentProxy()
+      p.left = ""
+      p.documentContextAfterInput = ""
+      p.exposesMark = false
+      p.overrideHasText = false
+      let edge = Boundary(field: p.field, before: "", after: "")
+      let draft = InlineDraft()
+      draft.show("On my way", proxy: p, target: edge)
+      precondition(draft.base(p, target: edge) == "")
+      p.overrideHasText = true
+      precondition(draft.base(p, target: edge) == "")
+      p.overrideHasText = false
+      p.mark = ""
+      precondition(draft.base(p, target: edge) == nil)
+      draft.end(p)
+      precondition(p.writes == 1 && !draft.active)
+    }
+    // Empty-field host that ignores setMarkedText completely: hasText stays false,
+    // so dictation must still succeed at Stop without false Send detection.
+    do {
+      let p = UITextDocumentProxy()
+      p.left = ""
+      p.documentContextAfterInput = ""
+      p.exposesMark = false
+      p.ignoresMark = true
+      let edge = Boundary(field: p.field, before: "", after: "")
+      let draft = InlineDraft()
+      draft.show("On my way", proxy: p, target: edge)
+      precondition(!p.hasText)
+      precondition(draft.base(p, target: edge) == "")
+      draft.end(p)
+      precondition(p.writes == 2 && !draft.active)
     }
     // Long inline draft where host exposes only a trailing window of context.
     do {
