@@ -11,6 +11,7 @@ import Foundation
   private var priorBefore = ""
   private var anchor: Boundary?
   private var hostExposesDraft = false
+  private var hostObservedHasText = false
   private(set) var writing = false
   var active: Bool { anchor != nil }
   func base(_ p: UITextDocumentProxy, target: Boundary) -> String? {
@@ -21,6 +22,15 @@ import Foundation
     let left = p.documentContextBeforeInput ?? ""
     let after = p.documentContextAfterInput ?? ""
     if !shown.isEmpty {
+      if p.hasText {
+        hostObservedHasText = true
+      } else if hostObservedHasText {
+        // Real iOS UITextView/UITextField keeps markedText out of
+        // documentContextBeforeInput while reflecting it in hasText. Once the
+        // host has confirmed non-empty text for our active draft, hasText
+        // dropping back to false means the host sent or cleared the field.
+        return nil
+      }
       if left.hasSuffix(shown) {
         let prior = String(left.dropLast(shown.count))
         if Boundary(field: target.field, before: prior, after: after) == target {
@@ -64,6 +74,7 @@ import Foundation
     anchor = target
     shown = update
     write(shown, to: p, commit: false)
+    if p.hasText { hostObservedHasText = true }
     let left = p.documentContextBeforeInput ?? ""
     if left.hasSuffix(shown)
       || (!left.isEmpty && shown.count > left.count && left.count >= min(shown.count, 32)
@@ -78,6 +89,7 @@ import Foundation
       priorBefore = ""
       anchor = nil
       hostExposesDraft = false
+      hostObservedHasText = false
     }
     guard let anchor, base(p, target: anchor) != nil else { return }
     write("", to: p, commit: true)
