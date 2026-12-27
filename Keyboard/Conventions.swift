@@ -8,6 +8,10 @@ enum Conventions {
     " \n.,?!;:)]}\"”»".contains(key)
   }
 
+  static func isApostrophe(_ key: Character) -> Bool {
+    key == "'" || key == "’"
+  }
+
   static func upper(_ text: String, mode: LetterCase) -> Bool {
     if mode == .off { return false }
     if mode == .all { return true }

@@ -58,6 +58,7 @@ struct PracticeView: View {
   @Environment(\.scenePhase) private var phase
   @ObservedObject private var models = ModelDownloader.shared
   @State private var book = PracticeBook()
+  @State private var spatialProfiles = SpatialProfiles()
   @State private var round: PracticeRound?
   @State private var next: PracticeRound?
   @State private var layout: TypingLayout?
@@ -106,6 +107,7 @@ struct PracticeView: View {
           prefs.layoutBias = nil
           prefs.layoutBiasDisabled = nil
           Vault.save(Vault.spatial, SpatialProfiles())
+          spatialProfiles = SpatialProfiles()
         } else {
           problem = true
         }
@@ -249,28 +251,44 @@ struct PracticeView: View {
 
       if mode == .type, let layout {
         let patterns = book.patterns(for: layout)
-        let calibrated = prefs.patterns(for: layout) != nil
+        let spatial = spatialProfiles.profile(for: layout)
+        let activeRegions = spatial?.regions.values.filter { $0.n >= 3 }.count ?? 0
+        let hasSpatial = activeRegions > 0
+        let legacyEnabled = prefs.patterns(for: layout) != nil
+        let disabled = prefs.layoutBiasDisabled?[layout.rawValue] == true
+        let hasData = hasSpatial || !patterns.boosts.isEmpty || legacyEnabled
+        let adapting = !disabled && (hasSpatial || legacyEnabled)
         Section("Personalization") {
           Toggle(
             "Adapt to my typing",
             isOn: Binding(
-              get: { calibrated },
+              get: { adapting },
               set: { on in
                 if on {
                   prefs.layoutBiasDisabled?[layout.rawValue] = nil
-                  prefs.setPatterns(patterns.boosts, for: layout)
+                  if !patterns.boosts.isEmpty {
+                    prefs.setPatterns(patterns.boosts, for: layout)
+                  }
                 } else {
-                  var disabled = prefs.layoutBiasDisabled ?? [:]
-                  disabled[layout.rawValue] = true
-                  prefs.layoutBiasDisabled = disabled
+                  var map = prefs.layoutBiasDisabled ?? [:]
+                  map[layout.rawValue] = true
+                  prefs.layoutBiasDisabled = map
                   prefs.setPatterns(nil, for: layout)
                 }
               })
-          ).disabled(!calibrated && patterns.boosts.isEmpty)
-          if patterns.recurring.isEmpty {
+          ).disabled(!adapting && !hasData)
+          if hasSpatial {
             LabeledContent(
-              "Learned key patterns",
-              value: patterns.count > 0 ? "None needed" : "Not calibrated")
+              "Spatial touch profile",
+              value: adapting ? "\(activeRegions)/\(SpatialProfile.regionKeys.count) regions" : "Paused"
+            ).monospacedDigit()
+          }
+          if patterns.recurring.isEmpty {
+            if !hasSpatial {
+              LabeledContent(
+                "Learned key patterns",
+                value: patterns.count > 0 ? "None needed" : "Not calibrated")
+            }
           } else {
             ForEach(patterns.recurring.prefix(5), id: \.code) { pair in
               LabeledContent(label(pair.code), value: "\(pair.hits)×").monospacedDigit()
@@ -359,6 +377,7 @@ struct PracticeView: View {
     book = history
     book.scores.removeAll { !PracticeRound.prompts.indices.contains($0.index) }
     book.prepareProfiles()
+    spatialProfiles = Vault.read(Vault.spatial, initial: SpatialProfiles()) ?? SpatialProfiles()
     plan()
   }
   private func plan() {
@@ -393,7 +412,9 @@ struct PracticeView: View {
       if let groups = score.signals?.tapGroups, !groups.isEmpty {
         var profiles = Vault.read(Vault.spatial, initial: SpatialProfiles()) ?? SpatialProfiles()
         profiles.merge(groups, for: layout)
-        Vault.save(Vault.spatial, profiles)
+        if Vault.save(Vault.spatial, profiles) {
+          spatialProfiles = profiles
+        }
       }
     }
     return true

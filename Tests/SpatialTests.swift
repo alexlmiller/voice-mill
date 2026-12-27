@@ -277,6 +277,55 @@ import Foundation
     expect(mergeOut == "call me tomorrow morning", "Extra-space merge failed: '\(mergeOut)'")
     let merge2 = decode("let us work to gether", points: centeredPoints(for: "let us work to gether", in: boxes), online: true)
     expect(merge2 == "let us work together", "Extra-space merge 2 failed: '\(merge2)'")
+    for (raw, want) in [
+      ("do it with out me", "do it without me"),
+      ("see you to day", "see you today"),
+      ("i got every thing ready", "I got everything ready"),
+      ("we left early be cause it rained", "we left early because it rained"),
+      ("she walked in to the room", "she walked into the room"),
+      ("i can not believe it", "I cannot believe it"),
+    ] {
+      let out = decode(raw, points: centeredPoints(for: raw, in: boxes), online: true)
+      expect(out == want, "Real-word extra-space merge failed: '\(raw)' -> '\(out)'")
+    }
+    for keep in ["from day to day", "it may be late", "she works every day", "log in to the app"] {
+      let out = decode(keep, points: centeredPoints(for: keep, in: boxes), online: true)
+      expect(out == keep, "Real-word merge false positive: '\(keep)' -> '\(out)'")
+    }
+    // Ambiguous contractions without double penalty + literal controls.
+    for (raw, want) in [
+      ("were going to be late", "we're going to be late"),
+      ("well see you tomorrow", "we'll see you tomorrow"),
+      ("shed love to come", "she'd love to come"),
+      ("shell be here soon", "she'll be here soon"),
+    ] {
+      let out = decode(raw, points: centeredPoints(for: raw, in: boxes), online: true)
+      expect(out == want, "Ambiguous contraction failed: '\(raw)' -> '\(out)'")
+    }
+    for ctrl in ["she was ill", "they were here", "well done", "its own"] {
+      let out = decode(ctrl, points: centeredPoints(for: ctrl, in: boxes), online: true)
+      expect(out == ctrl, "Ambiguous contraction control broke: '\(ctrl)' -> '\(out)'")
+    }
+    // Known-word edit-distance-1 structural edits + manual Shift non-word fixes.
+    for (raw, want) in [
+      ("i came form work today", "I came from work today"),
+      ("please open he door", "please open the door"),
+      ("it is to late now", "it is too late now"),
+      ("let me now when you arrive", "let me know when you arrive"),
+      ("i'm ready and i’ll be there", "I'm ready and I’ll be there"),
+    ] {
+      let out = decode(raw, points: centeredPoints(for: raw, in: boxes), online: true)
+      expect(out == want, "Structural/apostrophe fix failed: '\(raw)' -> '\(out)'")
+    }
+    // Expired 50 ms deadline degrades gracefully inside live methods.
+    words.withPracticeLexicon { table, names in
+      let expired = SpatialDecoder(
+        table: table, context: context, names: names, config: .jointMerge,
+        deadline: ProcessInfo.processInfo.systemUptime - 0.001)
+      let taps = expired.tapCosts(for: "teh", points: centeredPoints(for: "teh", in: boxes), grid: grid)
+      let opts = expired.shortlist("teh", taps: taps, left: ["in"])
+      expect(opts.count == 1 && opts[0].isLiteral, "Expired shortlist must return literal only")
+    }
 
     // Space-graze split ("the greenbshirt", "i hatebbaking pies", "rapidlybrunning short").
     for (raw, want) in [
