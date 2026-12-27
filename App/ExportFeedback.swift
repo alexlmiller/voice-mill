@@ -30,6 +30,47 @@ struct ExportVoiceMillFeedback: AppIntent {
   }
 }
 
+struct ExportVoiceMillTypingTraces: AppIntent {
+  static var title: LocalizedStringResource = "Export Voice Mill Typing Traces"
+  static var description = IntentDescription(
+    "Exports encrypted failure-only typing traces for offline decoder replay."
+  )
+  static var supportedModes: IntentModes { .background }
+  static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
+  static var isDiscoverable: Bool { true }
+
+  @Parameter(title: "Clear After Export", default: false)
+  var clearAfterExport: Bool
+
+  func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
+    let data: Data
+    do {
+      data = try PersonalTypingTraceStore.export(clear: clearAfterExport)
+    } catch ReportError.disabled {
+      throw ExportIssue.disabled
+    } catch {
+      throw ExportIssue.unavailable
+    }
+    return .result(
+      value: IntentFile(
+        data: data,
+        filename: PersonalTypingTraceStore.exportFilename,
+        type: .data
+      )
+    )
+  }
+
+  enum ExportIssue: LocalizedError {
+    case disabled, unavailable
+    var errorDescription: String? {
+      switch self {
+      case .disabled: return "Enable personal typing traces in Voice Mill’s Advanced settings."
+      case .unavailable: return "Unlock this iPhone once after restarting, then try again."
+      }
+    }
+  }
+}
+
 #if DEBUG && targetEnvironment(simulator)
   extension ExportVoiceMillFeedback {
     @MainActor static func probe() async {

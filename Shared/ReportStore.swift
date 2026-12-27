@@ -66,6 +66,69 @@ enum ReportStore {
       Vault.save(slot(day), page)
     else { throw ReportError.unavailable }
   }
+  // Zero-text typing metrics recorded into BuildStats keyed by TypingLayout rawValue.
+  static func recordTyping(
+    day: Int = ReviewCalendar.day(), build: Int, layout: String?,
+    _ change: (inout TypingStats) -> Void
+  ) throws {
+    try record(day: day, build: build) { row in
+      row.withTyping(layout: layout, change: change)
+    }
+  }
+  static func recordTypingBatch(
+    day: Int = ReviewCalendar.day(), build: Int, deltas: [String: TypingStats]
+  ) throws {
+    let nonEmpty = deltas.filter { $0.value != TypingStats() }
+    guard !nonEmpty.isEmpty else { return }
+    try record(day: day, build: build) { row in
+      for (layout, delta) in nonEmpty {
+        row.withTyping(layout: layout) { $0.merge(delta) }
+      }
+    }
+  }
+  static func recordTypingCommit(
+    day: Int = ReviewCalendar.day(), build: Int, layout: String?,
+    correction: TypingCorrectionKind = .none
+  ) throws {
+    try recordTyping(day: day, build: build, layout: layout) {
+      $0.recordCommit(correction: correction)
+    }
+  }
+  static func recordTypingUndo(
+    day: Int = ReviewCalendar.day(), build: Int, layout: String?, viaChip: Bool
+  ) throws {
+    try recordTyping(day: day, build: build, layout: layout) {
+      $0.recordUndo(viaChip: viaChip)
+    }
+  }
+  static func recordTypingPostSpaceRetype(
+    day: Int = ReviewCalendar.day(), build: Int, layout: String?
+  ) throws {
+    try recordTyping(day: day, build: build, layout: layout) {
+      $0.recordPostSpaceRetype()
+    }
+  }
+  static func recordTypingMidWordDelete(
+    day: Int = ReviewCalendar.day(), build: Int, layout: String?
+  ) throws {
+    try recordTyping(day: day, build: build, layout: layout) {
+      $0.recordMidWordDelete()
+    }
+  }
+  static func recordTypingBarChipPick(
+    day: Int = ReviewCalendar.day(), build: Int, layout: String?
+  ) throws {
+    try recordTyping(day: day, build: build, layout: layout) {
+      $0.recordBarChipPick()
+    }
+  }
+  static func recordTypingSwipeAltPick(
+    day: Int = ReviewCalendar.day(), build: Int, layout: String?
+  ) throws {
+    try recordTyping(day: day, build: build, layout: layout) {
+      $0.recordSwipeAltPick()
+    }
+  }
   // Can run without reading the unlocked-only settings, keyboard state or day.
   static func export(now: Date = Date()) throws -> Data {
     guard available else { throw ReportError.disabled }
