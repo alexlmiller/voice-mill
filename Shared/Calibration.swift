@@ -1674,9 +1674,9 @@ final class PracticeTrace {
       speech = PracticeSpeech(recognized: original, cleaned: cleaned)
     }
     if let code = route?.components(separatedBy: " · ").first,
-      ["CPU", "Apple", "Apple Dictation", "Parakeet", "Nemotron", "retry"].contains(code)
+      ["CPU", "Apple", "Apple Dictation", "Parakeet", "Fluid Speech", "Fluid Speech Mini", "Fluid Speech Pro", "Nemotron", "retry"].contains(code)
     {
-      signals.engine = code == "retry" ? "Parakeet" : code
+      signals.engine = code == "retry" ? "Fluid Speech" : code
     } else {
       signals.engine = nil
     }

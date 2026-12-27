@@ -84,11 +84,11 @@ import Foundation
 
   private func reading(_ result: SpeechResult, streaming: Bool) -> Reading {
     let elapsed = max(0, Int(((ProcessInfo.processInfo.systemUptime - stopped) * 1000).rounded()))
-    // The AU only sets engine=Nemotron for an actual stream. Parakeet can
-    // retry a broken channel or execute on the CPU without changing models.
+    // The AU only sets engine=Nemotron for an actual stream. Fluid Speech (or legacy
+    // Parakeet) can retry a broken channel or execute on the CPU without changing models.
     let route = result.route
     let valid = streaming ? route == "Nemotron" :
-      (route == "Parakeet" || route == "CPU" || route.hasPrefix("retry · "))
+      (ModelStore.offlineEngineNames.contains(route) || route == "CPU" || route.hasPrefix("retry · "))
     guard valid, let text = result.text, !text.isEmpty else {
       return Reading(transcript: nil, afterStopMS: nil, modelMS: nil,
                      status: route == "timeout" ? "Timed out" : result.text == "" ? "No words" : "Engine unavailable")
@@ -110,8 +110,9 @@ import Foundation
     let id = generation
     defer { if generation == id { progress = nil } }
     do {
+      let offlineTitle = ModelStore.preferredOfflineModel()?.id.displayName ?? "Fluid Speech"
       let first = try await ComparisonReport.Result.process(parakeet, rules: rules, experiment: experiment) { method in
-        if self.generation == id { self.progress = "Parakeet · " + method.title }
+        if self.generation == id { self.progress = offlineTitle + " · " + method.title }
       }
       guard generation == id, !Task.isCancelled else { return }
       let second = try await ComparisonReport.Result.process(

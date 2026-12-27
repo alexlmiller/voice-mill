@@ -1104,6 +1104,25 @@ struct Words: Sendable {
     }
   }
 
+  // Returns true when `word` is already in the bundled English lexicon or curated
+  // contraction/typo map, so personal learning only retains genuine OOV words.
+  // All-caps acronyms (e.g. ZFS, JMAP, API) are preserved as personal tokens.
+  func isDictionaryWord(_ word: String) -> Bool {
+    if word.count >= 2 && word == word.uppercased() { return false }
+    let lower = word.lowercased()
+    guard (1...26).contains(lower.utf8.count),
+      lower.utf8.allSatisfy({ $0 >= 97 && $0 <= 122 })
+    else { return false }
+    if Self.usual[lower] != nil || Self.weekdays.contains(lower) { return true }
+    let bytes = Array(lower.utf8)
+    let freq = decoder.lexicon.withTables { $0.spellingFrequency(of: bytes) ?? 0 }
+    if freq >= 55 { return true }
+    if freq > 0, let ctx = EnglishContext.bundled, ctx.unigramLogCount(lower) != nil {
+      return true
+    }
+    return false
+  }
+
   func personalNameRepair(_ typed: String, automaticInitial: Bool) -> String? {
     guard !explicitNames.isEmpty else { return nil }
     let lower = typed.lowercased()

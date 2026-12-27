@@ -19,9 +19,14 @@ def configured_app():
     return "org.example.voicemill"
 
 APP = configured_app()
-CACHES = ("dd", "mac-cache")
-TESTS = ("check", "conventions", "drafts", "model-input", "model-store-tests", "practice", "report-tests",
-         "routing-tests", "format-tests", "mac-tests", "taps", "voice-tests", "words", "touch", "shadow", "spatial", "context-slips")
+PRESERVED = ("formatter", "formatter-macos", "models")
+CACHES = ("dd", "mac-cache", "English", "export", "duo-export",
+          "VoiceMill.xcarchive", "VoiceMillMac.xcarchive", "model-releases")
+DISPOSABLE_FILES = ("TestFlight.plist",)
+TESTS = ("check", "conventions", "drafts", "lifecycle-tests", "model-input", "model-store-tests",
+         "practice", "report-tests", "routing-tests", "format-tests", "mac-tests", "taps",
+         "voice-tests", "words", "touch", "shadow", "spatial", "context-slips")
+LAB_PREFIXES = ("decoder-", "format-")
 
 
 def local(path):
@@ -69,29 +74,62 @@ def releases(root, channel):
         yield int(version), verified, ipa, app
 
 
-def plan(root):
-    for name in CACHES + TESTS:
+def versioned_dirs(root, prefix):
+    for directory in sorted(root.glob(prefix + "*")):
+        match = re.fullmatch(re.escape(prefix) + r"([1-9][0-9]*)", directory.name)
+        if match and local(directory) and directory.is_dir():
+            yield int(match[1]), directory
+
+
+def plan(root, include_all=False):
+    for name in CACHES:
         path = root / name
-        if local(path) and (path.is_dir() if name in CACHES else path.is_file()):
+        if local(path) and path.is_dir():
             yield path
+    for name in DISPOSABLE_FILES + TESTS:
+        path = root / name
+        if local(path) and path.is_file():
+            yield path
+    for prefix in LAB_PREFIXES:
+        for _, directory in versioned_dirs(root, prefix):
+            yield directory
+    if include_all:
+        for channel in ("duo", "testflight"):
+            for _, directory in versioned_dirs(root, channel + "-"):
+                yield directory
+        for name in PRESERVED:
+            path = root / name
+            if local(path) and path.is_dir():
+                yield path
+        return
     for channel, keep in [("duo", 2), ("testflight", 1)]:
         builds = sorted(releases(root, channel), reverse=True)
         good = [n for n, verified, _, _ in builds if verified]
-        if len(good) < keep:
-            continue
-        for number, _, ipa, app in builds:
-            if number < good[keep - 1]:
-                if channel == "duo":
-                    if (ipa.parents[1] / "symbols").exists():
-                        continue
-                    yield app
-                yield ipa
+        if len(good) >= keep:
+            for number, _, ipa, app in builds:
+                if number < good[keep - 1]:
+                    if channel == "duo":
+                        if (ipa.parents[1] / "symbols").exists():
+                            continue
+                        yield app
+                    yield ipa
+        all_dirs = sorted(versioned_dirs(root, channel + "-"), reverse=True)
+        if len(all_dirs) > 1:
+            newest = all_dirs[0][0]
+            receipt_rel = "duo/verified.json" if channel == "duo" else "upload.json"
+            for number, directory in all_dirs:
+                if number >= newest:
+                    continue
+                if (directory / receipt_rel).exists() or (directory / "symbols").exists():
+                    continue
+                yield directory
 
 
-def cleanup(root, apply):
+def cleanup(root, apply, include_all=False):
     # Validate both sets before removing anything. Preserve dSYMs, receipts,
-    # reports, signing settings, models and the complete TestFlight archives.
-    paths = list(plan(root))
+    # reports, signing settings, models, formatter runtimes and retained
+    # TestFlight archives unless --all is explicitly passed.
+    paths = list(plan(root, include_all=include_all))
     for path in paths:
         print("Removing" if apply else "Would remove", path.relative_to(root))
         if apply and local(path):
@@ -107,5 +145,11 @@ def cleanup(root, apply):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument(
+        "--all",
+        dest="include_all",
+        action="store_true",
+        help="Also remove cached formatter runtimes, downloaded models, and retained release directories",
+    )
     args = parser.parse_args()
-    cleanup(Path(__file__).resolve().parents[1] / ".build", args.apply)
+    cleanup(Path(__file__).resolve().parents[1] / ".build", args.apply, include_all=args.include_all)

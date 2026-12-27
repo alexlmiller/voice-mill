@@ -80,19 +80,27 @@ enum ModelStore {
 
   static func downloadURL(for spec: SpeechModelSpec, bundle: Bundle = .main) -> URL? {
     #if DEBUG && targetEnvironment(simulator)
-      if let env = ProcessInfo.processInfo.environment["VOICEMILL_MODEL_BASE_URL"],
-        !env.isEmpty
+      if let env = ProcessInfo.processInfo.environment["VOICEMILL_MODEL_BASE_URL"]?
+        .trimmingCharacters(in: .whitespacesAndNewlines),
+        let url = resolvedArchiveURL(base: env, archive: spec.archive)
       {
-        let trimmed = env.hasSuffix("/") ? String(env.dropLast()) : env
-        return URL(string: trimmed + "/" + spec.archive)
+        return url
       }
     #endif
     guard let configured = (bundle.object(forInfoDictionaryKey: "VoiceMillModelBaseURL") as? String)?
-      .trimmingCharacters(in: .whitespacesAndNewlines),
-      !configured.isEmpty
+      .trimmingCharacters(in: .whitespacesAndNewlines)
     else { return nil }
-    let trimmed = configured.hasSuffix("/") ? String(configured.dropLast()) : configured
-    return URL(string: trimmed + "/" + spec.archive)
+    return resolvedArchiveURL(base: configured, archive: spec.archive)
+  }
+
+  private static func resolvedArchiveURL(base: String, archive: String) -> URL? {
+    guard !base.isEmpty, !base.contains("$(") else { return nil }
+    let trimmed = base.hasSuffix("/") ? String(base.dropLast()) : base
+    guard let url = URL(string: trimmed + "/" + archive),
+      let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+      let host = url.host, !host.isEmpty
+    else { return nil }
+    return url
   }
 
   /// Direct per-file download URLs (e.g. pinned Hugging Face commit URLs) used when no
@@ -170,12 +178,51 @@ enum ModelStore {
     return nil
   }
 
+  static let preferredOfflineModelFileName = ".preferred-offline-model"
+  static let offlineModelIDs: [SpeechModelID] = [.fluidSpeechPro, .fluidSpeechMini, .parakeet]
+
+  static var offlineEngineNames: Set<String> {
+    Set(offlineModelIDs.map(\.displayName) + ["Fluid Speech"])
+  }
+
+  static func preferredOfflineModelChoice(
+    bundle: Bundle = .main, overrideRoot: URL? = nil
+  ) -> SpeechModelID? {
+    guard let root = modelsRoot(bundle: bundle, overrideRoot: overrideRoot) else { return nil }
+    let file = root.appendingPathComponent(preferredOfflineModelFileName)
+    guard let raw = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let id = SpeechModelID(rawValue: trimmed), offlineModelIDs.contains(id) else {
+      return nil
+    }
+    return id
+  }
+
+  static func setPreferredOfflineModel(
+    _ id: SpeechModelID?, bundle: Bundle = .main, overrideRoot: URL? = nil
+  ) {
+    guard let root = modelsRoot(bundle: bundle, overrideRoot: overrideRoot) else { return }
+    let file = root.appendingPathComponent(preferredOfflineModelFileName)
+    let fm = FileManager.default
+    guard let id, offlineModelIDs.contains(id) else {
+      try? fm.removeItem(at: file)
+      return
+    }
+    try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+    try? Data(id.rawValue.utf8).write(to: file, options: .atomic)
+  }
+
   /// Resolves the highest-priority installed offline FastConformer-TDT model:
-  /// Fluid Speech Pro (if user opted in) → Fluid Speech Mini (default) → legacy Parakeet.
+  /// user preference (if installed) → Fluid Speech Pro → Fluid Speech Mini (default) → legacy Parakeet.
   static func preferredOfflineModel(
     bundle: Bundle = .main, overrideRoot: URL? = nil
   ) -> (id: SpeechModelID, url: URL)? {
-    for id in [SpeechModelID.fluidSpeechPro, .fluidSpeechMini, .parakeet] {
+    var order = offlineModelIDs
+    if let preferred = preferredOfflineModelChoice(bundle: bundle, overrideRoot: overrideRoot) {
+      order.removeAll { $0 == preferred }
+      order.insert(preferred, at: 0)
+    }
+    for id in order {
       if let url = modelDirectory(for: id, bundle: bundle, overrideRoot: overrideRoot) {
         return (id, url)
       }
@@ -215,6 +262,27 @@ enum ModelStore {
     return total
   }
 
+  static func onDiskBytes(
+    for id: SpeechModelID, bundle: Bundle = .main, overrideRoot: URL? = nil
+  ) -> Int64? {
+    guard let root = modelsRoot(bundle: bundle, overrideRoot: overrideRoot) else { return nil }
+    let dir = root.appendingPathComponent(id.rawValue, isDirectory: true)
+    let fm = FileManager.default
+    guard fm.fileExists(atPath: dir.path),
+      let enumerator = fm.enumerator(
+        at: dir, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey])
+    else { return nil }
+    var total: Int64 = 0
+    for case let url as URL in enumerator {
+      if let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+        values.isRegularFile == true, let size = values.fileSize
+      {
+        total += Int64(size)
+      }
+    }
+    return total > 0 ? total : nil
+  }
+
   static func remove(
     _ id: SpeechModelID, bundle: Bundle = .main, overrideRoot: URL? = nil
   ) throws {
@@ -222,6 +290,9 @@ enum ModelStore {
     let modelRoot = root.appendingPathComponent(id.rawValue, isDirectory: true)
     if FileManager.default.fileExists(atPath: modelRoot.path) {
       try FileManager.default.removeItem(at: modelRoot)
+    }
+    if preferredOfflineModelChoice(bundle: bundle, overrideRoot: overrideRoot) == id {
+      setPreferredOfflineModel(nil, bundle: bundle, overrideRoot: overrideRoot)
     }
   }
 }

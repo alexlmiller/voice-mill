@@ -51,13 +51,19 @@ extension Latency {
 struct Analysis {
   var counts = [String: Int]()
   var timings = [String: Latency]()
+  var typingTotal = TypingStats()
+  var typingByLayout = [String: TypingStats]()
   mutating func count(_ name: String, _ number: Int) throws {
     guard (0...10_000_000).contains(number) else { throw ReportError.invalid }
     counts[name, default: 0] += number
   }
+  private func validate(_ number: Int) throws {
+    guard (0...10_000_000).contains(number) else { throw ReportError.invalid }
+  }
   mutating func add(_ row: BuildStats) throws {
     guard row.build > 0, row.build < 1_000_000, row.ratings.count == 7,
-      row.engines.count <= Engine.allCases.count
+      row.engines.count <= Engine.allCases.count,
+      row.typing.count <= BuildStats.allowedTypingLayouts.count
     else { throw ReportError.invalid }
     for (key, v) in [
       "attempts": row.attempts, "failed": row.failures, "discarded": row.discarded,
@@ -93,6 +99,44 @@ struct Analysis {
       try timings[key + ".stop", default: Latency()].include(item.finish)
       try timings["stop", default: Latency()].include(item.finish)
     }
+    for (layout, stats) in row.typing {
+      guard BuildStats.allowedTypingLayouts.contains(layout) else { throw ReportError.invalid }
+      for n in [
+        stats.wordsCommitted, stats.autocorrects.spelling, stats.autocorrects.realWord,
+        stats.autocorrects.contraction, stats.autocorrects.split, stats.autocorrects.merge,
+        stats.autocorrects.lookahead, stats.undosBackspace, stats.undosChip,
+        stats.postSpaceRetypes, stats.midWordDeletes, stats.barChipPicks, stats.swipeAltPicks,
+      ] {
+        try validate(n)
+      }
+      typingTotal.merge(stats)
+      typingByLayout[layout, default: TypingStats()].merge(stats)
+    }
+  }
+  private func typingSummary(_ stats: TypingStats) -> [String: Any] {
+    let undoRate = (stats.undoRate * 10000).rounded() / 10000
+    let retypeRate = (stats.retypeRate * 10000).rounded() / 10000
+    return [
+      "wordsCommitted": stats.wordsCommitted,
+      "totalAutocorrects": stats.totalAutocorrects,
+      "autocorrects": [
+        "spelling": stats.autocorrects.spelling,
+        "realWord": stats.autocorrects.realWord,
+        "contraction": stats.autocorrects.contraction,
+        "split": stats.autocorrects.split,
+        "merge": stats.autocorrects.merge,
+        "lookahead": stats.autocorrects.lookahead,
+      ],
+      "undosBackspace": stats.undosBackspace,
+      "undosChip": stats.undosChip,
+      "totalUndos": stats.totalUndos,
+      "postSpaceRetypes": stats.postSpaceRetypes,
+      "midWordDeletes": stats.midWordDeletes,
+      "barChipPicks": stats.barChipPicks,
+      "swipeAltPicks": stats.swipeAltPicks,
+      "undoRate": undoRate,
+      "retypeRate": retypeRate,
+    ]
   }
   var summary: [String: Any] {
     var c = counts.filter { $0.value > 0 }
@@ -102,7 +146,20 @@ struct Analysis {
     c["unverifiedOrPending"] = max(
       0, (counts["attempts"] ?? 0) - observed - (counts["failed"] ?? 0) - (counts["discarded"] ?? 0)
     )
-    return ["counts": c, "ms": timings.filter { $0.value.count > 0 }.mapValues(\.summary)]
+    var out: [String: Any] = [
+      "counts": c,
+      "ms": timings.filter { $0.value.count > 0 }.mapValues(\.summary),
+    ]
+    if typingTotal != TypingStats() {
+      var typing = typingSummary(typingTotal)
+      var layouts = [String: Any]()
+      for (layout, stats) in typingByLayout where stats != TypingStats() {
+        layouts[layout] = typingSummary(stats)
+      }
+      typing["layouts"] = layouts
+      out["typing"] = typing
+    }
+    return out
   }
 }
 enum Reader {
@@ -163,12 +220,128 @@ enum Reader {
     ]
   }
 }
+struct TraceImportSummary: Codable, Equatable {
+  let totalInBundle: Int
+  let added: Int
+  let duplicates: Int
+  let byFailureKind: [String: Int]
+  let byLayout: [String: Int]
+}
+
+enum TraceReader {
+  static let magic = Data("VMTR0001".utf8)
+  static let maxBundleBytes = 32 * 1024 * 1024
+  static let maxEnvelopeBytes = 65_536
+  static var info: Data { Data((AppIdentity.base + ".typing-traces.v1").utf8) }
+
+  static func parseFrames(_ data: Data) throws -> [Data] {
+    guard data.count <= maxBundleBytes else { throw ReportError.invalid }
+    guard !data.isEmpty else { return [] }
+    guard data.count >= magic.count, data.prefix(magic.count) == magic else {
+      throw ReportError.invalid
+    }
+    var envelopes = [Data]()
+    var offset = magic.count
+    while offset < data.count {
+      guard offset + 4 <= data.count else { throw ReportError.invalid }
+      let len =
+        (Int(data[offset]) << 24)
+        | (Int(data[offset + 1]) << 16)
+        | (Int(data[offset + 2]) << 8)
+        | Int(data[offset + 3])
+      offset += 4
+      guard (48...maxEnvelopeBytes).contains(len), offset + len <= data.count else {
+        throw ReportError.invalid
+      }
+      envelopes.append(Data(data[offset..<(offset + len)]))
+      offset += len
+    }
+    return envelopes
+  }
+
+  static func importBundle(
+    _ bundleData: Data, key: ReportBox.PrivateKey, outputURL: URL
+  ) throws -> TraceImportSummary {
+    let envelopes = try parseFrames(bundleData)
+    let fm = FileManager.default
+    var seenIDs = Set<String>()
+    var needsLeadingNewline = false
+    if fm.fileExists(atPath: outputURL.path) {
+      let existingData = try Data(contentsOf: outputURL)
+      if let lastByte = existingData.last, lastByte != 0x0A {
+        needsLeadingNewline = true
+      }
+      let existingText = String(decoding: existingData, as: UTF8.self)
+      for line in existingText.split(separator: "\n", omittingEmptySubsequences: true) {
+        if let raw = line.data(using: .utf8),
+          let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+          let id = obj["id"] as? String
+        {
+          seenIDs.insert(id)
+        }
+      }
+    }
+
+    var added = 0
+    var duplicates = 0
+    var byFailureKind = [String: Int]()
+    var byLayout = [String: Int]()
+    var appended = Data()
+
+    for envelope in envelopes {
+      let clear = try ReportBox.openData(envelope, using: key, info: info)
+      guard let obj = try JSONSerialization.jsonObject(with: clear) as? [String: Any],
+        let id = obj["id"] as? String, !id.isEmpty,
+        let failureKind = obj["failureKind"] as? String, !failureKind.isEmpty
+      else { throw ReportError.invalid }
+      if seenIDs.contains(id) {
+        duplicates += 1
+        continue
+      }
+      seenIDs.insert(id)
+      added += 1
+      byFailureKind[failureKind, default: 0] += 1
+      if let layout = obj["layout"] as? String, !layout.isEmpty {
+        byLayout[layout, default: 0] += 1
+      }
+      let compact = try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
+      if needsLeadingNewline && appended.isEmpty {
+        appended.append(0x0A)
+      }
+      appended.append(compact)
+      appended.append(0x0A)
+    }
+
+    if !appended.isEmpty {
+      try fm.createDirectory(
+        at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+      if fm.fileExists(atPath: outputURL.path) {
+        let handle = try FileHandle(forWritingTo: outputURL)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: appended)
+      } else {
+        try appended.write(to: outputURL, options: .atomic)
+      }
+    }
+
+    return TraceImportSummary(
+      totalInBundle: envelopes.count,
+      added: added,
+      duplicates: duplicates,
+      byFailureKind: byFailureKind,
+      byLayout: byLayout
+    )
+  }
+}
+
 #if !REPORT_TESTS
 @main struct VoiceMillReview {
   static func main() {
     do {
-      let mode = CommandLine.arguments.dropFirst().first
-      guard ["provision", "verify", "daily", "weekly"].contains(mode) else {
+      let args = Array(CommandLine.arguments.dropFirst())
+      let mode = args.first
+      guard ["provision", "verify", "daily", "weekly", "traces"].contains(mode) else {
         throw ReportError.invalid
       }
       let key = try ReviewKey.load(create: mode == "provision")
@@ -183,6 +356,53 @@ enum Reader {
         guard result.day == 1 else { throw ReportError.invalid }
         print(
           "Mac Keychain recipient verified", key.publicKey.rawRepresentation.base64EncodedString())
+        return
+      }
+      if mode == "traces" {
+        let rest = Array(args.dropFirst())
+        var inputPath: String?
+        var outPath = ".local/typing-corpus/traces.jsonl"
+        var i = 0
+        while i < rest.count {
+          if rest[i] == "--out" {
+            guard i + 1 < rest.count else { throw ReportError.invalid }
+            outPath = rest[i + 1]
+            i += 2
+          } else if inputPath == nil {
+            inputPath = rest[i]
+            i += 1
+          } else {
+            throw ReportError.invalid
+          }
+        }
+        guard let inputPath else { throw ReportError.invalid }
+        let inputURL = URL(fileURLWithPath: inputPath)
+        guard FileManager.default.fileExists(atPath: inputURL.path) else {
+          throw ReportError.unavailable
+        }
+        let info = try inputURL.resourceValues(forKeys: [
+          .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey,
+        ])
+        guard info.isRegularFile == true, info.isSymbolicLink != true,
+          let n = info.fileSize, n > 0, n <= TraceReader.maxBundleBytes
+        else { throw ReportError.invalid }
+        let summary = try TraceReader.importBundle(
+          Data(contentsOf: inputURL), key: key, outputURL: URL(fileURLWithPath: outPath))
+        print(
+          "Imported \(summary.added) new trace(s) (\(summary.duplicates) duplicate(s), \(summary.totalInBundle) in bundle) -> \(outPath)"
+        )
+        if !summary.byFailureKind.isEmpty {
+          let kinds = summary.byFailureKind.keys.sorted().map {
+            "\($0)=\(summary.byFailureKind[$0] ?? 0)"
+          }.joined(separator: ", ")
+          print("Failure kinds: \(kinds)")
+        }
+        if !summary.byLayout.isEmpty {
+          let layouts = summary.byLayout.keys.sorted().map {
+            "\($0)=\(summary.byLayout[$0] ?? 0)"
+          }.joined(separator: ", ")
+          print("Layouts: \(layouts)")
+        }
         return
       }
       let dir = FileManager.default.homeDirectoryForCurrentUser

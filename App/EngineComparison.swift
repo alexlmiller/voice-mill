@@ -22,6 +22,29 @@ struct EngineComparison: View {
   @State private var mic: ComparisonMic?
   @State private var started = Date()
 
+  private var activeOfflineModel: SpeechModelID {
+    ModelStore.preferredOfflineModel()?.id ?? .fluidSpeechMini
+  }
+
+  private var hasOfflineModel: Bool {
+    models.state(for: .fluidSpeechPro) == .installed
+      || models.state(for: .fluidSpeechMini) == .installed
+      || models.state(for: .parakeet) == .installed
+  }
+
+  private var missingModels: [SpeechModelID] {
+    var result: [SpeechModelID] = []
+    if !hasOfflineModel {
+      let target: SpeechModelID =
+        models.state(for: .fluidSpeechPro).isBusy ? .fluidSpeechPro : .fluidSpeechMini
+      result.append(target)
+    }
+    if models.state(for: .nemotron) != .installed {
+      result.append(.nemotron)
+    }
+    return result
+  }
+
   private var busy: Bool {
     take != nil || trial.stage == .processing || (trial.stage == .done && trial.report == nil)
   }
@@ -38,7 +61,7 @@ struct EngineComparison: View {
           Text(explanation).font(.footnote).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
         } else if take == nil {
-          Text("Nemotron streams as you speak. Parakeet transcribes the same audio when you stop. Compare keyboard cleanup, Edge, Apple, Edge followed by Apple, and an experimental rewrite. Everything runs on this iPhone.")
+          Text("Nemotron streams as you speak. \(activeOfflineModel.displayName) transcribes the same audio when you stop. Compare keyboard cleanup, Edge, Apple, Edge followed by Apple, and an experimental rewrite. Everything runs on this iPhone.")
             .font(.subheadline).foregroundStyle(.secondary)
           Text("Up to 59 seconds. Audio stays in memory. Leaving clears the results.")
             .font(.footnote).foregroundStyle(.secondary)
@@ -116,7 +139,7 @@ struct EngineComparison: View {
         ProgressView(trial.progress ?? "Comparing formatting").font(.subheadline)
       }
     } else {
-      let missing = [SpeechModelID.parakeet, .nemotron].filter { models.state(for: $0) != .installed }
+      let missing = missingModels
       if !missing.isEmpty {
         VStack(spacing: 10) {
           ForEach(missing) { id in
@@ -213,7 +236,7 @@ struct EngineComparison: View {
         ? AnyLayout(VStackLayout(spacing: 12))
         : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
       layout {
-        column("Parakeet", trial.parakeet, trial.report?.parakeet)
+        column(activeOfflineModel.displayName, trial.parakeet, trial.report?.parakeet)
         column("Nemotron", trial.nemotron, trial.report?.nemotron)
       }
       if trial.report != nil {

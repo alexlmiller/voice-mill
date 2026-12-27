@@ -30,12 +30,24 @@ def verify(ipa, cfg, *, internal=False):
     targets = {"VoiceMill": "", "VoiceMillKeyboard": ".keyboard", "VoiceMillSpeech": ".speech"}
     version = re.search(r'CURRENT_PROJECT_VERSION="(\d+)"', (ROOT / "Tools/project.py").read_text())[1]
     markers = [m.encode() for m in cfg.get("forbidden_markers", []) if m]
-    markers.extend([b"ExportVoiceMillFeedback", b"calibration-result", b"report-probe", b"format-probe"])
+    markers.extend([
+        b"ExportVoiceMillFeedback",
+        b"ExportVoiceMillTypingTraces",
+        b"PersonalTypingTraceStore",
+        b"personal-typing-traces.bin",
+        b".vmtraces",
+        b"calibration-result",
+        b"report-probe",
+        b"format-probe",
+    ])
 
     with tempfile.TemporaryDirectory(dir=ROOT / ".build") as tmp:
         with zipfile.ZipFile(ipa) as archive:
             for name in archive.namelist():
-                check(not name.endswith((".vmreport", ".wav", "apple-trace.txt")), "Unexpected fixture")
+                check(
+                    not name.endswith((".vmreport", ".vmtraces", "personal-typing-traces.bin", ".wav", "apple-trace.txt")),
+                    "Unexpected fixture",
+                )
         subprocess.run(["ditto", "-x", "-k", str(ipa), tmp], check=True)
         app = Path(tmp) / "Payload/VoiceMill.app"
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)

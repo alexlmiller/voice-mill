@@ -28,6 +28,7 @@ for t in targets:
         CFBundlePackageType="APPL" if t in ("App", "Mac") else "XPC!",
     )
     info["VoiceMillBaseID"] = "$(VOICEMILL_BASE_ID)"
+    info["VoiceMillModelBaseURL"] = "$(VOICEMILL_MODEL_BASE_URL)"
     if t == "Mac":
         info.update(
             LSMinimumSystemVersion="$(MACOSX_DEPLOYMENT_TARGET)",
@@ -42,7 +43,6 @@ for t in targets:
         )
     else:
         info["VoiceMillAppGroup"] = "group.$(VOICEMILL_BASE_ID)"
-        info["VoiceMillModelBaseURL"] = "$(VOICEMILL_MODEL_BASE_URL)"
         entitlements = {"com.apple.security.application-groups": ["group.$(VOICEMILL_BASE_ID)"]}
         if t != "Speech":
             info.update(NSMicrophoneUsageDescription="Voice Mill records when you tap the microphone and transcribes on this iPhone.")
@@ -92,7 +92,23 @@ for t in targets:
                 )
             )
     dump(t + "/Info.plist", info)
-dump("App/PrivacyInfo.xcprivacy", dict(NSPrivacyTracking=False, NSPrivacyCollectedDataTypes=[], NSPrivacyAccessedAPITypes=[]))
+dump(
+    "App/PrivacyInfo.xcprivacy",
+    dict(
+        NSPrivacyTracking=False,
+        NSPrivacyCollectedDataTypes=[],
+        NSPrivacyAccessedAPITypes=[
+            dict(
+                NSPrivacyAccessedAPIType="NSPrivacyAccessedAPICategoryUserDefaults",
+                NSPrivacyAccessedAPITypeReasons=["CA92.1"],
+            ),
+            dict(
+                NSPrivacyAccessedAPIType="NSPrivacyAccessedAPICategorySystemBootTime",
+                NSPrivacyAccessedAPITypeReasons=["35F9.1"],
+            ),
+        ],
+    ),
+)
 export = dict(method="release-testing", destination="export", signingStyle="automatic",
               manageAppVersionAndBuildNumber=False)
 if team:
@@ -141,6 +157,7 @@ mac_shared_files = [
     "Shared/Stats.swift",
     "Shared/FormatTrial.swift",
     "Shared/ModelStore.swift",
+    "Shared/ModelDownloaderCore.swift",
     "App/ModelInstaller.swift",
     "Keyboard/EnglishContext.swift",
     "Speech/QuietWindows.swift",
@@ -158,6 +175,7 @@ for t in targets:
         resources = {
             "Mac/Assets.xcassets": "folder.assetcatalog",
             "App/Notices.txt": "text",
+            "App/PrivacyInfo.xcprivacy": "text.xml",
             "Shared/ModelCatalog.json": "text.json",
             "Keyboard/English/context_model.bin": "file",
             ".build/formatter-macos/model.int8.onnx": "file",
@@ -191,9 +209,11 @@ for t in targets:
             "Keyboard": {
                 "Keyboard/MicrophoneCapture.html": "text.html",
                 "Keyboard/English": "folder",
+                "App/PrivacyInfo.xcprivacy": "text.xml",
                 "Shared/ModelCatalog.json": "text.json",
             },
             "Speech": {
+                "App/PrivacyInfo.xcprivacy": "text.xml",
                 "Shared/ModelCatalog.json": "text.json",
             },
         }[t]

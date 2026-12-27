@@ -23,6 +23,10 @@ struct Dashboard: View {
   @State private var stats = Metrics()
   @State private var mic = false
   @State private var keyboardAdded = false
+  @State private var fullAccessVerified = false
+  @State private var preferredFluidModel: SpeechModelID =
+    ModelStore.preferredOfflineModel()?.id ?? .fluidSpeechPro
+  @State private var legacyParakeetBytes: Int64?
   @State private var backupReady = false
   @State private var installing = false
   @State private var downloadIssue = false
@@ -35,6 +39,9 @@ struct Dashboard: View {
   @State private var editing: Rule?
   @State private var learned = PersonalWords()
   @State private var calibrationCount = 0
+  #if VOICE_MILL_PERSONAL
+    @State private var personalTypingTracesEnabled = PersonalTypingTraceStore.isEnabled()
+  #endif
   #if DEBUG
     @State private var probe = SpeechClient()
     @State private var probeResult = ""
@@ -151,7 +158,9 @@ struct Dashboard: View {
         scratch = ""
         refresh()
       }) {
-        TryKeyboardSheet(text: $scratch)
+        TryKeyboardSheet(text: $scratch) {
+          fullAccessVerified = true
+        }
           .presentationDetents([.medium, .large])
       }
     }
@@ -229,10 +238,20 @@ struct Dashboard: View {
       settings()
     } label: {
       HStack {
-        Label("Add Keyboard & Full Access", systemImage: "keyboard")
+        Label(
+          keyboardAdded ? "Keyboard & Full Access" : "Add Keyboard & Full Access",
+          systemImage: "keyboard"
+        )
         Spacer()
-        if keyboardAdded {
+        if keyboardAdded && fullAccessVerified {
           Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+        } else if keyboardAdded {
+          Text("Added · Check Full Access")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+          Image(systemName: "arrow.up.forward")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary)
         } else {
           Image(systemName: "arrow.up.forward")
             .font(.footnote.weight(.semibold))
@@ -241,7 +260,7 @@ struct Dashboard: View {
       }
     }
     modelRow(
-      models.state(for: .fluidSpeechPro) == .installed ? .fluidSpeechPro : .fluidSpeechMini,
+      ModelStore.preferredOfflineModel()?.id ?? .fluidSpeechMini,
       title: "Speech model",
       actionName: "Fluid Speech Mini",
       showRemove: false
@@ -262,6 +281,7 @@ struct Dashboard: View {
           Text("Installed").foregroundStyle(.secondary)
           Button("Remove", role: .destructive) {
             models.remove(id)
+            refresh()
           }
           .buttonStyle(.borderless)
           .font(.footnote)
@@ -327,6 +347,9 @@ struct Dashboard: View {
     let keyboardID = AppIdentity.base + ".keyboard"
     let installed = (UserDefaults.standard.array(forKey: "AppleKeyboards") as? [String]) ?? []
     keyboardAdded = installed.contains(keyboardID)
+    if !keyboardAdded { fullAccessVerified = false }
+    preferredFluidModel = ModelStore.preferredOfflineModel()?.id ?? .fluidSpeechPro
+    legacyParakeetBytes = ModelStore.onDiskBytes(for: .parakeet)
     guard let options = Vault.read(Vault.settings, initial: Preferences()),
       let learned = Vault.read(Vault.learned, initial: PersonalWords()),
       let stats = Vault.read(Vault.stats, initial: Metrics())
@@ -337,6 +360,9 @@ struct Dashboard: View {
     reportIssue = Vault.read("reportError.v1", initial: false) ?? true
     let history = Vault.read(PracticeRound.historyKey, initial: PracticeBook()) ?? PracticeBook()
     calibrationCount = history.scores.filter { $0.mode == .type && !$0.interrupted }.count
+    #if VOICE_MILL_PERSONAL
+      personalTypingTracesEnabled = PersonalTypingTraceStore.isEnabled()
+    #endif
     self.prefs = options
     self.learned = learned
     self.stats = stats
@@ -447,9 +473,45 @@ struct Dashboard: View {
             Text("Apple").tag(Optional(PreviewMode.apple))
           }
         }
+        if models.state(for: .fluidSpeechMini) == .installed
+          && models.state(for: .fluidSpeechPro) == .installed
+        {
+          Picker(
+            "Active Fluid Speech",
+            selection: Binding(
+              get: {
+                preferredFluidModel == .fluidSpeechMini ? SpeechModelID.fluidSpeechMini : .fluidSpeechPro
+              },
+              set: { choice in
+                preferredFluidModel = choice
+                ModelStore.setPreferredOfflineModel(choice)
+              }
+            )
+          ) {
+            Text("Mini (Fast English)").tag(SpeechModelID.fluidSpeechMini)
+            Text("Pro (25 languages)").tag(SpeechModelID.fluidSpeechPro)
+          }
+        }
         modelRow(.fluidSpeechMini, title: "Fluid Speech Mini (Default)", actionName: "Fluid Speech Mini", showRemove: true)
         modelRow(.fluidSpeechPro, title: "Fluid Speech Pro (25 langs)", actionName: "Fluid Speech Pro", showRemove: true)
         modelRow(.nemotron, title: "Nemotron (Streaming)", actionName: "Nemotron", showRemove: true)
+        if let legacyBytes = legacyParakeetBytes {
+          HStack {
+            VStack(alignment: .leading, spacing: 2) {
+              Label("Legacy Parakeet", systemImage: "internaldrive")
+              Text("Superseded by Fluid Speech · \(ModelDownloader.formatBytes(legacyBytes))")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Remove", role: .destructive) {
+              models.remove(.parakeet)
+              refresh()
+            }
+            .buttonStyle(.borderless)
+            .font(.footnote)
+          }
+        }
         if backupReady {
           LabeledContent("Apple offline backup", value: "Installed")
         } else {
@@ -470,7 +532,7 @@ struct Dashboard: View {
       } header: {
         Text("Speech engine")
       } footer: {
-        Text("Fluid Speech Mini is the fast English default; install Fluid Speech Pro for 25 languages (used automatically when installed). Nemotron streams while you speak and falls back to Fluid Speech.")
+        Text("Fluid Speech Mini is the fast English default; install Fluid Speech Pro for 25 languages. When both are installed, choose which one to use above. Nemotron streams while you speak and falls back to Fluid Speech.")
       }
 
       Section("Autocorrect") {
@@ -511,6 +573,16 @@ struct Dashboard: View {
               .foregroundStyle(.orange)
           }
         }
+        #if VOICE_MILL_PERSONAL
+          Toggle(
+            isOn: Binding(
+              get: { personalTypingTracesEnabled },
+              set: { enabled in
+                personalTypingTracesEnabled = enabled
+                PersonalTypingTraceStore.setEnabled(enabled)
+              })
+          ) { Label("Personal typing traces", systemImage: "waveform.path.ecg") }
+        #endif
       } header: {
         Text("Local telemetry")
       } footer: {
@@ -535,7 +607,7 @@ struct Dashboard: View {
     List {
       Section("Full Access") {
         Text(
-          "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. Speech models are downloaded once over HTTPS from GitHub Releases, verified by SHA-256 on device, and stored in the shared App Group container so app updates do not re-download them. After download, all dictation runs offline on this iPhone. If Apple is preferred, Parakeet also starts after half a second or on failure. The first successful result wins. Nemotron streams locally and falls back to Parakeet if needed. For Parakeet, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server."
+          "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. Speech models are downloaded once over HTTPS from Voice Mill’s Cloudflare R2 CDN (with pinned Hugging Face fallback), verified by SHA-256 on device, and stored in the shared App Group container so app updates do not re-download them. After download, all dictation runs offline on this iPhone. If Apple is preferred, Fluid Speech also starts after half a second or on failure. The first successful result wins. Nemotron streams locally and falls back to Fluid Speech if needed. For Fluid Speech, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server."
         )
         Text(
           "Audio starts on mic press and stops on release outside, cancellation, dismissal or stop. The limit is one minute. Playback resumption depends on iOS and the player."
@@ -790,6 +862,7 @@ private struct TryKeyboardSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @Binding var text: String
+  var onFullAccessVerified: () -> Void = {}
   @FocusState private var focused: Bool
   @State private var marker = PracticeRound.tryPrefix + UUID().uuidString
   @State private var keyboardAdded = false
@@ -892,7 +965,9 @@ private struct TryKeyboardSheet: View {
   }
 
   private func checkConnection() {
-    voiceMillConnected = (Vault.read(PracticeRound.tryConnectedKey, initial: String?.none) ?? nil) == marker
+    let connected = (Vault.read(PracticeRound.tryConnectedKey, initial: String?.none) ?? nil) == marker
+    voiceMillConnected = connected
+    if connected { onFullAccessVerified() }
   }
 }
 

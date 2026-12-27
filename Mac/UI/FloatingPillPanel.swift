@@ -6,12 +6,13 @@ import SwiftUI
 @MainActor
 final class FloatingPillPanel: NSPanel {
   var anchor: PillAnchor = .bottomCenter
+  private var isExpanded = false
   private var hostingView: NSHostingView<FloatingPillView>?
   private var dragOrigin: NSPoint?
 
   init(controller: AppController) {
     super.init(
-      contentRect: NSRect(x: 0, y: 0, width: 380, height: 150),
+      contentRect: NSRect(x: 0, y: 0, width: 390, height: 248),
       styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered,
       defer: false
@@ -28,8 +29,7 @@ final class FloatingPillPanel: NSPanel {
     let view = FloatingPillView(
       controller: controller,
       onDragEnd: { [weak self] screenY in
-        guard let self else { return }
-        let screen = self.activeScreen()
+        guard let self, let screen = self.activeScreen() else { return }
         let midY = screen.visibleFrame.midY
         let nextAnchor: PillAnchor = screenY >= midY ? .topCenter : .bottomCenter
         self.anchor = nextAnchor
@@ -47,17 +47,21 @@ final class FloatingPillPanel: NSPanel {
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
 
-  func reposition(animated: Bool, expanded: Bool = false) {
-    let screen = activeScreen()
+  func reposition(animated: Bool, expanded: Bool? = nil) {
+    if let expanded {
+      isExpanded = expanded
+    }
+    guard let screen = activeScreen() else { return }
     let visible = screen.visibleFrame
     let panelWidth: CGFloat = 390
-    let panelHeight: CGFloat = expanded ? 168 : 54
+    // Provide ample vertical room so the 6-line expanded live transcript drawer and pill shadow never clip.
+    let panelHeight: CGFloat = isExpanded ? 248 : 64
 
     let x = visible.midX - panelWidth / 2
     let y: CGFloat
     switch anchor {
     case .bottomCenter:
-      y = visible.minY + 12
+      y = visible.minY + 10
     case .topCenter:
       y = visible.maxY - panelHeight - 10
     }
@@ -69,11 +73,11 @@ final class FloatingPillPanel: NSPanel {
     }
   }
 
-  private func activeScreen() -> NSScreen {
+  private func activeScreen() -> NSScreen? {
     let mouse = NSEvent.mouseLocation
     if let hit = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) {
       return hit
     }
-    return NSScreen.main ?? NSScreen.screens.first!
+    return NSScreen.main ?? NSScreen.screens.first
   }
 }

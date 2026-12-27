@@ -146,11 +146,15 @@ final class KeyboardViewController: UIInputViewController {
   private static let appleBackupTTL: TimeInterval = 300
 
   private func refreshAppleBackupIfNeeded(for settings: Preferences) {
-    let localModelID: SpeechModelID = settings.speechEngine == .nemotron ? .nemotron : .parakeet
+    let hasOfflineModel = ModelStore.preferredOfflineModel() != nil
+    let hasPreferredLocalModel =
+      settings.speechEngine == .nemotron
+      ? (ModelStore.isInstalled(.nemotron) || hasOfflineModel)
+      : hasOfflineModel
     let needsAppleCheck =
       settings.speechEngine == .apple
       || settings.activePreview == .apple
-      || !ModelStore.isInstalled(localModelID)
+      || !hasPreferredLocalModel
     guard needsAppleCheck else { return }
     let now = ProcessInfo.processInfo.systemUptime
     if let cached = Self.cachedAppleBackup, now - cached.checkedAt < Self.appleBackupTTL {
@@ -170,21 +174,21 @@ final class KeyboardViewController: UIInputViewController {
   private func resolvedSpeechPlan(for settings: Preferences) -> (
     engine: PreviewMode, preview: PreviewMode?, hasLocalModel: Bool
   ) {
-    let hasParakeet = ModelStore.isInstalled(.parakeet)
+    let hasOfflineModel = ModelStore.preferredOfflineModel() != nil
     let hasNemotron = ModelStore.isInstalled(.nemotron)
     switch settings.speechEngine {
     case .nemotron:
       if hasNemotron {
         return (.nemotron, settings.activePreview, true)
       }
-      if hasParakeet {
+      if hasOfflineModel {
         let preview: PreviewMode? =
           settings.activePreview == .nemotron ? .parakeet : settings.activePreview
         return (.parakeet, preview, true)
       }
       return (.apple, appleBackupAvailable ? .apple : nil, false)
     case .parakeet:
-      if hasParakeet {
+      if hasOfflineModel {
         return (.parakeet, settings.activePreview, true)
       }
       return (.apple, appleBackupAvailable ? .apple : nil, false)
@@ -196,6 +200,193 @@ final class KeyboardViewController: UIInputViewController {
   private var lastVerifiedEdit: FeedbackMeter.Observation?
   private var practice: PracticeTrace?
   private var typingLayout: TypingLayout?
+  private var pendingTypingDeltas = [String: TypingStats]()
+  private var pendingTypingEventCount = 0
+  private var typingMetricsFlushTimer: Timer?
+  #if VOICE_MILL_PERSONAL
+    private static let traceQueue = DispatchQueue(label: "VoiceMill.typingTraces", qos: .utility)
+    private var commitRing = RecentCommitRing()
+    private var pendingPostSpaceRetypeField: UUID?
+    private var pendingPostSpaceRetypeAt: TimeInterval = 0
+  #endif
+  private var currentBuildNumber: Int? {
+    (Bundle.main.infoDictionary?["CFBundleVersion"] as? String).flatMap(Int.init)
+  }
+  private var calibrationActive: Bool {
+    practice != nil || marker?.hasPrefix(PracticeRound.prefix) == true
+  }
+  private func scheduleTypingMetricsFlush() {
+    typingMetricsFlushTimer?.invalidate()
+    typingMetricsFlushTimer = after(3.0) { $0.flushTypingMetrics() }
+  }
+  private func flushTypingMetrics() {
+    typingMetricsFlushTimer?.invalidate()
+    typingMetricsFlushTimer = nil
+    guard !pendingTypingDeltas.isEmpty else { return }
+    let deltas = pendingTypingDeltas
+    pendingTypingDeltas.removeAll(keepingCapacity: true)
+    pendingTypingEventCount = 0
+    guard storeReady, prefs.tracking, ReportStore.available, prefs.reporting == true,
+      let build = currentBuildNumber
+    else { return }
+    do {
+      try ReportStore.recordTypingBatch(day: ReviewCalendar.day(), build: build, deltas: deltas)
+    } catch {
+      Vault.save("reportError.v1", true)
+    }
+  }
+  #if VOICE_MILL_PERSONAL
+    private func clearCommitRing() {
+      commitRing.clear()
+      pendingPostSpaceRetypeField = nil
+      pendingPostSpaceRetypeAt = 0
+    }
+    private func enqueuePersonalTrace(
+      _ trace: TypingFailureTrace,
+      isSecure: Bool,
+      fieldKind: TypingFieldKind,
+      calibrationActive: Bool
+    ) {
+      Self.traceQueue.async {
+        _ = try? PersonalTypingTraceStore.append(
+          trace,
+          isSecureTextEntry: isSecure,
+          fieldKind: fieldKind,
+          calibrationActive: calibrationActive
+        )
+      }
+    }
+  #endif
+  private func handleTypingEvent(_ event: Typing.TypingEvent) {
+    let calActive = calibrationActive
+    // Phase 1: Zero-text aggregate metrics (all builds when encrypted reporting is enabled).
+    if !calActive && storeReady && prefs.tracking && ReportStore.available && prefs.reporting == true {
+      let layoutKey: String
+      switch event {
+      case .wordCommit(let commit):
+        layoutKey = BuildStats.normalizedTypingLayout((commit.layout ?? typingLayout)?.rawValue)
+        var row = pendingTypingDeltas[layoutKey] ?? TypingStats()
+        row.recordCommit(correction: commit.correctionKind.telemetryKind)
+        pendingTypingDeltas[layoutKey] = row
+      case .autocorrectUndo(_, _, let source, _, let layout):
+        layoutKey = BuildStats.normalizedTypingLayout((layout ?? typingLayout)?.rawValue)
+        var row = pendingTypingDeltas[layoutKey] ?? TypingStats()
+        row.recordUndo(viaChip: source == .barChip)
+        pendingTypingDeltas[layoutKey] = row
+      case .postSpaceRetype(_, _, let layout):
+        layoutKey = BuildStats.normalizedTypingLayout((layout ?? typingLayout)?.rawValue)
+        var row = pendingTypingDeltas[layoutKey] ?? TypingStats()
+        row.recordPostSpaceRetype()
+        pendingTypingDeltas[layoutKey] = row
+      case .midWordDelete(_, let layout):
+        layoutKey = BuildStats.normalizedTypingLayout((layout ?? typingLayout)?.rawValue)
+        var row = pendingTypingDeltas[layoutKey] ?? TypingStats()
+        row.recordMidWordDelete()
+        pendingTypingDeltas[layoutKey] = row
+      case .barChipOverride(_, _, _, _, let layout, _, _, _):
+        layoutKey = BuildStats.normalizedTypingLayout((layout ?? typingLayout)?.rawValue)
+        var row = pendingTypingDeltas[layoutKey] ?? TypingStats()
+        row.recordBarChipPick()
+        pendingTypingDeltas[layoutKey] = row
+      case .swipeAltPick(_, _, _, let layout):
+        layoutKey = BuildStats.normalizedTypingLayout((layout ?? typingLayout)?.rawValue)
+        var row = pendingTypingDeltas[layoutKey] ?? TypingStats()
+        row.recordSwipeAltPick()
+        pendingTypingDeltas[layoutKey] = row
+      }
+      pendingTypingEventCount += 1
+      if pendingTypingEventCount >= 20 {
+        flushTypingMetrics()
+      } else {
+        scheduleTypingMetricsFlush()
+      }
+    }
+    // Phase 2: Failure-only encrypted typing traces (personal builds only).
+    #if VOICE_MILL_PERSONAL
+      let isSecure = textDocumentProxy.isSecureTextEntry == true
+      let fieldKind = TypingFieldKind(textDocumentProxy.keyboardType ?? .default)
+      guard PersonalTypingTraceStore.available,
+        PersonalTypingTraceStore.isEnabled(),
+        TypingTraceSanitizer.shouldCapture(
+          isSecureTextEntry: isSecure, fieldKind: fieldKind, calibrationActive: calActive),
+        let docID = field,
+        let build = currentBuildNumber
+      else { return }
+      let now = ProcessInfo.processInfo.systemUptime
+      switch event {
+      case .wordCommit(let commit):
+        if pendingPostSpaceRetypeField == docID && now - pendingPostSpaceRetypeAt <= commitRing.ttl {
+          pendingPostSpaceRetypeField = nil
+          if let trace = commitRing.recordPostSpaceRetype(
+            fieldID: docID, intendedWord: commit.emittedWord, now: now)
+          {
+            enqueuePersonalTrace(
+              trace, isSecure: isSecure, fieldKind: fieldKind, calibrationActive: calActive)
+          }
+        }
+        let resolvedLayout = commit.layout ?? typingLayout
+        let snapshot = TypingCommitSnapshot(
+          fieldID: docID,
+          build: build,
+          layout: BuildStats.normalizedTypingLayout(resolvedLayout?.rawValue),
+          timestamp: now,
+          date: Date(),
+          rawWord: commit.rawWord,
+          emittedWord: commit.emittedWord,
+          correctionKind: commit.correctionKind.telemetryKind,
+          delimiter: " ",
+          rawPoints: commit.rawPoints.map { $0.map(TouchSample.init) },
+          spacePoint: commit.spacePoint.map(TouchSample.init),
+          left2Tokens: commit.left2Tokens,
+          boxes: KeyBox.encode(commit.boxes),
+          profileSnapshot: typing.spatialProfileSnapshot(for: resolvedLayout),
+          isSecureTextEntry: isSecure,
+          fieldKind: fieldKind,
+          calibrationActive: calActive
+        )
+        commitRing.recordCommit(snapshot)
+      case .autocorrectUndo(let original, _, let source, _, _):
+        pendingPostSpaceRetypeField = nil
+        if let trace = commitRing.recordUndo(
+          viaChip: source == .barChip, fieldID: docID, intendedWord: original, now: now)
+        {
+          enqueuePersonalTrace(
+            trace, isSecure: isSecure, fieldKind: fieldKind, calibrationActive: calActive)
+        }
+      case .postSpaceRetype(_, _, _):
+        commitRing.noteBackspaceAfterCommit(fieldID: docID, now: now)
+        pendingPostSpaceRetypeField = docID
+        pendingPostSpaceRetypeAt = now
+      case .barChipOverride(
+        let typed, let chosen, let defaultSuggestion, _, let layout,
+        let rawPoints, let left2Tokens, let boxes):
+        pendingPostSpaceRetypeField = nil
+        let resolvedLayout = layout ?? typingLayout
+        if let trace = commitRing.recordBarOverride(
+          fieldID: docID,
+          build: build,
+          layout: BuildStats.normalizedTypingLayout(resolvedLayout?.rawValue),
+          rawWord: typed,
+          defaultSuggestion: defaultSuggestion,
+          chosenWord: chosen,
+          correctionKind: .none,
+          rawPoints: rawPoints.map { $0.map(TouchSample.init) },
+          left2Tokens: left2Tokens,
+          boxes: KeyBox.encode(boxes),
+          profileSnapshot: typing.spatialProfileSnapshot(for: resolvedLayout),
+          isSecureTextEntry: isSecure,
+          fieldKind: fieldKind,
+          calibrationActive: calActive,
+          now: now
+        ) {
+          enqueuePersonalTrace(
+            trace, isSecure: isSecure, fieldKind: fieldKind, calibrationActive: calActive)
+        }
+      case .midWordDelete, .swipeAltPick:
+        break
+      }
+    #endif
+  }
   private func updateTypingLayout(force: Bool = false) {
     let current = TypingLayout.current(in: view)
     guard force || current != typingLayout else { return }
@@ -308,6 +499,7 @@ final class KeyboardViewController: UIInputViewController {
       board.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
     board.onKey = { [weak self] in self?.key($0) }
+    typing.onTypingEvent = { [weak self] event in self?.handleTypingEvent(event) }
     board.onLayoutGridChanged = { [weak self] boxes in
       self?.typing.updateSpatialBoxes(boxes)
     }
@@ -398,6 +590,7 @@ final class KeyboardViewController: UIInputViewController {
     limit?.invalidate()
     watchdog?.invalidate()
     expiry?.invalidate()
+    typingMetricsFlushTimer?.invalidate()
   }
   private func receiveAudio(_ data: Data, _ hz: Double) {
     guard request != nil else { return }
@@ -489,6 +682,16 @@ final class KeyboardViewController: UIInputViewController {
       board.show(storeReady ? "" : "Tracking unavailable")
       typing.refresh(textDocumentProxy)
     #endif
+  }
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    guard view.window != nil else { return }
+    let needsSwitch = needsInputModeSwitchKey
+    if board.nextKeyboard != needsSwitch {
+      board.nextKeyboard = needsSwitch
+      board.setNeedsLayout()
+    }
+    updateTypingLayout(force: true)
   }
   #if DEBUG && targetEnvironment(simulator) && VOICE_MILL_FIXTURE
     #if VOICE_MILL_LIVE
@@ -928,6 +1131,7 @@ final class KeyboardViewController: UIInputViewController {
     pendingSync = false
     lastSyncKey = nil
     shortcut.clear()
+    flushTypingMetrics()
     typing.flushSpatial()
     typing.clear()
     board.clearTouches()
@@ -944,26 +1148,34 @@ final class KeyboardViewController: UIInputViewController {
   }
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
-    releaseHeavyResources(dropWords: false)
+    releaseHeavyResources(dropWords: false, unloadModel: false)
   }
   override func didReceiveMemoryWarning() {
     super.didReceiveMemoryWarning()
     if request == nil {
-      releaseHeavyResources(dropWords: view.window == nil)
+      releaseHeavyResources(dropWords: view.window == nil, unloadModel: true)
     } else {
       board.releaseCachedViews(keepActivePage: true)
     }
   }
   @objc private func hostDidEnterBackground() {
-    releaseHeavyResources(dropWords: false)
+    releaseHeavyResources(dropWords: false, unloadModel: true)
   }
-  private func releaseHeavyResources(dropWords: Bool) {
+  private func releaseHeavyResources(dropWords: Bool, unloadModel: Bool) {
     unprime()
     if request != nil { fail("Canceled", discard: true) }
     close(lost: true)
-    capture.teardown()
-    engine.releaseResources(unload: true)
+    if unloadModel {
+      capture.teardown()
+    } else {
+      capture.cancel()
+    }
+    engine.releaseResources(unload: unloadModel)
     playback.release()
+    flushTypingMetrics()
+    #if VOICE_MILL_PERSONAL
+      clearCommitRing()
+    #endif
     typing.flushSpatial()
     typing.releaseTransientState(dropWords: dropWords)
     board.releaseCachedViews(keepActivePage: !dropWords)
@@ -1040,6 +1252,10 @@ final class KeyboardViewController: UIInputViewController {
     let hasText = p.hasText
     let enablesReturn = p.enablesReturnKeyAutomatically == true
     if changed {
+      flushTypingMetrics()
+      #if VOICE_MILL_PERSONAL
+        clearCommitRing()
+      #endif
       finishPractice()
       focused = document
       beginPractice()

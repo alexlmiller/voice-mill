@@ -27,7 +27,7 @@ testflight-export:
 	python3 -B Tools/testflight.py
 privacy-check:
 	python3 -B Tools/check-privacy.py
-test: report-test
+test: report-test telemetry-test
 	mkdir -p .build
 	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Tests/main.swift -o .build/check
 	.build/check
@@ -60,6 +60,7 @@ check: privacy-check check-context test input-test format-test mac-test
 	python3 Tools/model.py --fluid-mini
 	plutil -lint */Info.plist App/PrivacyInfo.xcprivacy */Shared.entitlements Tools/Export.plist VoiceMill.xcodeproj/project.pbxproj
 	$(MAKE) sim
+	$(MAKE) mac-build
 fixture:
 	$(BUILD) -configuration Debug -destination '$(SIM_DEST)' SWIFT_ACTIVE_COMPILATION_CONDITIONS="DEBUG VOICE_MILL_FIXTURE $(EXTRA_TEST_FLAG)" build
 cleanup:
@@ -72,7 +73,7 @@ format-model:
 	bash Tools/format-model.sh
 mac-format-model:
 	bash Tools/format-model-mac.sh
-mac-test: context-assets
+mac-test: context-assets mac-audit-test
 	mkdir -p .build
 	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Shared/Formatting/*.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Engine/IncrementalSegmenter.swift Mac/Storage/MacPreferences.swift Mac/Storage/TranscriptHistory.swift Tests/Mac/MacCoreTests.swift -o .build/mac-tests
 	.build/mac-tests
@@ -106,10 +107,11 @@ input-test:
 	.build/voice-tests
 	swiftc -O -whole-module-optimization -module-cache-path .build/mac-cache Vendor/Parakeet/*.swift Speech/QuietWindows.swift Tests/ModelInputTests.swift -o .build/model-input
 	.build/model-input
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/VoiceBuffer.swift Shared/LivePreview.swift Shared/Client.swift -D FORMAT_CONTEXT_ONLY Keyboard/EnglishContext.swift Shared/FormatTrial.swift App/EngineTrial.swift App/ComparisonReport.swift App/FormattingExperiment.swift Tests/RoutingTests.swift -o .build/routing-tests
+	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/ModelStore.swift Shared/VoiceBuffer.swift Shared/LivePreview.swift Shared/Client.swift -D FORMAT_CONTEXT_ONLY Keyboard/EnglishContext.swift Shared/FormatTrial.swift App/EngineTrial.swift App/ComparisonReport.swift App/FormattingExperiment.swift Tests/RoutingTests.swift -o .build/routing-tests
 	.build/routing-tests
 	$(MAKE) shadow-test
 	$(MAKE) spatial-test
+	$(MAKE) autocorrect-audit-test
 	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Tests/WordTests.swift -o .build/words
 	.build/words
 	$(MAKE) context-slips
@@ -136,11 +138,34 @@ spatial-test: context-assets
 shadow-parity: shadow-test decoder-lab-test
 	cd .build/decoder-33 && python3 -B ../../Tests/DecoderLab/shadow_parity.py
 
-.PHONY: report-test
+.PHONY: report-test telemetry-test autocorrect-audit-test mac-audit-test personal-replay
 report-test:
 	mkdir -p .build
 	swiftc -D REPORT_TESTS -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Report.swift Shared/ReportStore.swift Tools/Review.swift Tests/ReportTests.swift -o .build/report-tests
 	.build/report-tests
+
+telemetry-test:
+	mkdir -p .build
+	swiftc -D REPORT_TESTS -D VOICE_MILL_PERSONAL -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Report.swift Shared/ReportStore.swift Shared/TypingTelemetry.swift Tools/Review.swift Tests/TelemetryTests.swift -o .build/telemetry-tests-personal
+	.build/telemetry-tests-personal
+	swiftc -D REPORT_TESTS -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Report.swift Shared/ReportStore.swift Shared/TypingTelemetry.swift Tools/Review.swift Tests/TelemetryTests.swift -o .build/telemetry-tests-public
+	.build/telemetry-tests-public
+	@! strings .build/telemetry-tests-public | grep -Eq 'PersonalTypingTraceStore|ExportVoiceMillTypingTraces|personal-typing-traces\.bin|\.vmtraces' || { echo "Personal trace markers leaked into public binary"; exit 1; }
+
+autocorrect-audit-test: context-assets
+	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Keyboard/TapOrder.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/KeyGrid.swift Keyboard/ShadowDecoder.swift Keyboard/SpatialDecoder.swift Tests/AutocorrectAuditTests.swift -o .build/autocorrect-audit-tests
+	.build/autocorrect-audit-tests
+
+mac-audit-test:
+	mkdir -p .build
+	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/ModelStore.swift Shared/ModelDownloaderCore.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Audio/AudioDeviceManager.swift Mac/Audio/MacAudioCapture.swift Tests/MacAuditTests.swift -o .build/mac-audit-tests
+	.build/mac-audit-tests
+
+TRACES ?= .local/typing-corpus/traces.jsonl
+REPLAY_ARGS ?=
+personal-replay: context-assets
+	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Shared/Report.swift Shared/TypingTelemetry.swift Keyboard/Conventions.swift Keyboard/TapOrder.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/ShadowDecoder.swift Keyboard/SpatialDecoder.swift Tests/PersonalReplay.swift -o .build/personal-replay
+	.build/personal-replay "$(TRACES)" $(REPLAY_ARGS)
 
 .PHONY: touch-replay
 touch-replay:

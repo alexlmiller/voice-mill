@@ -3,6 +3,7 @@ import SwiftUI
 struct HotkeyRecorderView: View {
   @Bindable var controller: AppController
   @State private var listening = false
+  @State private var livePreview: String?
 
   private let presets: [(String, HotkeyBinding)] = [
     ("Right ⌥", .rightOption),
@@ -21,7 +22,11 @@ struct HotkeyRecorderView: View {
           HStack(spacing: 8) {
             Image(systemName: listening ? "record.circle" : "keyboard")
               .foregroundStyle(listening ? .red : VoiceMillTheme.accent)
-            Text(listening ? "Press a modifier, chord, or key combo…" : controller.prefs.hotkey.binding.displayName)
+            Text(
+              listening
+                ? (livePreview.map { "\($0) (release or press key)…" } ?? "Press a modifier, chord, or key combo…")
+                : controller.prefs.hotkey.binding.displayName
+            )
               .font(.body.weight(.semibold))
               .monospaced()
           }
@@ -104,10 +109,19 @@ struct HotkeyRecorderView: View {
       stopListening()
     } else {
       listening = true
+      livePreview = nil
+      controller.hotkeyMonitor.onRecorderPreview = { preview in
+        livePreview = preview
+      }
+      controller.hotkeyMonitor.onRecorderCancelled = {
+        listening = false
+        livePreview = nil
+      }
       controller.hotkeyMonitor.onRawKeyForRecorder = { binding in
         controller.prefs.hotkey.binding = binding
         controller.refreshSystemStatus()
         listening = false
+        livePreview = nil
       }
       controller.hotkeyMonitor.isRecordingNewBinding = true
     }
@@ -115,7 +129,10 @@ struct HotkeyRecorderView: View {
 
   private func stopListening() {
     listening = false
+    livePreview = nil
     controller.hotkeyMonitor.isRecordingNewBinding = false
     controller.hotkeyMonitor.onRawKeyForRecorder = nil
+    controller.hotkeyMonitor.onRecorderPreview = nil
+    controller.hotkeyMonitor.onRecorderCancelled = nil
   }
 }
