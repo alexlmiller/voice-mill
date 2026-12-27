@@ -28,22 +28,48 @@ enum FnKeyUsage: Int, Sendable {
 }
 
 /// Global keyboard monitor using an active `CGEventTap` (with automatic timeout recovery)
-/// to drive `HotkeyStateMachine`, intercept `Esc` while recording, and handle `⌃⌘V` Paste Last.
+/// to drive `HotkeyStateMachine`, intercept `Esc` while recording, and handle the optional
+/// layout-aware Paste Last shortcut.
 @MainActor
 final class HotkeyMonitor {
+  struct ShortcutSpec: Equatable, Sendable {
+    var character: Character
+    var modifiers: Set<ModifierKind>
+    var fallbackKeyCode: UInt16
+  }
+
   var onEffect: ((HotkeyStateMachine.Effect) -> Void)?
   var onPasteLastShortcut: (() -> Void)?
   var onRawKeyForRecorder: ((HotkeyBinding) -> Void)?
+  var onRecorderPreview: ((String?) -> Void)?
+  var onRecorderCancelled: (() -> Void)?
+
+  /// Optional global Paste Last shortcut resolved against the active keyboard layout.
+  /// Set to `nil` to disable the global shortcut intercept.
+  var pasteLastShortcut: ShortcutSpec? = ShortcutSpec(
+    character: "v",
+    modifiers: [.control, .command],
+    fallbackKeyCode: UInt16(kVK_ANSI_V)
+  )
 
   private(set) var machine: HotkeyStateMachine
+  private var interpreter = HotkeyEventInterpreter()
+  private var recorderSession = HotkeyRecorderSession()
   private var eventTap: CFMachPort?
   private var runLoopSource: CFRunLoopSource?
   private var fallbackGlobalMonitor: Any?
   private var fallbackLocalMonitor: Any?
   private var holdTimer: Task<Void, Never>?
   private var doubleTapTimer: Task<Void, Never>?
-  private var hotkeyCurrentlyDown = false
-  var isRecordingNewBinding = false
+
+  var isRecordingNewBinding = false {
+    didSet {
+      if isRecordingNewBinding != oldValue {
+        recorderSession.reset()
+        onRecorderPreview?(nil)
+      }
+    }
+  }
 
   init(config: HotkeyConfig = HotkeyConfig()) {
     self.machine = HotkeyStateMachine(config: config)
@@ -53,7 +79,7 @@ final class HotkeyMonitor {
     let wasRecording = machine.isRecording
     machine.config = config
     if !wasRecording {
-      hotkeyCurrentlyDown = false
+      interpreter.reset()
     }
   }
 
@@ -85,7 +111,8 @@ final class HotkeyMonitor {
       NSEvent.removeMonitor(monitor)
       fallbackLocalMonitor = nil
     }
-    hotkeyCurrentlyDown = false
+    interpreter.reset()
+    recorderSession.reset()
   }
 
   func triggerExternal(_ event: HotkeyStateMachine.Event) {
@@ -129,9 +156,10 @@ final class HotkeyMonitor {
     fallbackGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
       Task { @MainActor in
         _ = self?.processEvent(
-          kind: event.type,
+          kind: Self.inputKind(from: event.type),
           keyCode: event.keyCode,
           flags: Self.modifiers(from: event.modifierFlags),
+          rawModifierFlags: UInt64(event.modifierFlags.rawValue),
           isRepeat: event.type == .keyDown ? event.isARepeat : false
         )
       }
@@ -139,9 +167,10 @@ final class HotkeyMonitor {
     fallbackLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
       guard let self else { return event }
       let swallow = self.processEvent(
-        kind: event.type,
+        kind: Self.inputKind(from: event.type),
         keyCode: event.keyCode,
         flags: Self.modifiers(from: event.modifierFlags),
+        rawModifierFlags: UInt64(event.modifierFlags.rawValue),
         isRepeat: event.type == .keyDown ? event.isARepeat : false
       )
       return swallow ? nil : event
@@ -157,6 +186,10 @@ final class HotkeyMonitor {
         if let tap = self.eventTap {
           CGEvent.tapEnable(tap: tap, enable: true)
         }
+        // If a modifier release was missed while the tap was disabled, reset cleanly.
+        if self.interpreter.hotkeyCurrentlyDown && !self.machine.isRecording {
+          self.interpreter.reset()
+        }
       }
       return Unmanaged.passUnretained(event)
     }
@@ -164,7 +197,8 @@ final class HotkeyMonitor {
     let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
     let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
     let flags = Self.modifiers(from: event.flags)
-    let eventKind: NSEvent.EventType
+    let rawFlags = event.flags.rawValue
+    let eventKind: HotkeyEventInterpreter.InputKind
     switch type {
     case .flagsChanged: eventKind = .flagsChanged
     case .keyDown: eventKind = .keyDown
@@ -174,29 +208,48 @@ final class HotkeyMonitor {
 
     // CGEventTap runs on the main run loop so MainActor isolation is guaranteed.
     let shouldSwallow = MainActor.assumeIsolated {
-      self.processEvent(kind: eventKind, keyCode: keyCode, flags: flags, isRepeat: isRepeat)
+      self.processEvent(
+        kind: eventKind,
+        keyCode: keyCode,
+        flags: flags,
+        rawModifierFlags: rawFlags,
+        isRepeat: isRepeat
+      )
     }
     return shouldSwallow ? nil : Unmanaged.passUnretained(event)
   }
 
   /// Returns `true` if the event should be swallowed (not delivered to the frontmost app).
   private func processEvent(
-    kind: NSEvent.EventType,
+    kind: HotkeyEventInterpreter.InputKind?,
     keyCode: UInt16,
     flags: Set<ModifierKind>,
+    rawModifierFlags: UInt64,
     isRepeat: Bool
   ) -> Bool {
+    guard let kind else { return false }
+
     // Hotkey recorder capture mode inside Settings/Onboarding.
     if isRecordingNewBinding {
       return captureBindingForRecorder(kind: kind, keyCode: keyCode, flags: flags)
     }
 
-    // Global Paste Last Transcript shortcut: Control + Command + V (keyCode 9).
-    if kind == .keyDown, !isRepeat, keyCode == UInt16(kVK_ANSI_V),
-      flags == [.control, .command], !machine.isRecording
+    // Layout-aware Paste Last Transcript shortcut (skipped if it collides with the dictation hotkey).
+    if kind == .keyDown, !isRepeat, !machine.isRecording,
+      let shortcut = pasteLastShortcut,
+      onPasteLastShortcut != nil,
+      flags == shortcut.modifiers
     {
-      onPasteLastShortcut?()
-      return true
+      let expectedCode = UInt16(
+        KeyboardLayoutKeyCode.virtualKeyCode(
+          for: shortcut.character,
+          fallback: CGKeyCode(shortcut.fallbackKeyCode)
+        )
+      )
+      if keyCode == expectedCode && !bindingCollides(keyCode: expectedCode, modifiers: shortcut.modifiers) {
+        onPasteLastShortcut?()
+        return true
+      }
     }
 
     // Escape cancels active dictation and swallows the Esc so it won't dismiss underlying dialogs.
@@ -206,91 +259,48 @@ final class HotkeyMonitor {
       return machine.config.escapeToCancel && wasVisiblyActive
     }
 
-    switch machine.config.binding {
-    case .singleModifier(let targetKeyCode, let targetModifier):
-      if kind == .flagsChanged {
-        if keyCode == targetKeyCode {
-          let isNowDown = flags.contains(targetModifier)
-          if isNowDown && !hotkeyCurrentlyDown {
-            hotkeyCurrentlyDown = true
-            dispatch(.hotkeyDown)
-          } else if !isNowDown && hotkeyCurrentlyDown {
-            hotkeyCurrentlyDown = false
-            dispatch(.hotkeyUp)
-          }
-        } else if hotkeyCurrentlyDown {
-          // Another modifier pressed alongside our single modifier hotkey.
-          dispatch(.otherKeyDown)
-        }
-      } else if kind == .keyDown, !isRepeat {
-        dispatch(.otherKeyDown)
-      }
-      return false
+    let input = HotkeyEventInterpreter.InputEvent(
+      kind: kind,
+      keyCode: keyCode,
+      flags: flags,
+      rawModifierFlags: rawModifierFlags,
+      isRepeat: isRepeat
+    )
+    let (events, swallow) = interpreter.interpret(input, binding: machine.config.binding)
+    for event in events {
+      dispatch(event)
+    }
+    return swallow
+  }
 
-    case .modifierChord(let requiredModifiers):
-      let required = Set(requiredModifiers)
-      if kind == .flagsChanged {
-        let allDown = required.isSubset(of: flags) && flags.count == required.count
-        if allDown && !hotkeyCurrentlyDown {
-          hotkeyCurrentlyDown = true
-          dispatch(.hotkeyDown)
-        } else if !allDown && hotkeyCurrentlyDown {
-          hotkeyCurrentlyDown = false
-          dispatch(.hotkeyUp)
-        } else if hotkeyCurrentlyDown && flags.count > required.count {
-          dispatch(.otherKeyDown)
-        }
-      } else if kind == .keyDown, !isRepeat {
-        dispatch(.otherKeyDown)
-      }
-      return false
-
-    case .keyCombo(let targetKeyCode, let requiredModifiers, _):
-      let required = Set(requiredModifiers)
-      if kind == .keyDown, keyCode == targetKeyCode, flags == required {
-        if !isRepeat && !hotkeyCurrentlyDown {
-          hotkeyCurrentlyDown = true
-          dispatch(.hotkeyDown)
-        }
-        return true
-      } else if kind == .keyUp, keyCode == targetKeyCode, hotkeyCurrentlyDown {
-        hotkeyCurrentlyDown = false
-        dispatch(.hotkeyUp)
-        return true
-      } else if kind == .keyDown, !isRepeat {
-        dispatch(.otherKeyDown)
-      }
+  private func bindingCollides(keyCode: UInt16, modifiers: Set<ModifierKind>) -> Bool {
+    guard case .keyCombo(let boundKey, let boundMods, _) = machine.config.binding else {
       return false
     }
+    return boundKey == keyCode && Set(boundMods) == modifiers
   }
 
   private func captureBindingForRecorder(
-    kind: NSEvent.EventType,
+    kind: HotkeyEventInterpreter.InputKind,
     keyCode: UInt16,
     flags: Set<ModifierKind>
   ) -> Bool {
-    if kind == .keyDown, keyCode == UInt16(kVK_Escape) {
+    let result = recorderSession.process(
+      kind: kind,
+      keyCode: keyCode,
+      flags: flags,
+      escapeKeyCode: UInt16(kVK_Escape),
+      keyLabel: { Self.keyLabel(for: $0) }
+    )
+    switch result {
+    case .inProgress(let preview):
+      if let preview { onRecorderPreview?(preview) }
+    case .recorded(let binding):
       isRecordingNewBinding = false
-      return true
-    }
-    if kind == .flagsChanged {
-      if flags.count >= 2 {
-        let ordered = ModifierKind.allCases.filter { flags.contains($0) }
-        onRawKeyForRecorder?(.modifierChord(modifiers: ordered))
-        isRecordingNewBinding = false
-        return true
-      } else if flags.isEmpty, let modifier = Self.modifierKind(forKeyCode: keyCode) {
-        // Released a single modifier without pressing any other key -> bind single modifier!
-        onRawKeyForRecorder?(.singleModifier(keyCode: keyCode, modifier: modifier))
-        isRecordingNewBinding = false
-        return true
-      }
-    } else if kind == .keyDown, !flags.isEmpty {
-      let ordered = ModifierKind.allCases.filter { flags.contains($0) }
-      let label = Self.keyLabel(for: keyCode)
-      onRawKeyForRecorder?(.keyCombo(keyCode: keyCode, modifiers: ordered, keyLabel: label))
+      onRawKeyForRecorder?(binding)
+    case .cancelled:
       isRecordingNewBinding = false
-      return true
+      onRecorderCancelled?()
     }
     return true
   }
@@ -328,6 +338,15 @@ final class HotkeyMonitor {
     doubleTapTimer = nil
   }
 
+  private nonisolated static func inputKind(from type: NSEvent.EventType) -> HotkeyEventInterpreter.InputKind? {
+    switch type {
+    case .flagsChanged: .flagsChanged
+    case .keyDown: .keyDown
+    case .keyUp: .keyUp
+    default: nil
+    }
+  }
+
   private nonisolated static func modifiers(from flags: CGEventFlags) -> Set<ModifierKind> {
     var result = Set<ModifierKind>()
     if flags.contains(.maskAlternate) { result.insert(.option) }
@@ -348,49 +367,22 @@ final class HotkeyMonitor {
     return result
   }
 
-  private nonisolated static func modifierKind(forKeyCode keyCode: UInt16) -> ModifierKind? {
-    switch keyCode {
-    case 58, 61: .option
-    case 54, 55: .command
-    case 59, 62: .control
-    case 56, 60: .shift
-    case 63: .function
-    default: nil
-    }
-  }
-
-  private nonisolated static func keyLabel(for keyCode: UInt16) -> String {
+  private static func keyLabel(for keyCode: UInt16) -> String {
     switch Int(keyCode) {
-    case kVK_Space: "Space"
-    case kVK_Return: "Return"
-    case kVK_Tab: "Tab"
-    case kVK_ANSI_A: "A"
-    case kVK_ANSI_B: "B"
-    case kVK_ANSI_C: "C"
-    case kVK_ANSI_D: "D"
-    case kVK_ANSI_E: "E"
-    case kVK_ANSI_F: "F"
-    case kVK_ANSI_G: "G"
-    case kVK_ANSI_H: "H"
-    case kVK_ANSI_I: "I"
-    case kVK_ANSI_J: "J"
-    case kVK_ANSI_K: "K"
-    case kVK_ANSI_L: "L"
-    case kVK_ANSI_M: "M"
-    case kVK_ANSI_N: "N"
-    case kVK_ANSI_O: "O"
-    case kVK_ANSI_P: "P"
-    case kVK_ANSI_Q: "Q"
-    case kVK_ANSI_R: "R"
-    case kVK_ANSI_S: "S"
-    case kVK_ANSI_T: "T"
-    case kVK_ANSI_U: "U"
-    case kVK_ANSI_V: "V"
-    case kVK_ANSI_W: "W"
-    case kVK_ANSI_X: "X"
-    case kVK_ANSI_Y: "Y"
-    case kVK_ANSI_Z: "Z"
-    default: "Key \(keyCode)"
+    case kVK_Space: return "Space"
+    case kVK_Return: return "Return"
+    case kVK_Tab: return "Tab"
+    case kVK_Delete: return "Delete"
+    case kVK_ForwardDelete: return "Fwd Del"
+    case kVK_UpArrow: return "↑"
+    case kVK_DownArrow: return "↓"
+    case kVK_LeftArrow: return "←"
+    case kVK_RightArrow: return "→"
+    default:
+      if let layoutChar = KeyboardLayoutKeyCode.characterLabel(for: keyCode) {
+        return layoutChar.uppercased()
+      }
+      return "Key \(keyCode)"
     }
   }
 }

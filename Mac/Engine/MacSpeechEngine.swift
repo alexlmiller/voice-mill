@@ -20,6 +20,8 @@ actor MacSpeechEngine {
     var unstreamedTailText: String
     var engineName: String
     var totalInferenceMS: Int
+    /// Whether `onLiveSegment` emitted a monotonic prefix of `text` that `IncrementalFormatter` can finalize.
+    var preservesIncrementalOutput: Bool = true
   }
 
   enum EngineError: Error, LocalizedError {
@@ -30,7 +32,7 @@ actor MacSpeechEngine {
     var errorDescription: String? {
       switch self {
       case .modelDirectoryMissing(let name):
-        "Missing \(name) model files. Run `make model` before building."
+        "Missing \(name) model. Download it in Settings."
       case .noSpeechDetected:
         "No speech detected."
       case .recognitionFailed(let reason):
@@ -53,10 +55,14 @@ actor MacSpeechEngine {
   private var committedSegments = [SegmentTranscript]()
   private var pendingChunkTasks = [Task<SegmentTranscript?, Never>]()
   private var fallbackAudioSamples = [Float]()
+  private var parakeetLastError: Error?
   private var nemotronSamplesSent = 0
   private var nemotronPendingSamples = [Float]()
+  private var nemotronFallbackSamples = [Float]()
   private var nemotronAccumulatedText = ""
   private var nemotronInferenceMS = 0
+  private var nemotronLastError: Error?
+  private var nemotronRevisedEarlier = false
   private var appleAccumulatedSamples = [Float]()
   private var onLiveSegment: (@Sendable (String, Int) async -> Void)?
 
@@ -87,10 +93,13 @@ actor MacSpeechEngine {
   }
 
   /// Resolves the preferred primary FastConformer-TDT model bundle:
-  /// `fluid-speech-pro` (default) with automatic fallback to `parakeet`.
+  /// `fluid-speech-pro` → `fluid-speech-mini` → legacy `parakeet` (matching `ModelStore.preferredOfflineModel()`).
   static func primaryModelDirectory() -> (url: URL, name: String)? {
     if let fluid = modelDirectory(named: "fluid-speech-pro") {
       return (fluid, "Fluid Speech Pro")
+    }
+    if let mini = modelDirectory(named: "fluid-speech-mini") {
+      return (mini, "Fluid Speech Mini")
     }
     if let parakeet = modelDirectory(named: "parakeet") {
       return (parakeet, "Parakeet")
@@ -134,10 +143,14 @@ actor MacSpeechEngine {
     committedSegments = []
     pendingChunkTasks = []
     fallbackAudioSamples = []
+    parakeetLastError = nil
     nemotronSamplesSent = 0
     nemotronPendingSamples = []
+    nemotronFallbackSamples = []
     nemotronAccumulatedText = ""
     nemotronInferenceMS = 0
+    nemotronLastError = nil
+    nemotronRevisedEarlier = false
     appleAccumulatedSamples = []
     self.onLiveSegment = onLiveSegment
   }
@@ -147,14 +160,18 @@ actor MacSpeechEngine {
     pendingChunkTasks.removeAll()
     committedSegments.removeAll()
     fallbackAudioSamples.removeAll()
+    parakeetLastError = nil
     if !activeSessionID.isEmpty {
       nemotron?.discard(activeSessionID)
     }
     activeSessionID = ""
     nemotronSamplesSent = 0
     nemotronPendingSamples.removeAll()
+    nemotronFallbackSamples.removeAll()
     nemotronAccumulatedText = ""
     nemotronInferenceMS = 0
+    nemotronLastError = nil
+    nemotronRevisedEarlier = false
     appleAccumulatedSamples.removeAll()
     onLiveSegment = nil
   }
@@ -169,10 +186,12 @@ actor MacSpeechEngine {
         fallbackAudioSamples.append(contentsOf: samples)
       }
     case .nemotron:
+      nemotronFallbackSamples.append(contentsOf: samples)
+      guard nemotronLastError == nil else { return }
       nemotronPendingSamples.append(contentsOf: samples)
       // Process in ~560ms chunks (8,960 samples) to match `chunk_560ms`.
       if nemotronPendingSamples.count >= 8960 {
-        await pumpNemotron(final: false)
+        _ = await pumpNemotron(final: false)
       }
     case .apple:
       appleAccumulatedSamples.append(contentsOf: samples)
@@ -234,7 +253,8 @@ actor MacSpeechEngine {
               segments: [seg],
               unstreamedTailText: fallbackText,
               engineName: "\(route) (\(parakeetModelName) warming)",
-              totalInferenceMS: ms
+              totalInferenceMS: ms,
+              preservesIncrementalOutput: false
             )
           }
         }
@@ -268,7 +288,8 @@ actor MacSpeechEngine {
           segments: segments,
           unstreamedTailText: unstreamedTailText,
           engineName: parakeetCPUOnly ? "\(parakeetModelName) (CPU)" : parakeetModelName,
-          totalInferenceMS: totalMS
+          totalInferenceMS: totalMS,
+          preservesIncrementalOutput: true
         )
       }
 
@@ -284,25 +305,79 @@ actor MacSpeechEngine {
             segments: [seg],
             unstreamedTailText: fallbackText,
             engineName: route,
-            totalInferenceMS: 0
+            totalInferenceMS: 0,
+            preservesIncrementalOutput: false
           )
         }
+      }
+      if let err = parakeetLastError {
+        if let engineErr = err as? EngineError {
+          throw engineErr
+        }
+        throw EngineError.recognitionFailed(err.localizedDescription)
       }
       throw EngineError.noSpeechDetected
 
     case .nemotron:
-      await pumpNemotron(final: true)
+      let finalDelta = nemotronLastError == nil ? await pumpNemotron(final: true) : ""
+      let fallbackAudio = nemotronFallbackSamples
+      nemotronFallbackSamples.removeAll()
       let text = nemotronAccumulatedText.trimmingCharacters(in: .whitespacesAndNewlines)
       let ms = nemotronInferenceMS
-      if !text.isEmpty {
+      if nemotronLastError == nil, !text.isEmpty {
         let seg = SegmentTranscript(text: text, trailingPauseMS: 0, inferenceMS: ms)
         return FinalTranscript(
           text: text,
           segments: [seg],
-          unstreamedTailText: "",
+          unstreamedTailText: finalDelta,
           engineName: "Nemotron",
-          totalInferenceMS: ms
+          totalInferenceMS: ms,
+          preservesIncrementalOutput: !nemotronRevisedEarlier
         )
+      }
+
+      if let nemotronError = nemotronLastError {
+        // Nemotron failed (e.g. missing model or Core ML failure): fall back cleanly to Fluid Speech
+        // if installed, then Apple SpeechAnalyzer, otherwise propagate the real error.
+        let audioForFallback = !fallbackAudio.isEmpty ? fallbackAudio : (finalTailChunk?.samples ?? [])
+        if !audioForFallback.isEmpty, Self.primaryModelDirectory() != nil {
+          if let decoded = await decodeParakeetSlice(
+            audioForFallback,
+            trailingPauseMS: 0,
+            expectedSessionID: sessionID
+          ), !decoded.text.isEmpty {
+            return FinalTranscript(
+              text: decoded.text,
+              segments: [decoded],
+              unstreamedTailText: decoded.text,
+              engineName: "\(parakeetModelName) (Nemotron fallback)",
+              totalInferenceMS: decoded.inferenceMS,
+              preservesIncrementalOutput: false
+            )
+          }
+        }
+        if !audioForFallback.isEmpty, await LocalSpeech.installed() {
+          let start = ProcessInfo.processInfo.systemUptime
+          let pcm = floatArrayToData(audioForFallback)
+          if let (fallbackText, route) = try? await LocalSpeech.transcribe(pcm, hints: hints),
+            !fallbackText.isEmpty
+          {
+            let fallbackMS = Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded())
+            let seg = SegmentTranscript(text: fallbackText, trailingPauseMS: 0, inferenceMS: fallbackMS)
+            return FinalTranscript(
+              text: fallbackText,
+              segments: [seg],
+              unstreamedTailText: fallbackText,
+              engineName: "\(route) (Nemotron fallback)",
+              totalInferenceMS: fallbackMS,
+              preservesIncrementalOutput: false
+            )
+          }
+        }
+        if let engineErr = nemotronError as? EngineError {
+          throw engineErr
+        }
+        throw EngineError.recognitionFailed(nemotronError.localizedDescription)
       }
       throw EngineError.noSpeechDetected
 
@@ -319,7 +394,8 @@ actor MacSpeechEngine {
         segments: [seg],
         unstreamedTailText: text,
         engineName: route,
-        totalInferenceMS: ms
+        totalInferenceMS: ms,
+        preservesIncrementalOutput: false
       )
     }
   }
@@ -393,16 +469,28 @@ actor MacSpeechEngine {
       let ms = Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded())
       return SegmentTranscript(text: text, trailingPauseMS: trailingPauseMS, inferenceMS: ms)
     } catch {
-      guard !parakeetCPUOnly else { return nil }
+      if error is EngineError {
+        parakeetLastError = error
+        return nil
+      }
+      guard !parakeetCPUOnly else {
+        parakeetLastError = error
+        return nil
+      }
       // Retry on CPU-only backend if ANE fails (matches Speech/Channel.swift recovery).
       parakeetWarmTask?.cancel()
       parakeetWarmTask = nil
       parakeet?.unload()
       parakeet = nil
       parakeetCPUOnly = true
-      guard let text = try? await runParakeet(samples) else { return nil }
-      let ms = Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded())
-      return SegmentTranscript(text: text, trailingPauseMS: trailingPauseMS, inferenceMS: ms)
+      do {
+        let text = try await runParakeet(samples)
+        let ms = Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded())
+        return SegmentTranscript(text: text, trailingPauseMS: trailingPauseMS, inferenceMS: ms)
+      } catch {
+        parakeetLastError = error
+        return nil
+      }
     }
   }
 
@@ -422,10 +510,10 @@ actor MacSpeechEngine {
     return parts.joined(separator: " ")
   }
 
-  private func pumpNemotron(final: Bool) async {
-    guard !activeSessionID.isEmpty else { return }
+  private func pumpNemotron(final: Bool) async -> String {
+    guard !activeSessionID.isEmpty else { return "" }
     let chunk = nemotronPendingSamples
-    guard final || !chunk.isEmpty else { return }
+    guard final || !chunk.isEmpty else { return "" }
     nemotronPendingSamples.removeAll(keepingCapacity: true)
     let offset = nemotronSamplesSent * 4
     nemotronSamplesSent += chunk.count
@@ -436,20 +524,28 @@ actor MacSpeechEngine {
       let fullText = try session.process(data, id: activeSessionID, offset: offset, final: final)
       let ms = Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded())
       nemotronInferenceMS += ms
-      if !fullText.isEmpty, fullText != nemotronAccumulatedText {
-        let delta: String
-        if fullText.hasPrefix(nemotronAccumulatedText) {
-          delta = String(fullText.dropFirst(nemotronAccumulatedText.count)).trimmingCharacters(in: .whitespaces)
-        } else {
-          delta = fullText
-        }
-        nemotronAccumulatedText = fullText
-        if !delta.isEmpty {
-          await onLiveSegment?(delta, 0)
-        }
+      guard !fullText.isEmpty, fullText != nemotronAccumulatedText else { return "" }
+      let delta: String
+      if nemotronAccumulatedText.isEmpty {
+        delta = fullText.trimmingCharacters(in: .whitespaces)
+      } else if fullText.hasPrefix(nemotronAccumulatedText) {
+        delta = String(fullText.dropFirst(nemotronAccumulatedText.count)).trimmingCharacters(in: .whitespaces)
+      } else {
+        // Nemotron revised earlier text; mark non-monotonic so finalize formats fullText cleanly.
+        nemotronRevisedEarlier = true
+        delta = ""
       }
+      nemotronAccumulatedText = fullText
+      if final {
+        return delta
+      }
+      if !delta.isEmpty {
+        await onLiveSegment?(delta, 0)
+      }
+      return ""
     } catch {
-      // Nemotron stream error handled cleanly; caller sees empty or partial text.
+      nemotronLastError = error
+      return ""
     }
   }
 

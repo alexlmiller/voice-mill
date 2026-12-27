@@ -146,14 +146,14 @@ struct HotkeyStateMachine: Equatable, Sendable {
 
   mutating func handle(_ event: Event) -> [Effect] {
     switch (state, event) {
-    case (.idle, .hotkeyDown):
+    case (.idle, .hotkeyDown), (.chordConsumed, .hotkeyDown):
       state = .armedHold
       return [
         .startCapture(handsFree: false),
         .scheduleHoldTimer(ms: config.holdThresholdMS),
       ]
 
-    case (.idle, .externalStartHandsFree):
+    case (.idle, .externalStartHandsFree), (.chordConsumed, .externalStartHandsFree):
       state = .handsFree
       return [.startCapture(handsFree: true)]
 
@@ -181,6 +181,10 @@ struct HotkeyStateMachine: Equatable, Sendable {
     case (.chordConsumed, .hotkeyUp):
       state = .idle
       return []
+
+    case (.chordConsumed, .externalCancel), (.chordConsumed, .externalStop):
+      state = .idle
+      return [.cancelTimers]
 
     case (.awaitingSecondTap, .hotkeyDown):
       // Second tap within window -> Hands-Free continuous mode!
@@ -249,6 +253,279 @@ struct HotkeyStateMachine: Equatable, Sendable {
 
     default:
       return []
+    }
+  }
+}
+
+/// Pure, testable interpreter mapping low-level modifier/key events to `HotkeyStateMachine.Event`s.
+/// Handles device-specific Left/Right modifier flags so pressing or releasing Left Option while
+/// holding Right Option (or vice versa) never leaves `hotkeyCurrentlyDown` stuck.
+struct HotkeyEventInterpreter: Equatable, Sendable {
+  enum InputKind: Equatable, Sendable {
+    case flagsChanged
+    case keyDown
+    case keyUp
+  }
+
+  struct InputEvent: Equatable, Sendable {
+    var kind: InputKind
+    var keyCode: UInt16
+    var flags: Set<ModifierKind>
+    /// Raw `CGEventFlags.rawValue` / `NSEvent.ModifierFlags.rawValue` containing device-specific L/R bits.
+    var rawModifierFlags: UInt64 = 0
+    var isRepeat: Bool = false
+  }
+
+  // Device-dependent left/right modifier masks from IOKit/hidsystem/IOLLEvent.h.
+  static let leftControlMask: UInt64 = 0x0000_0001
+  static let leftShiftMask: UInt64 = 0x0000_0002
+  static let rightShiftMask: UInt64 = 0x0000_0004
+  static let leftCommandMask: UInt64 = 0x0000_0008
+  static let rightCommandMask: UInt64 = 0x0000_0010
+  static let leftOptionMask: UInt64 = 0x0000_0020
+  static let rightOptionMask: UInt64 = 0x0000_0040
+  static let rightControlMask: UInt64 = 0x0000_2000
+
+  private(set) var hotkeyCurrentlyDown = false
+
+  mutating func reset() {
+    hotkeyCurrentlyDown = false
+  }
+
+  mutating func interpret(
+    _ input: InputEvent,
+    binding: HotkeyBinding
+  ) -> (events: [HotkeyStateMachine.Event], swallow: Bool) {
+    switch binding {
+    case .singleModifier(let targetKeyCode, let targetModifier):
+      let (targetIsDown, otherSameSideIsDown) = singleModifierState(
+        targetKeyCode: targetKeyCode,
+        targetModifier: targetModifier,
+        flags: input.flags,
+        rawModifierFlags: input.rawModifierFlags
+      )
+      var emitted: [HotkeyStateMachine.Event] = []
+
+      switch input.kind {
+      case .flagsChanged:
+        if input.keyCode == targetKeyCode {
+          if targetIsDown && !hotkeyCurrentlyDown {
+            // Do not activate if another modifier (including opposite Left/Right key) is already held.
+            if !otherSameSideIsDown && input.flags.count <= 1 {
+              hotkeyCurrentlyDown = true
+              emitted.append(.hotkeyDown)
+            }
+          } else if !targetIsDown && hotkeyCurrentlyDown {
+            hotkeyCurrentlyDown = false
+            emitted.append(.hotkeyUp)
+          } else if hotkeyCurrentlyDown && (otherSameSideIsDown || input.flags.count > 1) {
+            emitted.append(.otherKeyDown)
+          }
+        } else if hotkeyCurrentlyDown {
+          if !targetIsDown {
+            // Reconcile release if target keyUp occurred while opposite side was held (no device bits)
+            // or if all modifiers were cleared externally.
+            hotkeyCurrentlyDown = false
+            emitted.append(.hotkeyUp)
+          } else {
+            emitted.append(.otherKeyDown)
+          }
+        }
+
+      case .keyDown:
+        if hotkeyCurrentlyDown && !targetIsDown {
+          hotkeyCurrentlyDown = false
+          emitted.append(.hotkeyUp)
+        }
+        if !input.isRepeat {
+          emitted.append(.otherKeyDown)
+        }
+
+      case .keyUp:
+        if hotkeyCurrentlyDown && !targetIsDown {
+          hotkeyCurrentlyDown = false
+          emitted.append(.hotkeyUp)
+        }
+      }
+      return (emitted, false)
+
+    case .modifierChord(let requiredModifiers):
+      let required = Set(requiredModifiers)
+      var emitted: [HotkeyStateMachine.Event] = []
+
+      switch input.kind {
+      case .flagsChanged:
+        let hasRequired = required.isSubset(of: input.flags)
+        let hasExtra = hasRequired && input.flags.count > required.count
+        let exactMatch = hasRequired && input.flags.count == required.count
+
+        if hotkeyCurrentlyDown && hasExtra {
+          emitted.append(.otherKeyDown)
+        } else if exactMatch && !hotkeyCurrentlyDown {
+          hotkeyCurrentlyDown = true
+          emitted.append(.hotkeyDown)
+        } else if !hasRequired && hotkeyCurrentlyDown {
+          hotkeyCurrentlyDown = false
+          emitted.append(.hotkeyUp)
+        }
+
+      case .keyDown:
+        if hotkeyCurrentlyDown && !required.isSubset(of: input.flags) {
+          hotkeyCurrentlyDown = false
+          emitted.append(.hotkeyUp)
+        }
+        if !input.isRepeat {
+          emitted.append(.otherKeyDown)
+        }
+
+      case .keyUp:
+        if hotkeyCurrentlyDown && !required.isSubset(of: input.flags) {
+          hotkeyCurrentlyDown = false
+          emitted.append(.hotkeyUp)
+        }
+      }
+      return (emitted, false)
+
+    case .keyCombo(let targetKeyCode, let requiredModifiers, _):
+      let required = Set(requiredModifiers)
+      switch input.kind {
+      case .keyDown:
+        if input.keyCode == targetKeyCode && input.flags == required {
+          if !input.isRepeat && !hotkeyCurrentlyDown {
+            hotkeyCurrentlyDown = true
+            return ([.hotkeyDown], true)
+          }
+          return ([], true)
+        } else if !input.isRepeat {
+          return ([.otherKeyDown], false)
+        }
+        return ([], false)
+
+      case .keyUp:
+        if input.keyCode == targetKeyCode && hotkeyCurrentlyDown {
+          hotkeyCurrentlyDown = false
+          return ([.hotkeyUp], true)
+        }
+        return ([], false)
+
+      case .flagsChanged:
+        return ([], false)
+      }
+    }
+  }
+
+  private func singleModifierState(
+    targetKeyCode: UInt16,
+    targetModifier: ModifierKind,
+    flags: Set<ModifierKind>,
+    rawModifierFlags: UInt64
+  ) -> (targetIsDown: Bool, otherSameSideIsDown: Bool) {
+    if let (targetBit, pairMask) = Self.deviceModifierMask(for: targetKeyCode),
+      (rawModifierFlags & pairMask) != 0
+    {
+      let targetDown = (rawModifierFlags & targetBit) != 0
+      let otherDown = (rawModifierFlags & (pairMask & ~targetBit)) != 0
+      return (targetDown, otherDown)
+    }
+    return (flags.contains(targetModifier), false)
+  }
+
+  static func deviceModifierMask(for keyCode: UInt16) -> (targetBit: UInt64, pairMask: UInt64)? {
+    switch keyCode {
+    case 58: (leftOptionMask, leftOptionMask | rightOptionMask)
+    case 61: (rightOptionMask, leftOptionMask | rightOptionMask)
+    case 55: (leftCommandMask, leftCommandMask | rightCommandMask)
+    case 54: (rightCommandMask, leftCommandMask | rightCommandMask)
+    case 59: (leftControlMask, leftControlMask | rightControlMask)
+    case 62: (rightControlMask, leftControlMask | rightControlMask)
+    case 56: (leftShiftMask, leftShiftMask | rightShiftMask)
+    case 60: (rightShiftMask, leftShiftMask | rightShiftMask)
+    default: nil
+    }
+  }
+}
+
+/// Pure, testable recorder for capturing single modifiers, 2+ modifier chords (including 3-modifier
+/// chords like `⌃ + ⌥ + ⌘`), and multi-modifier key combos without premature commit on the 2nd modifier.
+struct HotkeyRecorderSession: Equatable, Sendable {
+  enum Result: Equatable, Sendable {
+    case inProgress(preview: String?)
+    case recorded(HotkeyBinding)
+    case cancelled
+  }
+
+  private(set) var peakModifiers: Set<ModifierKind> = []
+  private(set) var singleModifierKeyCode: UInt16?
+
+  mutating func reset() {
+    peakModifiers.removeAll()
+    singleModifierKeyCode = nil
+  }
+
+  mutating func process(
+    kind: HotkeyEventInterpreter.InputKind,
+    keyCode: UInt16,
+    flags: Set<ModifierKind>,
+    escapeKeyCode: UInt16 = 53,
+    modifierForKeyCode: (UInt16) -> ModifierKind? = Self.defaultModifierKind(forKeyCode:),
+    keyLabel: (UInt16) -> String
+  ) -> Result {
+    if kind == .keyDown && keyCode == escapeKeyCode && flags.isEmpty {
+      reset()
+      return .cancelled
+    }
+
+    switch kind {
+    case .flagsChanged:
+      if !flags.isEmpty {
+        peakModifiers.formUnion(flags)
+        if peakModifiers.count == 1 && flags.count == 1 {
+          singleModifierKeyCode = keyCode
+        } else if peakModifiers.count > 1 {
+          singleModifierKeyCode = nil
+        }
+        let ordered = ModifierKind.allCases.filter { peakModifiers.contains($0) }
+        return .inProgress(preview: ordered.map(\.symbol).joined(separator: " + "))
+      }
+
+      // All modifiers released without pressing a regular key -> commit peak chord or single modifier!
+      let committedModifiers = peakModifiers
+      let committedSingleKeyCode = singleModifierKeyCode
+      reset()
+
+      if committedModifiers.count >= 2 {
+        let ordered = ModifierKind.allCases.filter { committedModifiers.contains($0) }
+        return .recorded(.modifierChord(modifiers: ordered))
+      }
+      if committedModifiers.count == 1, let mod = committedModifiers.first {
+        return .recorded(.singleModifier(keyCode: committedSingleKeyCode ?? keyCode, modifier: mod))
+      }
+      if let mod = modifierForKeyCode(keyCode) {
+        return .recorded(.singleModifier(keyCode: keyCode, modifier: mod))
+      }
+      return .inProgress(preview: nil)
+
+    case .keyDown:
+      let active = !flags.isEmpty ? flags : peakModifiers
+      guard !active.isEmpty else { return .inProgress(preview: nil) }
+      let ordered = ModifierKind.allCases.filter { active.contains($0) }
+      let label = keyLabel(keyCode)
+      reset()
+      return .recorded(.keyCombo(keyCode: keyCode, modifiers: ordered, keyLabel: label))
+
+    case .keyUp:
+      return .inProgress(preview: nil)
+    }
+  }
+
+  static func defaultModifierKind(forKeyCode keyCode: UInt16) -> ModifierKind? {
+    switch keyCode {
+    case 58, 61: .option
+    case 54, 55: .command
+    case 59, 62: .control
+    case 56, 60: .shift
+    case 63: .function
+    default: nil
     }
   }
 }

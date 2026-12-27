@@ -159,6 +159,7 @@ struct SettingsView: View {
       }
 
       modelRow(id: .fluidSpeechPro, title: "Fluid Speech Pro 0.6B Core ML")
+      modelRow(id: .fluidSpeechMini, title: "Fluid Speech Mini Core ML (Fast English)")
       modelRow(id: .nemotron, title: "Nemotron 0.6B Core ML")
       LabeledContent("Apple On-Device Formatter (FoundationModels)") {
         statusBadge(available: controller.foundationModelAvailable, ok: "Available", bad: "Unavailable (Edge fallback)")
@@ -229,6 +230,7 @@ struct SettingsView: View {
 
   private func modelRow(id: SpeechModelID, title: String) -> some View {
     let state = controller.modelDownloader.state(for: id)
+    let statusLabel = controller.modelDownloader.statusLabel(for: id)
     return VStack(alignment: .leading, spacing: 6) {
       LabeledContent(title) {
         switch state {
@@ -248,7 +250,7 @@ struct SettingsView: View {
             controller.modelDownloader.start(id)
           }
           .controlSize(.small)
-        case .downloading(_, _, _, _):
+        case .downloading:
           Button("Cancel") {
             controller.modelDownloader.cancel(id)
           }
@@ -267,12 +269,16 @@ struct SettingsView: View {
           .controlSize(.small)
         }
       }
-      if case let .downloading(fraction, _, _, label) = state {
+      if case let .downloading(fraction, written, total) = state {
         ProgressView(value: fraction)
           .progressViewStyle(.linear)
-        Text(label)
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        Text(
+          statusLabel
+            ?? "\(MacModelDownloader.formatBytes(written)) / \(MacModelDownloader.formatBytes(total))"
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
       } else if case let .failed(message) = state {
         Text(message)
           .font(.caption)

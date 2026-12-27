@@ -9,6 +9,99 @@ struct AudioInputDevice: Identifiable, Equatable, Hashable, Sendable {
   var isBuiltIn: Bool
 }
 
+/// Observes CoreAudio system-level input device changes (`kAudioHardwarePropertyDefaultInputDevice`
+/// and `kAudioHardwarePropertyDevices`) so AirPods / USB mic hot-swaps are detected cleanly.
+final class AudioDeviceWatcher: @unchecked Sendable {
+  enum ChangeKind: Sendable {
+    case defaultInputDeviceChanged
+    case deviceListChanged
+  }
+
+  private let queue: DispatchQueue
+  private let onChange: @Sendable (ChangeKind) -> Void
+  private let lock = NSLock()
+  private var isObserving = false
+  private var defaultInputBlock: AudioObjectPropertyListenerBlock?
+  private var deviceListBlock: AudioObjectPropertyListenerBlock?
+
+  init(
+    queue: DispatchQueue = DispatchQueue(label: "org.example.voicemill.coreaudio.watcher"),
+    onChange: @escaping @Sendable (ChangeKind) -> Void
+  ) {
+    self.queue = queue
+    self.onChange = onChange
+  }
+
+  deinit {
+    stop()
+  }
+
+  func start() {
+    lock.lock()
+    defer { lock.unlock() }
+    guard !isObserving else { return }
+
+    let systemObject = AudioObjectID(kAudioObjectSystemObject)
+    let callback = onChange
+
+    var defaultAddress = AudioObjectPropertyAddress(
+      mSelector: kAudioHardwarePropertyDefaultInputDevice,
+      mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: kAudioObjectPropertyElementMain
+    )
+    let defaultBlock: AudioObjectPropertyListenerBlock = { _, _ in
+      callback(.defaultInputDeviceChanged)
+    }
+
+    var devicesAddress = AudioObjectPropertyAddress(
+      mSelector: kAudioHardwarePropertyDevices,
+      mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: kAudioObjectPropertyElementMain
+    )
+    let devicesBlock: AudioObjectPropertyListenerBlock = { _, _ in
+      callback(.deviceListChanged)
+    }
+
+    let status1 = AudioObjectAddPropertyListenerBlock(systemObject, &defaultAddress, queue, defaultBlock)
+    let status2 = AudioObjectAddPropertyListenerBlock(systemObject, &devicesAddress, queue, devicesBlock)
+
+    if status1 == noErr {
+      defaultInputBlock = defaultBlock
+    }
+    if status2 == noErr {
+      deviceListBlock = devicesBlock
+    }
+    isObserving = (defaultInputBlock != nil || deviceListBlock != nil)
+  }
+
+  func stop() {
+    lock.lock()
+    defer { lock.unlock() }
+    guard isObserving else { return }
+
+    let systemObject = AudioObjectID(kAudioObjectSystemObject)
+    if let defaultBlock = defaultInputBlock {
+      var defaultAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultInputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+      )
+      AudioObjectRemovePropertyListenerBlock(systemObject, &defaultAddress, queue, defaultBlock)
+      defaultInputBlock = nil
+    }
+    if let devicesBlock = deviceListBlock {
+      var devicesAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDevices,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+      )
+      AudioObjectRemovePropertyListenerBlock(systemObject, &devicesAddress, queue, devicesBlock)
+      deviceListBlock = nil
+    }
+    isObserving = false
+  }
+}
+
 enum AudioDeviceManager {
   static func inputDevices() -> [AudioInputDevice] {
     var address = AudioObjectPropertyAddress(
