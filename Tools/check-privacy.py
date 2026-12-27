@@ -8,11 +8,20 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 FORBIDDEN_SUFFIXES = (".mobileprovision", ".provisionprofile", ".p8", ".p12", ".pfx", ".pem",
-                      ".key", ".cer", ".ipa", ".vmreport", ".wav")
+                      ".key", ".cer", ".ipa", ".vmreport", ".vmtraces", ".wav")
+FORBIDDEN_BASENAMES = {"Local.xcconfig", "personal-typing-traces.bin"}
 FORBIDDEN_PREFIXES = (".local/", ".build/", ".worktrees/")
-SKIP_CONTENT_PATHS = {"VoiceMill.xcodeproj/project.pbxproj", "Tools/check-privacy.py"}
+SKIP_CONTENT_PATHS = {"Tools/check-privacy.py"}
 TEXT_SUFFIXES = {".swift", ".py", ".sh", ".md", ".txt", ".json", ".plist", ".entitlements",
-                 ".xcprivacy", ".mjs", ".html", ".yml", ".yaml", ".xcconfig", ".csv", ""}
+                 ".xcprivacy", ".mjs", ".html", ".yml", ".yaml", ".xcconfig", ".csv",
+                 ".pbxproj", ""}
+SHIPPED_SWIFT_PREFIXES = ("App/", "Keyboard/", "Shared/", "Speech/")
+PERSONAL_ONLY_SYMBOLS = (
+    "PersonalTypingTraceStore",
+    "ExportVoiceMillTypingTraces",
+    "personal-typing-traces.bin",
+    ".vmtraces",
+)
 GENERIC_PATTERNS = [
     ("local-path", re.compile(r"(?:/Users/|/home/|/Volumes/|~/)(?!example\b)")),
     ("private-key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
@@ -47,6 +56,50 @@ def read_blob(path, staged):
     return (ROOT / path).read_bytes()
 
 
+def check_personal_gating(rel, text):
+    """Verify personal trace store symbols/strings only appear inside #if VOICE_MILL_PERSONAL."""
+    issues = []
+    # Each stack frame holds whether VOICE_MILL_PERSONAL is positively asserted by that block.
+    stack = []
+    cond_if = re.compile(r"^\s*#if\s+(.+)$")
+    cond_elseif = re.compile(r"^\s*#elseif\s+(.+)$")
+    cond_else = re.compile(r"^\s*#else\b")
+    cond_endif = re.compile(r"^\s*#endif\b")
+
+    def asserts_personal(expr):
+        # Accept `#if VOICE_MILL_PERSONAL` or conjunctions with `VOICE_MILL_PERSONAL`
+        # (rejecting negated `!VOICE_MILL_PERSONAL` or disjunctions `||`).
+        if "||" in expr:
+            return False
+        return bool(re.search(r"(?<![!\w])VOICE_MILL_PERSONAL\b", expr))
+
+    for lineno, line in enumerate(text.splitlines(), 1):
+        m = cond_if.match(line)
+        if m:
+            stack.append(asserts_personal(m.group(1)))
+            continue
+        m = cond_elseif.match(line)
+        if m:
+            if stack:
+                stack[-1] = asserts_personal(m.group(1))
+            continue
+        if cond_else.match(line):
+            if stack:
+                stack[-1] = False
+            continue
+        if cond_endif.match(line):
+            if stack:
+                stack.pop()
+            continue
+        if any(stack):
+            continue
+        for sym in PERSONAL_ONLY_SYMBOLS:
+            if sym in line:
+                issues.append((rel, lineno, "ungated-personal-trace", line.strip()[:100]))
+                break
+    return issues
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--staged", action="store_true", help="Check only staged changes")
@@ -57,12 +110,12 @@ def main():
     findings = []
 
     for rel in tracked_files(args.staged):
-        if rel.startswith(FORBIDDEN_PREFIXES) or rel.endswith(FORBIDDEN_SUFFIXES) or rel == "Local.xcconfig":
+        p = Path(rel)
+        if rel.startswith(FORBIDDEN_PREFIXES) or rel.endswith(FORBIDDEN_SUFFIXES) or p.name in FORBIDDEN_BASENAMES:
             findings.append((rel, 0, "forbidden-path", rel))
             continue
         if rel in SKIP_CONTENT_PATHS:
             continue
-        p = Path(rel)
         if p.suffix.lower() not in TEXT_SUFFIXES and p.name != "Makefile":
             continue
         raw = read_blob(rel, args.staged)
@@ -77,6 +130,8 @@ def main():
             for name, lit in local_literals:
                 if lit in line:
                     findings.append((rel, lineno, name, line.strip()[:100]))
+        if p.suffix.lower() == ".swift" and rel.startswith(SHIPPED_SWIFT_PREFIXES):
+            findings.extend(check_personal_gating(rel, text))
 
     if findings:
         print(f"Privacy check failed ({len(findings)} finding(s)):")
