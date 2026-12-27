@@ -7,7 +7,9 @@ struct HomeView: View {
   @State private var expandedRawIDs = Set<UUID>()
   @State private var reformattingID: UUID?
   @State private var copiedID: UUID?
-  @State private var dictionaryPromptWord = ""
+  @State private var dictionaryHeard = ""
+  @State private var dictionaryIntended = ""
+  @State private var dictionaryPronunciation = ""
   @State private var addingWordForEntry: TranscriptEntry?
 
   private var filteredHistory: [TranscriptEntry] {
@@ -243,7 +245,9 @@ struct HomeView: View {
             if showRaw { expandedRawIDs.remove(entry.id) } else { expandedRawIDs.insert(entry.id) }
           }
           Button("Add Custom Word to Dictionary…") {
-            dictionaryPromptWord = ""
+            dictionaryHeard = ""
+            dictionaryIntended = ""
+            dictionaryPronunciation = ""
             addingWordForEntry = entry
           }
           Divider()
@@ -294,26 +298,54 @@ struct HomeView: View {
   }
 
   private var quickAddDictionarySheet: some View {
-    VStack(alignment: .leading, spacing: 14) {
+    let intendedTrimmed = dictionaryIntended.trimmingCharacters(in: .whitespacesAndNewlines)
+    let heardTrimmed = dictionaryHeard.trimmingCharacters(in: .whitespacesAndNewlines)
+    let pronTrimmed = dictionaryPronunciation.trimmingCharacters(in: .whitespacesAndNewlines)
+
+    return VStack(alignment: .leading, spacing: 14) {
       Text("Add Word to Dictionary")
         .font(.headline)
-      TextField("Misheard word or phrase", text: $dictionaryPromptWord)
-        .textFieldStyle(.roundedBorder)
+
+      if let entry = addingWordForEntry {
+        Text("From: “\(String(entry.formattedText.prefix(90)))\(entry.formattedText.count > 90 ? "…" : "")”")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(2)
+      }
+
+      VStack(alignment: .leading, spacing: 8) {
+        TextField("Spell as (e.g. Kubernetes)", text: $dictionaryIntended)
+          .textFieldStyle(.roundedBorder)
+        TextField("When heard (optional, e.g. kuber netes)", text: $dictionaryHeard)
+          .textFieldStyle(.roundedBorder)
+        TextField("Sounds like (optional phonetic hint)", text: $dictionaryPronunciation)
+          .textFieldStyle(.roundedBorder)
+      }
+
+      Text("Leave “When heard” blank to enforce exact capitalization and protect this spelling from rewriting.")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+
       HStack {
         Spacer()
         Button("Cancel") { addingWordForEntry = nil }
         Button("Add") {
-          let term = dictionaryPromptWord.trimmingCharacters(in: .whitespacesAndNewlines)
-          if !term.isEmpty {
-            controller.prefs.rules.append(Rule(heard: term.lowercased(), intended: term))
-          }
+          guard !intendedTrimmed.isEmpty else { return }
+          let effectiveHeard = heardTrimmed.isEmpty ? intendedTrimmed.lowercased() : heardTrimmed
+          let newRule = Rule(
+            heard: effectiveHeard,
+            intended: intendedTrimmed,
+            pronunciation: pronTrimmed.isEmpty ? nil : pronTrimmed
+          )
+          controller.prefs.rules = Rule.merged(existing: controller.prefs.rules, incoming: [newRule]).rules
           addingWordForEntry = nil
         }
         .buttonStyle(.borderedProminent)
         .tint(VoiceMillTheme.accent)
+        .disabled(intendedTrimmed.isEmpty)
       }
     }
     .padding(20)
-    .frame(width: 340)
+    .frame(width: 400)
   }
 }

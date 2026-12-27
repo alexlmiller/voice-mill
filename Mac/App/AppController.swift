@@ -100,9 +100,17 @@ final class AppController {
   private let formatterPipeline = FormatterPipeline()
   private var pillPanel: FloatingPillPanel?
 
+  private struct AudioPacket: Sendable {
+    let samples: [Float]
+    let sealed: [IncrementalSegmenter.SealedChunk]
+    let reachedMaxDuration: Bool
+  }
+
   // Active recording session state
   private var isLoaded = false
   nonisolated private let segmentBox = LockedSegmenter()
+  nonisolated private let audioDispatcher = OrderedAudioDispatcher<AudioPacket>()
+  private var audioConsumerTask: Task<Void, Never>?
   private var incrementalFormatter: IncrementalFormatter?
   private var activeCursorContext = CursorContext()
   private var activeStyle: StyleProfile = .formalDefault
@@ -111,6 +119,9 @@ final class AppController {
   private var elapsedTimer: Task<Void, Never>?
   private var toastDismissTask: Task<Void, Never>?
   private var permissionPollTask: Task<Void, Never>?
+  private var accessibilityWatchTask: Task<Void, Never>?
+  private var audioDeviceWatcher: AudioDeviceWatcher?
+  private var lifecycleObservers: [NSObjectProtocol] = []
   private var sessionToken = UUID()
   private var processingTask: Task<Void, Never>?
 
@@ -156,12 +167,15 @@ final class AppController {
     hotkeyMonitor.start()
     ensurePillPanel()
     updatePillVisibility()
+    startAccessibilityTrustWatchIfNeeded()
+    startAudioDeviceWatcher()
+    installLifecycleObservers()
 
     modelDownloader.onModelInstalled = { [weak self] id in
       guard let self else { return }
       self.refreshSystemStatus()
       let matchesActive =
-        (id == .fluidSpeechPro && self.prefs.speechEngine == .parakeet)
+        ((id == .fluidSpeechPro || id == .fluidSpeechMini || id == .parakeet) && self.prefs.speechEngine == .parakeet)
         || (id == .nemotron && self.prefs.speechEngine == .nemotron)
       if matchesActive {
         let engine = self.prefs.speechEngine
@@ -211,9 +225,21 @@ final class AppController {
   func shutdown() {
     hotkeyMonitor.stop()
     audioCapture.stop()
+    audioDispatcher.finish()
+    audioConsumerTask?.cancel()
+    audioConsumerTask = nil
+    audioDeviceWatcher?.stop()
+    audioDeviceWatcher = nil
+    for observer in lifecycleObservers {
+      NotificationCenter.default.removeObserver(observer)
+      NSWorkspace.shared.notificationCenter.removeObserver(observer)
+    }
+    lifecycleObservers.removeAll()
     elapsedTimer?.cancel()
     toastDismissTask?.cancel()
     permissionPollTask?.cancel()
+    accessibilityWatchTask?.cancel()
+    accessibilityWatchTask = nil
     pillPanel?.close()
   }
 
@@ -233,22 +259,23 @@ final class AppController {
       }
     }
 
-    let box = segmentBox
-    audioCapture.onSamples = { [weak self] samples in
-      guard let self else { return }
-      let appendResult = box.append(samples)
-      Task { [weak self] in
-        guard let self else { return }
-        for chunk in appendResult.sealed {
-          await self.speechEngine.enqueueParakeetChunk(chunk)
-        }
-        await self.speechEngine.appendLiveSamples(samples)
-        if appendResult.reachedMaxDuration {
-          await MainActor.run {
-            self.hotkeyMonitor.triggerExternal(.externalStop)
-          }
-        }
+    audioCapture.onDeviceChange = { [weak self] in
+      Task { @MainActor [weak self] in
+        self?.availableMics = AudioDeviceManager.inputDevices()
       }
+    }
+
+    let box = segmentBox
+    let dispatcher = audioDispatcher
+    audioCapture.onSamples = { samples in
+      let appendResult = box.append(samples)
+      dispatcher.yield(
+        AudioPacket(
+          samples: samples,
+          sealed: appendResult.sealed,
+          reachedMaxDuration: appendResult.reachedMaxDuration
+        )
+      )
     }
   }
 
@@ -357,14 +384,11 @@ final class AppController {
 
     toastDismissTask?.cancel()
     processingTask?.cancel()
+    audioDispatcher.finish()
+    audioConsumerTask?.cancel()
+    audioConsumerTask = nil
     sessionToken = UUID()
     let currentToken = sessionToken
-
-    // Snapshot target app & cursor context immediately before recording alters anything.
-    activeCursorContext = ContextInspector.capture()
-    let resolved = AppStyleRouter.resolve(bundleID: activeCursorContext.appBundleID, config: prefs.styles)
-    activeCategory = resolved.category
-    activeStyle = resolved.profile
 
     liveTranscriptPreview = ""
     cancelledRecoveryText = nil
@@ -372,7 +396,26 @@ final class AppController {
     recordingStartTime = Date()
     audioLevels = Array(repeating: 0.06, count: 16)
 
+    // Arm the segmenter and FIFO stream and start audio capture FIRST so zero onset audio
+    // is clipped while Accessibility IPC or actor session setup runs.
     segmentBox.reset(maxDurationSeconds: max(60, prefs.maxHandsFreeMinutes * 60))
+    let audioStream = audioDispatcher.beginStream()
+
+    do {
+      try audioCapture.start(preferredDeviceUID: prefs.preferredMicUID)
+    } catch {
+      audioDispatcher.finish()
+      recordingStartTime = nil
+      showToast(PillToast(message: "Microphone unavailable", symbol: "exclamationmark.triangle"))
+      hotkeyMonitor.triggerExternal(.externalCancel)
+      return
+    }
+
+    // Snapshot target app & cursor context while onset audio safely buffers in `audioStream`.
+    activeCursorContext = ContextInspector.capture()
+    let resolved = AppStyleRouter.resolve(bundleID: activeCursorContext.appBundleID, config: prefs.styles)
+    activeCategory = resolved.category
+    activeStyle = resolved.profile
 
     let incFormatter = IncrementalFormatter(
       pipeline: formatterPipeline,
@@ -394,9 +437,9 @@ final class AppController {
 
     let engine = prefs.speechEngine
     let unload = prefs.idleUnloadMinutes
-    Task { [weak self] in
-      guard let self else { return }
-      await self.speechEngine.beginSession(engine: engine, idleUnloadMinutes: unload) { [weak self] segmentText, pauseMS in
+    let speechEngine = self.speechEngine
+    audioConsumerTask = Task { [weak self] in
+      await speechEngine.beginSession(engine: engine, idleUnloadMinutes: unload) { [weak self] segmentText, pauseMS in
         guard let self else { return }
         await incFormatter.appendSegment(segmentText, trailingPauseMS: pauseMS)
         await MainActor.run {
@@ -405,24 +448,31 @@ final class AppController {
           self.liveTranscriptPreview += segmentText
         }
       }
+
       // If models were unloaded during a long idle stretch, re-warm immediately while the user speaks (~116 ms).
       if engine != .apple {
-        let ready = await (engine == .parakeet ? self.speechEngine.isParakeetLoaded : self.speechEngine.isNemotronLoaded)
+        let ready = await (engine == .parakeet ? speechEngine.isParakeetLoaded : speechEngine.isNemotronLoaded)
         if !ready {
-          Task.detached(priority: .userInitiated) { [speechEngine = self.speechEngine] in
+          Task.detached(priority: .userInitiated) {
             await speechEngine.warm(engine: engine, idleUnloadMinutes: unload)
           }
         }
       }
-    }
 
-    do {
-      try audioCapture.start(preferredDeviceUID: prefs.preferredMicUID)
-    } catch {
-      recordingStartTime = nil
-      showToast(PillToast(message: "Microphone unavailable", symbol: "exclamationmark.triangle"))
-      hotkeyMonitor.triggerExternal(.externalCancel)
-      return
+      // Drain every audio packet in strict FIFO order (including onset samples buffered before beginSession).
+      for await packet in audioStream {
+        guard !Task.isCancelled else { break }
+        for chunk in packet.sealed {
+          await speechEngine.enqueueParakeetChunk(chunk)
+        }
+        await speechEngine.appendLiveSamples(packet.samples)
+        if packet.reachedMaxDuration {
+          await MainActor.run { [weak self] in
+            guard let self, self.sessionToken == currentToken else { return }
+            self.hotkeyMonitor.triggerExternal(.externalStop)
+          }
+        }
+      }
     }
 
     if handsFree {
@@ -438,6 +488,10 @@ final class AppController {
     let draft = liveTranscriptPreview.trimmingCharacters(in: .whitespacesAndNewlines)
 
     audioCapture.stop()
+    audioDispatcher.finish()
+    let consumer = audioConsumerTask
+    audioConsumerTask = nil
+    consumer?.cancel()
     elapsedTimer?.cancel()
     elapsedTimer = nil
     recordingStartTime = nil
@@ -446,6 +500,7 @@ final class AppController {
     let inc = incrementalFormatter
     incrementalFormatter = nil
     Task {
+      await consumer?.value
       await inc?.cancel()
       await speechEngine.cancelSession()
     }
@@ -476,6 +531,9 @@ final class AppController {
 
     let duration = Date().timeIntervalSince(startedAt)
     audioCapture.stop()
+    audioDispatcher.finish()
+    let consumer = audioConsumerTask
+    audioConsumerTask = nil
     elapsedTimer?.cancel()
     elapsedTimer = nil
     recordingStartTime = nil
@@ -486,7 +544,9 @@ final class AppController {
     guard hasSpeech || !liveTranscriptPreview.isEmpty else {
       let inc = incrementalFormatter
       incrementalFormatter = nil
+      consumer?.cancel()
       Task {
+        await consumer?.value
         await inc?.cancel()
         await speechEngine.cancelSession()
       }
@@ -517,11 +577,14 @@ final class AppController {
     let incFormatter = incrementalFormatter
     incrementalFormatter = nil
     let token = sessionToken
-    let activeEngine = prefs.speechEngine
 
     processingTask = Task { [weak self] in
       guard let self else { return }
       do {
+        // Ensure all buffered audio packets have drained into `speechEngine` in strict FIFO order.
+        await consumer?.value
+        guard !Task.isCancelled, self.sessionToken == token else { return }
+
         let speechResult = try await self.speechEngine.finishSession(
           finalTailChunk: tailChunk,
           hints: hints,
@@ -531,9 +594,9 @@ final class AppController {
 
         self.pillState = .formatting
         let formatted: FormattedResult
-        if activeEngine == .parakeet, let incFormatter, style == self.activeStyle {
-          // Every background chunk was already awaited into `incFormatter` in strict order;
-          // append only the unstreamed final tail segment.
+        if speechResult.preservesIncrementalOutput, let incFormatter, style == self.activeStyle {
+          // Every background segment (Parakeet or Nemotron) was already awaited into `incFormatter`
+          // in strict order; append only the unstreamed final tail segment.
           formatted = await incFormatter.finish(finalTail: speechResult.unstreamedTailText, cursor: finalCursor)
         } else {
           await incFormatter?.cancel()
@@ -576,10 +639,24 @@ final class AppController {
           cursor: finalCursor,
           outcome: insertOutcome
         )
+      } catch let engineError as MacSpeechEngine.EngineError {
+        guard !Task.isCancelled, self.sessionToken == token else { return }
+        let detail = engineError.localizedDescription
+        self.lastStatusMessage = detail
+        switch engineError {
+        case .noSpeechDetected:
+          self.showToast(PillToast(message: "No speech recognized", symbol: "waveform.slash"), durationSeconds: 2.0)
+        case .modelDirectoryMissing:
+          self.showToast(PillToast(message: detail, symbol: "arrow.down.circle"), durationSeconds: 3.5)
+        case .recognitionFailed:
+          self.showToast(PillToast(message: detail, symbol: "exclamationmark.triangle"), durationSeconds: 3.5)
+        }
       } catch {
         guard !Task.isCancelled, self.sessionToken == token else { return }
-        self.lastStatusMessage = error.localizedDescription
-        self.showToast(PillToast(message: "No speech recognized", symbol: "waveform.slash"), durationSeconds: 2.0)
+        let detail = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = detail.isEmpty ? "Speech recognition failed" : detail
+        self.lastStatusMessage = message
+        self.showToast(PillToast(message: message, symbol: "exclamationmark.triangle"), durationSeconds: 3.5)
       }
     }
   }
@@ -779,6 +856,12 @@ final class AppController {
     if accessibilityTrusted && (!wasTrusted || !hotkeyMonitor.hasActiveEventTap) {
       hotkeyMonitor.start()
     }
+    if !accessibilityTrusted || !hotkeyMonitor.hasActiveEventTap {
+      startAccessibilityTrustWatchIfNeeded()
+    } else {
+      accessibilityWatchTask?.cancel()
+      accessibilityWatchTask = nil
+    }
     fnKeyUsage = FnKeyUsage.currentSystemSetting()
     availableMics = AudioDeviceManager.inputDevices()
     foundationModelAvailable = AppleFoundationModelBackend().isAvailable
@@ -786,6 +869,64 @@ final class AppController {
     nemotronAvailable = MacSpeechEngine.modelDirectory(named: "nemotron") != nil
     modelDownloader.refresh()
     launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
+  }
+
+  /// Keeps watching Accessibility trust in the background even when the main window is closed,
+  /// upgrading to the active `CGEventTap` automatically once trust is granted in System Settings.
+  private func startAccessibilityTrustWatchIfNeeded() {
+    guard !accessibilityTrusted || !hotkeyMonitor.hasActiveEventTap else { return }
+    guard accessibilityWatchTask == nil else { return }
+    accessibilityWatchTask = Task { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(2))
+        guard !Task.isCancelled, let self else { break }
+        let trusted = ContextInspector.isAccessibilityTrusted
+        if trusted != self.accessibilityTrusted {
+          self.accessibilityTrusted = trusted
+        }
+        if trusted && !self.hotkeyMonitor.hasActiveEventTap {
+          self.hotkeyMonitor.start()
+        }
+        if self.accessibilityTrusted && self.hotkeyMonitor.hasActiveEventTap {
+          self.accessibilityWatchTask = nil
+          break
+        }
+      }
+    }
+  }
+
+  private func startAudioDeviceWatcher() {
+    guard audioDeviceWatcher == nil else { return }
+    let watcher = AudioDeviceWatcher { [weak self] _ in
+      Task { @MainActor [weak self] in
+        self?.availableMics = AudioDeviceManager.inputDevices()
+      }
+    }
+    audioDeviceWatcher = watcher
+    watcher.start()
+  }
+
+  private func installLifecycleObservers() {
+    guard lifecycleObservers.isEmpty else { return }
+    let activeObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didBecomeActiveNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor [weak self] in
+        self?.refreshSystemStatus()
+      }
+    }
+    let wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didWakeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor [weak self] in
+        self?.refreshSystemStatus()
+      }
+    }
+    lifecycleObservers = [activeObserver, wakeObserver]
   }
 
   func startPermissionPolling() {

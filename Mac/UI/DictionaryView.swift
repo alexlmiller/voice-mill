@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct DictionaryView: View {
   @Bindable var controller: AppController
@@ -8,6 +10,8 @@ struct DictionaryView: View {
   @State private var draftHeard = ""
   @State private var draftIntended = ""
   @State private var draftPronunciation = ""
+  @State private var transferBanner: String?
+  @State private var transferError: String?
 
   private var filteredRules: [Rule] {
     guard !searchText.trimmingCharacters(in: .whitespaces).isEmpty else { return controller.prefs.rules }
@@ -29,19 +33,58 @@ struct DictionaryView: View {
             .foregroundStyle(.secondary)
         }
         Spacer()
-        Button {
-          draftHeard = ""
-          draftIntended = ""
-          draftPronunciation = ""
-          editingRule = nil
-          showingNewRule = true
-        } label: {
-          Label("Add Entry", systemImage: "plus")
+        HStack(spacing: 8) {
+          Button {
+            importDictionaryJSON()
+          } label: {
+            Label("Import…", systemImage: "square.and.arrow.down")
+          }
+          .buttonStyle(.bordered)
+
+          Button {
+            exportDictionaryJSON()
+          } label: {
+            Label("Export…", systemImage: "square.and.arrow.up")
+          }
+          .buttonStyle(.bordered)
+          .disabled(controller.prefs.rules.isEmpty)
+
+          Button {
+            draftHeard = ""
+            draftIntended = ""
+            draftPronunciation = ""
+            editingRule = nil
+            showingNewRule = true
+          } label: {
+            Label("Add Entry", systemImage: "plus")
+          }
+          .buttonStyle(.borderedProminent)
+          .tint(VoiceMillTheme.accent)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(VoiceMillTheme.accent)
       }
       .padding(24)
+
+      if let banner = transferBanner {
+        HStack(spacing: 8) {
+          Image(systemName: "checkmark.circle.fill")
+            .foregroundStyle(VoiceMillTheme.accent)
+          Text(banner)
+            .font(.caption.weight(.medium))
+          Spacer()
+          Button {
+            transferBanner = nil
+          } label: {
+            Image(systemName: "xmark")
+              .font(.caption2)
+          }
+          .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(VoiceMillTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+      }
 
       HStack {
         TextField("Filter dictionary…", text: $searchText)
@@ -112,6 +155,14 @@ struct DictionaryView: View {
     .sheet(isPresented: $showingNewRule) {
       ruleEditorSheet
     }
+    .alert("Dictionary Import / Export Failed", isPresented: Binding(
+      get: { transferError != nil },
+      set: { if !$0 { transferError = nil } }
+    )) {
+      Button("OK") { transferError = nil }
+    } message: {
+      Text(transferError ?? "")
+    }
   }
 
   private var ruleEditorSheet: some View {
@@ -140,12 +191,18 @@ struct DictionaryView: View {
             intended: intended,
             pronunciation: pron.isEmpty ? nil : pron
           )
-          if let existing = editingRule,
-            let index = controller.prefs.rules.firstIndex(where: { $0.id == existing.id })
-          {
-            controller.prefs.rules[index] = updated
+          if let existing = editingRule {
+            var remaining = controller.prefs.rules
+            remaining.removeAll {
+              $0.id == existing.id || $0.normalizedHeardKey == updated.normalizedHeardKey
+            }
+            remaining.insert(updated, at: 0)
+            controller.prefs.rules = Rule.deduplicated(remaining)
           } else {
-            controller.prefs.rules.insert(updated, at: 0)
+            var rules = controller.prefs.rules
+            rules.removeAll { $0.normalizedHeardKey == updated.normalizedHeardKey }
+            rules.insert(updated, at: 0)
+            controller.prefs.rules = Rule.deduplicated(rules)
           }
           showingNewRule = false
         }
@@ -159,5 +216,37 @@ struct DictionaryView: View {
     }
     .padding(20)
     .frame(width: 440)
+  }
+
+  private func exportDictionaryJSON() {
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.json]
+    panel.nameFieldStringValue = "voicemill-dictionary.json"
+    panel.canCreateDirectories = true
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do {
+      let data = try Rule.encodeJSON(controller.prefs.rules)
+      try data.write(to: url, options: .atomic)
+      transferBanner = "Exported \(Rule.deduplicated(controller.prefs.rules).count) entries to \(url.lastPathComponent)."
+    } catch {
+      transferError = error.localizedDescription
+    }
+  }
+
+  private func importDictionaryJSON() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.json]
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do {
+      let data = try Data(contentsOf: url)
+      let imported = try Rule.decodeJSON(data)
+      let merged = Rule.merged(existing: controller.prefs.rules, incoming: imported)
+      controller.prefs.rules = merged.rules
+      transferBanner = "Imported \(imported.count) entries (\(merged.added) added, \(merged.updated) updated)."
+    } catch {
+      transferError = "Could not read dictionary JSON: \(error.localizedDescription)"
+    }
   }
 }

@@ -1,10 +1,117 @@
 import Foundation
 
-struct Rule: Codable, Equatable, Identifiable {
+struct Rule: Codable, Equatable, Identifiable, Sendable {
   var id = UUID()
   var heard: String
   var intended: String
   var pronunciation: String?
+
+  init(id: UUID = UUID(), heard: String, intended: String, pronunciation: String? = nil) {
+    self.id = id
+    self.heard = heard
+    self.intended = intended
+    self.pronunciation = pronunciation
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id, heard, intended, pronunciation
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+    heard = try container.decode(String.self, forKey: .heard)
+    intended = try container.decode(String.self, forKey: .intended)
+    pronunciation = try container.decodeIfPresent(String.self, forKey: .pronunciation)
+  }
+
+  /// Normalized case-insensitive key used for rule deduplication across devices.
+  var normalizedHeardKey: String {
+    heard.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  }
+
+  /// Returns a whitespace-trimmed copy, or `nil` if either `heard` or `intended` is empty.
+  func normalized() -> Rule? {
+    let trimmedHeard = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmedIntended = intended.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedHeard.isEmpty, !trimmedIntended.isEmpty else { return nil }
+    let trimmedPron = pronunciation?.trimmingCharacters(in: .whitespacesAndNewlines)
+    return Rule(
+      id: id,
+      heard: trimmedHeard,
+      intended: trimmedIntended,
+      pronunciation: (trimmedPron?.isEmpty == false) ? trimmedPron : nil
+    )
+  }
+
+  /// Deduplicates rules case-insensitively by normalized `heard` phrase.
+  /// Preserves order of first appearance; when duplicates occur, the later entry wins.
+  static func deduplicated(_ rules: [Rule]) -> [Rule] {
+    var result: [Rule] = []
+    var indexByKey: [String: Int] = [:]
+    for rule in rules {
+      guard let clean = rule.normalized() else { continue }
+      let key = clean.normalizedHeardKey
+      if let existingIndex = indexByKey[key] {
+        result[existingIndex] = clean
+      } else {
+        indexByKey[key] = result.count
+        result.append(clean)
+      }
+    }
+    return result
+  }
+
+  /// Merges `incoming` rules into `existing` with case-insensitive deduplication.
+  /// Matching keys update in place (preserving existing ID); new keys are appended.
+  static func merged(existing: [Rule], incoming: [Rule]) -> (rules: [Rule], added: Int, updated: Int) {
+    var result = deduplicated(existing)
+    var indexByKey: [String: Int] = [:]
+    for (idx, rule) in result.enumerated() {
+      indexByKey[rule.normalizedHeardKey] = idx
+    }
+    var added = 0
+    var updated = 0
+    for rule in deduplicated(incoming) {
+      let key = rule.normalizedHeardKey
+      if let existingIndex = indexByKey[key] {
+        var replacement = rule
+        replacement.id = result[existingIndex].id
+        if result[existingIndex] != replacement {
+          result[existingIndex] = replacement
+          updated += 1
+        }
+      } else {
+        indexByKey[key] = result.count
+        result.append(rule)
+        added += 1
+      }
+    }
+    return (result, added, updated)
+  }
+
+  private struct TransferEnvelope: Codable {
+    var version: Int
+    var rules: [Rule]
+  }
+
+  /// Encodes deduplicated rules as portable UTF-8 JSON for cross-device backup/import.
+  static func encodeJSON(_ rules: [Rule]) throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    return try encoder.encode(TransferEnvelope(version: 1, rules: deduplicated(rules)))
+  }
+
+  /// Decodes rules from either the versioned `{ "version": 1, "rules": [...] }` envelope
+  /// or a bare JSON array `[Rule]`, normalizing and deduplicating entries.
+  static func decodeJSON(_ data: Data) throws -> [Rule] {
+    let decoder = JSONDecoder()
+    if let envelope = try? decoder.decode(TransferEnvelope.self, from: data) {
+      return deduplicated(envelope.rules)
+    }
+    let bare = try decoder.decode([Rule].self, from: data)
+    return deduplicated(bare)
+  }
 }
 
 enum Cleanup {
