@@ -157,6 +157,7 @@ mac_shared_files = [
     "Shared/Stats.swift",
     "Shared/FormatTrial.swift",
     "Shared/ModelStore.swift",
+    "Shared/ModelDownloaderCore.swift",
     "App/ModelInstaller.swift",
     "Keyboard/EnglishContext.swift",
     "Speech/QuietWindows.swift",

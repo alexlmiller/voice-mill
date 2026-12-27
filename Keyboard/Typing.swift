@@ -7,6 +7,9 @@ final class Typing {
   enum CorrectionKind: String, Sendable, Equatable {
     case none
     case spatial
+    case realWord
+    case contraction
+    case split
     case lookahead
     case merge
     case shortcut
@@ -16,6 +19,18 @@ final class Typing {
     case legacy
     case swipe
     case barChip
+
+    var telemetryKind: TypingCorrectionKind {
+      switch self {
+      case .none, .swipe, .barChip: return .none
+      case .spatial, .shortcut, .personalName, .weekday, .pronounI, .legacy: return .spelling
+      case .realWord: return .realWord
+      case .contraction: return .contraction
+      case .split: return .split
+      case .merge: return .merge
+      case .lookahead: return .lookahead
+      }
+    }
   }
 
   struct WordCommit: Sendable {
@@ -40,7 +55,9 @@ final class Typing {
       original: String, corrected: String, source: UndoSource, split: Bool, layout: TypingLayout?)
     case postSpaceRetype(previousWord: String, deletedSpaces: Int, layout: TypingLayout?)
     case midWordDelete(remainingLength: Int, layout: TypingLayout?)
-    case barChipOverride(typed: String, chosen: String, index: Int, layout: TypingLayout?)
+    case barChipOverride(
+      typed: String, chosen: String, defaultSuggestion: String?, index: Int, layout: TypingLayout?,
+      rawPoints: [CGPoint?], left2Tokens: [String], boxes: [Character: CGRect])
     case swipeAltPick(initial: String, chosen: String, index: Int, layout: TypingLayout?)
   }
 
@@ -232,6 +249,13 @@ final class Typing {
   private func activeSpatialProfile(for layout: TypingLayout?) -> SpatialProfile? {
     guard let layout, !spatialDisabledLayouts.contains(layout.rawValue) else { return nil }
     return spatialProfiles.profile(for: layout)
+  }
+
+  func spatialProfileSnapshot(for layout: TypingLayout?) -> [String: SpatialRegionOffset]? {
+    guard let profile = activeSpatialProfile(for: layout), !profile.regions.isEmpty else {
+      return nil
+    }
+    return profile.regions.mapValues { SpatialRegionOffset(n: $0.n, dx: $0.dx, dy: $0.dy) }
   }
 
   private func rebuildSpatialGrid() {
@@ -647,6 +671,7 @@ final class Typing {
   func select(_ index: Int, proxy p: UITextDocumentProxy) {
     let previous = last
     let picks = candidates
+    let previousPoints = activePoints
     clear()
     guard allowsWords(p) else { return }
     guard picks.indices.contains(index) else { return }
@@ -677,7 +702,10 @@ final class Typing {
         let text = word + " "
         let deleted = replace(current, text, p)
         onTypingEvent?(.barChipOverride(
-          typed: original, chosen: word, index: index, layout: currentLayout))
+          typed: original, chosen: word, defaultSuggestion: nil, index: index,
+          layout: currentLayout, rawPoints: [],
+          left2Tokens: SpatialDecoder.historyTokens(from: before.dropLast(current.count)),
+          boxes: spatialBoxes))
         let tail = Tail(field: span.field, prior: String(before.dropLast(current.count)),
           word: text, after: right)
         remember(.corrected(tail, original, " ", split: false),
@@ -689,8 +717,12 @@ final class Typing {
       }
     case .typed(let span):
       guard p.autocorrectionType != .no, let current = span.match(p) else { return }
+      let defaultSuggestion = picks.count > 1 ? picks[1] : nil
       onTypingEvent?(.barChipOverride(
-        typed: current, chosen: word, index: index, layout: currentLayout))
+        typed: current, chosen: word, defaultSuggestion: defaultSuggestion, index: index,
+        layout: currentLayout, rawPoints: previousPoints,
+        left2Tokens: SpatialDecoder.historyTokens(from: before.dropLast(current.count)),
+        boxes: spatialBoxes))
       commit(
         span.field, replacing: current,
         learnWord: current != word && shortcuts[current.lowercased()] != word)
@@ -968,6 +1000,7 @@ final class Typing {
     {
       typed = String(before.suffix(typed.count + 4))
       proposed = phrase
+      legacyKind = .contraction
     } else if spatialEnabled, let words, let context = EnglishContext.bundled {
       let grid = spatialGrid
       let capDays = capitalizeDays(p, kind: kind)
@@ -1073,7 +1106,18 @@ final class Typing {
                   automaticInitial: span.automaticInitial, rawPoints: previousPoints,
                   spacePoint: point, historyBefore: hist, options: opts, didAutoCorrect: true)
               }
-              let kind: CorrectionKind = chosen.isLiteral ? .weekday : .spatial
+              let kind: CorrectionKind
+              if chosen.isLiteral {
+                kind = .weekday
+              } else if !typed.contains(" ") && rendered.contains(" ") {
+                kind = .split
+              } else if chosen.isContraction || chosen.isAmbiguousContraction {
+                kind = .contraction
+              } else if words.isDictionaryWord(lower) {
+                kind = .realWord
+              } else {
+                kind = .spatial
+              }
               return (rendered, nil, false, mergePending, kind, hist)
             }
             if let nameFix = words.personalNameRepair(typed, automaticInitial: span.automaticInitial) {
@@ -1156,12 +1200,24 @@ final class Typing {
       automaticInitial: span.automaticInitial)
     {
       proposed = correction
+      if !typed.contains(" ") && correction.contains(" ") {
+        legacyKind = .split
+      } else if (correction.contains("'") || correction.contains("’"))
+        && !typed.contains("'") && !typed.contains("’")
+      {
+        legacyKind = .contraction
+      } else if words?.isDictionaryWord(typed.lowercased()) == true {
+        legacyKind = .realWord
+      } else {
+        legacyKind = .legacy
+      }
     } else if canReview, case .review(let size) = span.carry,
       shortcuts[String(prior.dropLast().suffix(size))] == nil,
       let fix = words?.review(prior, size: size, following: typed),
       span.match(p) == typed, p.documentContextBeforeInput == before
     {
       proposed = fix.word + " " + typed
+      legacyKind = .lookahead
       let pair = String(before.suffix(size + 1 + typed.count))
       if !fix.automatic {
         if predict, key == " " {

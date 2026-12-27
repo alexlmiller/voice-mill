@@ -39,6 +39,9 @@ struct Dashboard: View {
   @State private var editing: Rule?
   @State private var learned = PersonalWords()
   @State private var calibrationCount = 0
+  #if VOICE_MILL_PERSONAL
+    @State private var personalTypingTracesEnabled = PersonalTypingTraceStore.isEnabled()
+  #endif
   #if DEBUG
     @State private var probe = SpeechClient()
     @State private var probeResult = ""
@@ -357,6 +360,9 @@ struct Dashboard: View {
     reportIssue = Vault.read("reportError.v1", initial: false) ?? true
     let history = Vault.read(PracticeRound.historyKey, initial: PracticeBook()) ?? PracticeBook()
     calibrationCount = history.scores.filter { $0.mode == .type && !$0.interrupted }.count
+    #if VOICE_MILL_PERSONAL
+      personalTypingTracesEnabled = PersonalTypingTraceStore.isEnabled()
+    #endif
     self.prefs = options
     self.learned = learned
     self.stats = stats
@@ -567,6 +573,16 @@ struct Dashboard: View {
               .foregroundStyle(.orange)
           }
         }
+        #if VOICE_MILL_PERSONAL
+          Toggle(
+            isOn: Binding(
+              get: { personalTypingTracesEnabled },
+              set: { enabled in
+                personalTypingTracesEnabled = enabled
+                PersonalTypingTraceStore.setEnabled(enabled)
+              })
+          ) { Label("Personal typing traces", systemImage: "waveform.path.ecg") }
+        #endif
       } header: {
         Text("Local telemetry")
       } footer: {
