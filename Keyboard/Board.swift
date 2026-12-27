@@ -786,11 +786,11 @@ final class Board: UIView, UIInputViewAudioFeedback {
       boxes.reserveCapacity(27)
       for button in letters {
         if let ch = button.letter.lowercased().first {
-          boxes[ch] = button.frame
+          boxes[ch] = button.referenceFrame
         }
       }
-      if let sp = currentRows.first(where: { ($0 as? GestureKey)?.key == "space" }) {
-        boxes[" "] = sp.frame
+      if let sp = currentRows.first(where: { ($0 as? GestureKey)?.key == "space" }) as? BoardKey {
+        boxes[" "] = sp.referenceFrame
       }
       if boxes != spatialBoxes {
         spatialBoxes = boxes

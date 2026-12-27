@@ -8,14 +8,21 @@ struct PersonalWords: Codable, Equatable {
     var id: String { word.lowercased() }
   }
   var entries = [Entry]()
-  mutating func accept(_ word: String) {
+  mutating func accept(_ word: String, isDictionaryWord: ((String) -> Bool)? = nil) {
     guard (2...26).contains(word.count), word.allSatisfy(\.isLetter) else { return }
+    if let isDictionaryWord, isDictionaryWord(word) { return }
     let key = word.lowercased()
     let old = entries.first { $0.id == key }
     entries.removeAll { $0.id == key }
     entries.insert(.init(word: word, uses: min(100, (old?.uses ?? 0) + 1)), at: 0)
     entries.sort { $0.uses > $1.uses }
     if entries.count > 64 { entries.removeLast() }
+  }
+  @discardableResult
+  mutating func sanitize(isDictionaryWord: (String) -> Bool) -> Bool {
+    let before = entries.count
+    entries.removeAll { isDictionaryWord($0.word) }
+    return entries.count != before
   }
   static func correction(_ observation: FeedbackMeter.Observation) -> String? {
     guard case .bounded(let original, let revised) = observation,

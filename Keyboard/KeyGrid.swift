@@ -78,4 +78,30 @@ struct KeyGrid {
       return (slot, face)
     }
   }
+
+  /// Visible keycap (`face`) frames for the 26 letters and spacebar in board
+  /// coordinates, matching `BoardKey.referenceFrame` without bezel slot bias.
+  func spatialFaces(leftOffset: CGFloat = 0, bottomUnits: [CGFloat] = [1, 1, 1, 0, 1, 1.5])
+    -> [Character: CGRect]
+  {
+    var boxes = [Character: CGRect]()
+    boxes.reserveCapacity(27)
+    let rows: [(Int, [Character], [CGFloat])] = [
+      (0, Array("qwertyuiop"), [CGFloat](repeating: 1, count: 10)),
+      (1, Array("asdfghjkl"), [CGFloat](repeating: 1, count: 9)),
+      (2, Array("zxcvbnm"), [1.5] + [CGFloat](repeating: 1, count: 7) + [1.5]),
+    ]
+    for (row, chars, units) in rows {
+      let placed = frames(row: row, units: units)
+      let start = row == 2 ? 1 : 0
+      for (i, ch) in chars.enumerated() {
+        boxes[ch] = placed[start + i].face.offsetBy(dx: leftOffset, dy: 0)
+      }
+    }
+    if let spIdx = bottomUnits.firstIndex(of: 0) {
+      let bottom = frames(row: 3, units: bottomUnits, space: spIdx)
+      boxes[" "] = bottom[spIdx].face.offsetBy(dx: leftOffset, dy: 0)
+    }
+    return boxes
+  }
 }
