@@ -1,14 +1,14 @@
 # Voice Mill
 
-US English iPhone keyboard (iOS 26+) and native macOS voice-writing app (macOS 26+) powered by offline on-device speech recognition (Parakeet and streaming Nemotron) and on-device formatting.
+US English iPhone keyboard (iOS 26+) and native macOS voice-writing app (macOS 26+) powered by offline on-device speech recognition (Fluid Speech and streaming Nemotron) and on-device formatting.
 
 - **TestFlight (iOS):** Join the [public beta](https://testflight.apple.com/join/tsF3b3DD).
-- **Offline & private:** All typing, calibration, speech recognition, and formatting run on device. On iOS, speech models download once over HTTPS from GitHub Releases (SHA-256 verified) into the shared App Group container so app updates stay small (~28 MB). See [PRIVACY.md](PRIVACY.md).
-- **Requirements:** iOS 26+ (~28 MB app download + 242 MB one-time Parakeet download, optional 553 MB Nemotron download, and **Allow Full Access**) or macOS 26+ (self-contained Mac app with **Microphone** + **Accessibility**).
+- **Offline & private:** All typing, calibration, speech recognition, and formatting run on device. On iOS, speech models download once over HTTPS from Voice Mill's Cloudflare R2 CDN (with pinned Hugging Face fallback, SHA-256 verified) into the shared App Group container so app updates stay small (~28 MB). See [PRIVACY.md](PRIVACY.md).
+- **Requirements:** iOS 26+ (~28 MB app download + ~235 MB one-time Fluid Speech Mini download, optional Fluid Speech Pro 558 MB or Nemotron 553 MB downloads, and **Allow Full Access**) or macOS 26+ (self-contained Mac app with **Microphone** + **Accessibility**).
 
 ## Setup (iOS)
 
-1. Open Voice Mill — it downloads the Parakeet speech model automatically — and tap **Allow microphone**.
+1. Open Voice Mill — it downloads the Fluid Speech Mini model automatically — and tap **Allow microphone**.
 2. Go to **Settings → General → Keyboard → Keyboards → Add New Keyboard → Voice Mill**, then enable **Allow Full Access**.
 3. Switch to Voice Mill with the globe key. Tap the mic to start and stop, or hold to talk and release to insert.
 
@@ -29,7 +29,7 @@ Requires Xcode 27.3+, Python 3.10+, and Node.
 ```sh
 make format-model          # Fetch and verify iOS formatting lab model
 make mac-format-model      # Fetch and verify macOS static Edge-Punct-Casing runtimes
-make check                 # Run privacy check, unit tests (iOS + Mac), and iOS simulator build
+make check                 # Run privacy check, unit tests (iOS + Mac), and iOS + Mac builds
 make model package-models  # Fetch & package speech model .aar release archives (also used by Mac app)
 make mac-test mac-install  # Run Mac core unit tests and install /Applications/Voice Mill.app
 ```
@@ -42,4 +42,4 @@ Run `make cleanup` to reclaim disposable `.build/` caches.
 
 Voice Mill is [MIT licensed](LICENSE). Third-party code, wordlists, and model notices live in [App/Notices.txt](App/Notices.txt).
 
-[Privacy Policy](PRIVACY.md) · [Decoder benchmarks](Tests/DecoderLab/README.md) · [Formatting benchmarks](Tests/FormatLab/README.md) · [Parakeet](Tools/model.json) · [Nemotron](Tools/nemotron.json)
+[Privacy Policy](PRIVACY.md) · [Decoder benchmarks](Tests/DecoderLab/README.md) · [Formatting benchmarks](Tests/FormatLab/README.md) · [Fluid Speech Mini](Tools/fluid-speech-mini.json) · [Fluid Speech Pro](Tools/fluid-speech-pro.json) · [Nemotron](Tools/nemotron.json)

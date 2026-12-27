@@ -26,5 +26,7 @@
 	<string>Voice Mill records when you press your dictation hotkey and transcribes locally on this Mac.</string>
 	<key>VoiceMillBaseID</key>
 	<string>$(VOICEMILL_BASE_ID)</string>
+	<key>VoiceMillModelBaseURL</key>
+	<string>$(VOICEMILL_MODEL_BASE_URL)</string>
 </dict>
 </plist>

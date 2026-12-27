@@ -146,11 +146,15 @@ final class KeyboardViewController: UIInputViewController {
   private static let appleBackupTTL: TimeInterval = 300
 
   private func refreshAppleBackupIfNeeded(for settings: Preferences) {
-    let localModelID: SpeechModelID = settings.speechEngine == .nemotron ? .nemotron : .parakeet
+    let hasOfflineModel = ModelStore.preferredOfflineModel() != nil
+    let hasPreferredLocalModel =
+      settings.speechEngine == .nemotron
+      ? (ModelStore.isInstalled(.nemotron) || hasOfflineModel)
+      : hasOfflineModel
     let needsAppleCheck =
       settings.speechEngine == .apple
       || settings.activePreview == .apple
-      || !ModelStore.isInstalled(localModelID)
+      || !hasPreferredLocalModel
     guard needsAppleCheck else { return }
     let now = ProcessInfo.processInfo.systemUptime
     if let cached = Self.cachedAppleBackup, now - cached.checkedAt < Self.appleBackupTTL {
@@ -170,21 +174,21 @@ final class KeyboardViewController: UIInputViewController {
   private func resolvedSpeechPlan(for settings: Preferences) -> (
     engine: PreviewMode, preview: PreviewMode?, hasLocalModel: Bool
   ) {
-    let hasParakeet = ModelStore.isInstalled(.parakeet)
+    let hasOfflineModel = ModelStore.preferredOfflineModel() != nil
     let hasNemotron = ModelStore.isInstalled(.nemotron)
     switch settings.speechEngine {
     case .nemotron:
       if hasNemotron {
         return (.nemotron, settings.activePreview, true)
       }
-      if hasParakeet {
+      if hasOfflineModel {
         let preview: PreviewMode? =
           settings.activePreview == .nemotron ? .parakeet : settings.activePreview
         return (.parakeet, preview, true)
       }
       return (.apple, appleBackupAvailable ? .apple : nil, false)
     case .parakeet:
-      if hasParakeet {
+      if hasOfflineModel {
         return (.parakeet, settings.activePreview, true)
       }
       return (.apple, appleBackupAvailable ? .apple : nil, false)
@@ -489,6 +493,16 @@ final class KeyboardViewController: UIInputViewController {
       board.show(storeReady ? "" : "Tracking unavailable")
       typing.refresh(textDocumentProxy)
     #endif
+  }
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    guard view.window != nil else { return }
+    let needsSwitch = needsInputModeSwitchKey
+    if board.nextKeyboard != needsSwitch {
+      board.nextKeyboard = needsSwitch
+      board.setNeedsLayout()
+    }
+    updateTypingLayout(force: true)
   }
   #if DEBUG && targetEnvironment(simulator) && VOICE_MILL_FIXTURE
     #if VOICE_MILL_LIVE
@@ -944,25 +958,29 @@ final class KeyboardViewController: UIInputViewController {
   }
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
-    releaseHeavyResources(dropWords: false)
+    releaseHeavyResources(dropWords: false, unloadModel: false)
   }
   override func didReceiveMemoryWarning() {
     super.didReceiveMemoryWarning()
     if request == nil {
-      releaseHeavyResources(dropWords: view.window == nil)
+      releaseHeavyResources(dropWords: view.window == nil, unloadModel: true)
     } else {
       board.releaseCachedViews(keepActivePage: true)
     }
   }
   @objc private func hostDidEnterBackground() {
-    releaseHeavyResources(dropWords: false)
+    releaseHeavyResources(dropWords: false, unloadModel: true)
   }
-  private func releaseHeavyResources(dropWords: Bool) {
+  private func releaseHeavyResources(dropWords: Bool, unloadModel: Bool) {
     unprime()
     if request != nil { fail("Canceled", discard: true) }
     close(lost: true)
-    capture.teardown()
-    engine.releaseResources(unload: true)
+    if unloadModel {
+      capture.teardown()
+    } else {
+      capture.cancel()
+    }
+    engine.releaseResources(unload: unloadModel)
     playback.release()
     typing.flushSpatial()
     typing.releaseTransientState(dropWords: dropWords)

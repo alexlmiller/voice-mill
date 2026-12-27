@@ -3,7 +3,13 @@ import Security
 
 enum PreviewMode: String, Codable, CaseIterable {
   case parakeet, nemotron, apple
-  var title: String { rawValue.capitalized }
+  var title: String {
+    switch self {
+    case .parakeet: return "Fluid Speech"
+    case .nemotron: return "Nemotron"
+    case .apple: return "Apple"
+    }
+  }
 }
 
 struct Preferences: Codable, Equatable {

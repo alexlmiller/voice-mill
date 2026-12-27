@@ -60,6 +60,7 @@ check: privacy-check check-context test input-test format-test mac-test
 	python3 Tools/model.py --fluid-mini
 	plutil -lint */Info.plist App/PrivacyInfo.xcprivacy */Shared.entitlements Tools/Export.plist VoiceMill.xcodeproj/project.pbxproj
 	$(MAKE) sim
+	$(MAKE) mac-build
 fixture:
 	$(BUILD) -configuration Debug -destination '$(SIM_DEST)' SWIFT_ACTIVE_COMPILATION_CONDITIONS="DEBUG VOICE_MILL_FIXTURE $(EXTRA_TEST_FLAG)" build
 cleanup:
@@ -106,7 +107,7 @@ input-test:
 	.build/voice-tests
 	swiftc -O -whole-module-optimization -module-cache-path .build/mac-cache Vendor/Parakeet/*.swift Speech/QuietWindows.swift Tests/ModelInputTests.swift -o .build/model-input
 	.build/model-input
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/VoiceBuffer.swift Shared/LivePreview.swift Shared/Client.swift -D FORMAT_CONTEXT_ONLY Keyboard/EnglishContext.swift Shared/FormatTrial.swift App/EngineTrial.swift App/ComparisonReport.swift App/FormattingExperiment.swift Tests/RoutingTests.swift -o .build/routing-tests
+	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/ModelStore.swift Shared/VoiceBuffer.swift Shared/LivePreview.swift Shared/Client.swift -D FORMAT_CONTEXT_ONLY Keyboard/EnglishContext.swift Shared/FormatTrial.swift App/EngineTrial.swift App/ComparisonReport.swift App/FormattingExperiment.swift Tests/RoutingTests.swift -o .build/routing-tests
 	.build/routing-tests
 	$(MAKE) shadow-test
 	$(MAKE) spatial-test
