@@ -329,7 +329,7 @@ import Foundation
       let protectedNames: [String] = [
         "I met Robin today",
         "call Julia tomorrow",
-        "ask Alex about it",
+        "ask Elena about it",
         "meet Maren later",
         "ask Soren today",
         "use Velo now",
