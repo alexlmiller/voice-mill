@@ -275,6 +275,233 @@ enum Vault {
     expect(ring.recordUndo(viaChip: false, fieldID: otherField, now: 201.0) == nil, "Field isolation enforced")
   }
 
+  static func testT1PostSpaceRetypeGuards() {
+    let field = UUID()
+    var ring = RecentCommitRing(ttl: 5.0)
+
+    // T1a: Reject false retype when left2Tokens.last matches emittedWord (previous word was never deleted).
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "hello", emittedWord: "hello", correctionKind: .none,
+      timestamp: 10.0, left2Tokens: ["say"]))
+    ring.noteBackspaceAfterCommit(fieldID: field, now: 10.5)
+    let falseRetype = ring.recordPostSpaceRetype(
+      fieldID: field, intendedWord: "world", left2Tokens: ["say", "hello"], now: 11.0)
+    expect(falseRetype == nil, "T1: left2Tokens.last == emittedWord must reject false retype")
+
+    // Case-insensitive match must also reject.
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "Hello", emittedWord: "Hello", correctionKind: .none,
+      timestamp: 20.0, left2Tokens: []))
+    ring.noteBackspaceAfterCommit(fieldID: field, now: 20.5)
+    let caseFalseRetype = ring.recordPostSpaceRetype(
+      fieldID: field, intendedWord: "there", left2Tokens: ["hello"], now: 21.0)
+    expect(caseFalseRetype == nil, "T1: case-insensitive left2Tokens.last == emittedWord rejected")
+
+    // T1b: clearPendingRetype() (called on punctuation/newline/cursor jump) disarms pending retype.
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "worm", emittedWord: "worm", correctionKind: .none,
+      timestamp: 30.0, left2Tokens: ["the"]))
+    ring.noteBackspaceAfterCommit(fieldID: field, now: 30.5)
+    ring.clearPendingRetype()
+    // Next word after punctuation has "worm" in left2Tokens; even without pendingRetype it is rejected.
+    let afterPunct = ring.recordPostSpaceRetype(
+      fieldID: field, intendedWord: "next", left2Tokens: ["the", "worm"], now: 31.0)
+    expect(afterPunct == nil, "T1: post-punctuation next word does not fire false retype")
+
+    // T1c: Valid retype where previous word was actually deleted (left2Tokens no longer ends with emittedWord).
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "worm", emittedWord: "worm", correctionKind: .none,
+      timestamp: 40.0, left2Tokens: ["the", "big"]))
+    ring.noteBackspaceAfterCommit(fieldID: field, now: 40.5)
+    let validRetype = ring.recordPostSpaceRetype(
+      fieldID: field, intendedWord: "work", left2Tokens: ["the", "big"], now: 41.0)
+    expect(
+      validRetype?.failureKind == .retypeAfterSpace && validRetype?.rawWord == "worm"
+        && validRetype?.intendedWord == "work",
+      "T1/T2: genuine retype with intact left2Tokens succeeds")
+  }
+
+  static func testT2PartialInPlaceEdit() {
+    let field = UUID()
+    var ring = RecentCommitRing(ttl: 5.0)
+
+    // Partial in-place edit: "worm" -> backspace 'm' -> type 'k' + space => repaired word "work".
+    // Once resolved, a subsequent word "tomorrow" must NOT trigger a second retype on "worm".
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "worm", emittedWord: "worm", correctionKind: .none,
+      timestamp: 10.0, left2Tokens: ["at"]))
+    ring.noteBackspaceAfterCommit(fieldID: field, now: 10.5)
+    let repaired = ring.recordPostSpaceRetype(
+      fieldID: field, intendedWord: "work", left2Tokens: ["at"], now: 11.2)
+    expect(
+      repaired?.rawWord == "worm" && repaired?.emittedWord == "worm"
+        && repaired?.intendedWord == "work",
+      "T2: partial in-place edit captures repaired word 'work'")
+
+    // Subsequent word in sentence must not steal or double-fire on "worm".
+    let stolen = ring.recordPostSpaceRetype(
+      fieldID: field, intendedWord: "tomorrow", left2Tokens: ["at", "work"], now: 12.0)
+    expect(stolen == nil, "T2: already-traced word cannot steal next word")
+  }
+
+  static func testT3DeferredUndoBackspace() {
+    let field = UUID()
+    var ring = RecentCommitRing(ttl: 5.0)
+
+    // 1. User re-commits original word ("truenas") with space -> intendedWord == "truenas".
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "truenas", emittedWord: "trueness", correctionKind: .spelling,
+      timestamp: 10.0, left2Tokens: ["my"]))
+    expect(ring.beginDeferredUndo(fieldID: field, original: "truenas", now: 10.5), "T3: beginDeferredUndo succeeds")
+    expect(ring.hasPendingUndo && ring.pendingUndoOriginal == "truenas", "T3: pending undo armed")
+    let keptOrig = ring.resolvePendingUndo(
+      fieldID: field, finalWord: "truenas", delimiter: " ", now: 11.0)
+    expect(
+      keptOrig?.failureKind == .undoBackspace && keptOrig?.rawWord == "truenas"
+        && keptOrig?.emittedWord == "trueness" && keptOrig?.intendedWord == "truenas",
+      "T3: re-committing original captures intendedWord = original")
+    expect(!ring.hasPendingUndo, "T3: pending undo cleared after resolve")
+
+    // 2. User edits restored typo into true intended word ("dknt" -> "don't").
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "dknt", emittedWord: "dint", correctionKind: .spelling,
+      timestamp: 20.0, left2Tokens: ["i"]))
+    expect(ring.beginDeferredUndo(fieldID: field, original: "dknt", now: 20.4), "T3: beginDeferredUndo for dknt")
+    ring.notePendingUndoEdited(fieldID: field, now: 20.8)
+    let editedUndo = ring.resolvePendingUndo(
+      fieldID: field, finalWord: "don't", delimiter: " ", now: 21.5)
+    expect(
+      editedUndo?.failureKind == .undoBackspace && editedUndo?.rawWord == "dknt"
+        && editedUndo?.emittedWord == "dint" && editedUndo?.intendedWord == "don't",
+      "T3: edited undo captures finalWord 'don't' instead of gibberish 'dknt'")
+
+    // 3. User edits restored word and ends with punctuation ("Thse" -> "These" + ".").
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "Thse", emittedWord: "The", correctionKind: .spelling,
+      timestamp: 30.0, left2Tokens: []))
+    expect(ring.beginDeferredUndo(fieldID: field, original: "Thse", now: 30.3), "T3: beginDeferredUndo for Thse")
+    ring.notePendingUndoEdited(fieldID: field, now: 30.6)
+    let editedPunct = ring.resolvePendingUndo(
+      fieldID: field, finalWord: "These", delimiter: ".", now: 31.2)
+    expect(
+      editedPunct?.failureKind == .undoBackspace && editedPunct?.intendedWord == "These",
+      "T3: edited undo ending in punctuation captures finalWord 'These'")
+
+    // 4. User only deleted trailing space to type punctuation (unmodified original + ",") -> dropped!
+    for punct in [",", ".", "?", "!", ":", ";", "\n"] {
+      ring.recordCommit(makeSnapshot(
+        fieldID: field, rawWord: "im", emittedWord: "I’m", correctionKind: .contraction,
+        timestamp: 40.0, left2Tokens: []))
+      expect(ring.beginDeferredUndo(fieldID: field, original: "im", now: 40.3), "T3: beginDeferredUndo for punct '\(punct)'")
+      let dropped = ring.resolvePendingUndo(
+        fieldID: field, finalWord: "im", delimiter: punct, now: 40.6)
+      expect(dropped == nil, "T3: space-delete-for-punctuation '\(punct)' must drop trace")
+    }
+
+    // 5. User re-accepted exact same emittedWord (including curly vs straight apostrophe) -> dropped!
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "dont", emittedWord: "don’t", correctionKind: .contraction,
+      timestamp: 50.0, left2Tokens: ["i"]))
+    expect(ring.beginDeferredUndo(fieldID: field, original: "dont", now: 50.3), "T3: beginDeferredUndo for same-word")
+    ring.notePendingUndoEdited(fieldID: field, now: 50.6)
+    let sameWord = ring.resolvePendingUndo(
+      fieldID: field, finalWord: "don't", delimiter: " ", now: 51.0)
+    expect(sameWord == nil, "T3: re-committing emittedWord (apostrophe-normalized) must drop trace")
+
+    // 6. Field switch / TTL expiry: finalize with original ONLY if kept intact (not edited/deleted).
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "truenas", emittedWord: "trueness", correctionKind: .spelling,
+      timestamp: 60.0, left2Tokens: ["on"]))
+    expect(ring.beginDeferredUndo(fieldID: field, original: "truenas", now: 60.3), "T3: beginDeferredUndo for kept exit")
+    let keptOnExit = ring.finalizePendingUndoIfKept(keptInField: true)
+    expect(
+      keptOnExit?.failureKind == .undoBackspace && keptOnExit?.intendedWord == "truenas",
+      "T3: unedited original kept in field finalizes on exit/TTL")
+
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "deoendencjes", emittedWord: "dependencies", correctionKind: .spelling,
+      timestamp: 70.0, left2Tokens: []))
+    expect(ring.beginDeferredUndo(fieldID: field, original: "deoendencjes", now: 70.3), "T3: beginDeferredUndo for deleted exit")
+    ring.notePendingUndoEdited(fieldID: field, now: 70.5)
+    let deletedOnExit = ring.finalizePendingUndoIfKept(keptInField: true)
+    expect(deletedOnExit == nil, "T3: edited/deleted undo without re-commit drops on exit/TTL")
+
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "truenas", emittedWord: "trueness", correctionKind: .spelling,
+      timestamp: 80.0, left2Tokens: []))
+    expect(ring.beginDeferredUndo(fieldID: field, original: "truenas", now: 80.3), "T3: beginDeferredUndo for missing text")
+    let missingOnTTL = ring.finalizePendingUndoIfKept(keptInField: false)
+    expect(missingOnTTL == nil, "T3: original no longer in field drops on TTL")
+  }
+
+  static func testT4T5LookaheadPointsAndSupersede() {
+    let field = UUID()
+    var ring = RecentCommitRing(ttl: 5.0)
+
+    // T4/T5: Word 1 committed, then word 2 triggers lookahead with full two-word rawPoints + spacePoint.
+    let w1Points: [TouchSample?] = [
+      TouchSample(x: 50, y: 20), TouchSample(x: 30, y: 70), TouchSample(x: 110, y: 70),
+    ]
+    let spPoint = TouchSample(x: 180, y: 165)
+    let w2Points: [TouchSample?] = (0..<9).map { i in TouchSample(x: Double(20 + i * 20), y: 20) }
+    let fullPoints = w1Points + [spPoint] + w2Points
+
+    let word1 = TypingCommitSnapshot(
+      fieldID: field, build: 58, layout: "outerPortrait", timestamp: 10.0,
+      date: Date(timeIntervalSince1970: 1_760_000_000),
+      rawWord: "wad", emittedWord: "wad", correctionKind: .none, delimiter: " ",
+      rawPoints: w1Points, spacePoint: spPoint, left2Tokens: ["i"],
+      boxes: sampleBoxes(), profileSnapshot: nil,
+      isSecureTextEntry: false, fieldKind: .prose, calibrationActive: false
+    )
+    ring.recordCommit(word1)
+
+    let lookahead = TypingCommitSnapshot(
+      fieldID: field, build: 58, layout: "outerPortrait", timestamp: 10.6,
+      date: Date(timeIntervalSince1970: 1_760_000_000),
+      rawWord: "wad wondering", emittedWord: "was wondering", correctionKind: .lookahead, delimiter: " ",
+      rawPoints: fullPoints, spacePoint: spPoint, left2Tokens: ["i"],
+      boxes: sampleBoxes(), profileSnapshot: nil,
+      isSecureTextEntry: false, fieldKind: .prose, calibrationActive: false
+    )
+    ring.recordCommit(lookahead)
+
+    expect(ring.hasPendingLookaheadRetype(fieldID: field, now: 11.0), "T5: detects pending lookahead commit")
+    ring.noteBackspaceAfterCommit(fieldID: field, now: 11.0)
+
+    // T1 guard on multi-word lookahead: if "wondering" still precedes next word, reject!
+    let falseLA = ring.recordLookaheadRetype(
+      fieldID: field, intendedWord: "about", left2Tokens: ["was", "wondering"], now: 11.2)
+    expect(falseLA == nil, "T1/T5: multi-word lookahead rejects when last emitted token still precedes")
+
+    // Genuine retype hits lookahead commit, preserves full 13 rawPoints + spacePoint!
+    let laTrace = ring.recordLookaheadRetype(
+      fieldID: field, intendedWord: "wad wondering", left2Tokens: ["i"], now: 11.5)
+    expect(laTrace?.failureKind == .lookaheadRetype, "T5: lookaheadRetype emitted")
+    expect(laTrace?.rawWord == "wad wondering", "T4: full rawWord preserved")
+    expect(laTrace?.rawPoints.count == "wad wondering".count, "T4: rawPoints.count == rawWord.count (13)")
+    expect(laTrace?.spacePoint == spPoint, "T4: inter-word spacePoint preserved")
+
+    // T5: Word 1 ("wad") was superseded and marked traced, so another retype CANNOT double-fire on word 1!
+    let doubleFire = ring.recordPostSpaceRetype(
+      fieldID: field, intendedWord: "was", left2Tokens: ["i"], now: 12.0)
+    expect(doubleFire == nil, "T5: superseded word 1 must not double-fire retypeAfterSpace")
+
+    // Also verify merge supersedes word 1 in the ring.
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "tomor", emittedWord: "tomor", correctionKind: .none,
+      timestamp: 20.0, left2Tokens: ["see", "you"]))
+    ring.recordCommit(makeSnapshot(
+      fieldID: field, rawWord: "tomor row", emittedWord: "tomorrow", correctionKind: .merge,
+      timestamp: 20.5, left2Tokens: ["see", "you"]))
+    expect(ring.hasPendingLookaheadRetype(fieldID: field, now: 21.0), "T5: detects pending merge commit")
+    let mergeUndo = ring.recordUndo(viaChip: true, fieldID: field, intendedWord: "tomor row", now: 21.0)
+    expect(mergeUndo?.correctionKind == .merge, "T5: merge undo traces merge snapshot")
+    let word1Ghost = ring.recordPostSpaceRetype(
+      fieldID: field, intendedWord: "tumor", left2Tokens: ["see", "you"], now: 21.5)
+    expect(word1Ghost == nil, "T5: word 1 superseded by merge must not double-fire")
+  }
+
   static func testSanitizer() {
     // Field context gating.
     expect(TypingTraceSanitizer.shouldCapture(isSecureTextEntry: false, fieldKind: .prose, calibrationActive: false), "Normal prose allowed")
@@ -452,6 +679,26 @@ enum Vault {
       let lastDecoded = try JSONDecoder().decode(TypingFailureTrace.self, from: Data(ringLines.last!.utf8))
       expect(firstDecoded.id == allIDs[5], "FIFO evicted oldest 5 records (first kept is index 5)")
       expect(lastDecoded.id == allIDs[504], "Newest record preserved (index 504)")
+
+      // exportToTemporaryFile() writes VoiceMill.vmtraces and clear() wipes the store.
+      let tmpExportURL = try PersonalTypingTraceStore.exportToTemporaryFile(
+        clear: false, overrideDirectory: tmpDir, overrideDefaults: defaults)
+      defer { try? FileManager.default.removeItem(at: tmpExportURL) }
+      expect(
+        tmpExportURL.lastPathComponent == PersonalTypingTraceStore.exportFilename,
+        "Temp export uses exportFilename (VoiceMill.vmtraces)")
+      let exportedBytes = try Data(contentsOf: tmpExportURL)
+      expect(
+        try PersonalTypingTraceStore.parseFrames(exportedBytes).count == 500,
+        "Temp export file contains all 500 framed records")
+      expect(
+        PersonalTypingTraceStore.recordCount(overrideDirectory: tmpDir) == 500,
+        "Non-clearing temp export preserves recordCount")
+
+      try PersonalTypingTraceStore.clear(overrideDirectory: tmpDir)
+      expect(
+        PersonalTypingTraceStore.recordCount(overrideDirectory: tmpDir) == 0,
+        "clear() resets recordCount to 0")
     }
   #endif
 
@@ -459,6 +706,10 @@ enum Vault {
     testFluidSpeechEngines()
     try testBuildStatsAndTypingMetrics()
     testRecentCommitRing()
+    testT1PostSpaceRetypeGuards()
+    testT2PartialInPlaceEdit()
+    testT3DeferredUndoBackspace()
+    testT4T5LookaheadPointsAndSupersede()
     testSanitizer()
     #if VOICE_MILL_PERSONAL
       try testPersonalTraceStoreHPKEAndEviction()
