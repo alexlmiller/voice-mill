@@ -249,19 +249,56 @@ struct RecentCommitRing {
     var traced = false
   }
 
+  private struct PendingUndo {
+    let snapshot: TypingCommitSnapshot
+    let original: String
+    let startedAt: TimeInterval
+    var edited = false
+  }
+
   let ttl: TimeInterval
   private var entries = [Entry]()
   private var pendingRetype: Entry?
+  private var pendingUndo: PendingUndo?
 
   init(ttl: TimeInterval = RecentCommitRing.defaultTTL) {
     self.ttl = ttl
   }
 
   var count: Int { entries.count }
+  var hasPendingUndo: Bool { pendingUndo != nil }
+  var pendingUndoOriginal: String? { pendingUndo?.original }
 
   mutating func clear() {
     entries.removeAll(keepingCapacity: true)
     pendingRetype = nil
+    pendingUndo = nil
+  }
+
+  mutating func clearPendingRetype() {
+    pendingRetype = nil
+  }
+
+  mutating func dropPendingUndo() {
+    pendingUndo = nil
+  }
+
+  private static func normalizeApostrophe(_ text: String) -> String {
+    text.replacingOccurrences(of: "’", with: "'")
+  }
+
+  private static func emittedWordStillPrecedes(
+    _ emittedWord: String,
+    left2Tokens: [String]
+  ) -> Bool {
+    guard let lastLeft = left2Tokens.last?.lowercased(), !lastLeft.isEmpty else { return false }
+    let emittedLower = normalizeApostrophe(emittedWord).lowercased()
+    let leftLower = normalizeApostrophe(lastLeft)
+    if leftLower == emittedLower { return true }
+    if let lastEmitted = emittedLower.split(separator: " ").last, leftLower == String(lastEmitted) {
+      return true
+    }
+    return false
   }
 
   private mutating func prune(fieldID: UUID, now: TimeInterval) {
@@ -272,10 +309,28 @@ struct RecentCommitRing {
     {
       pendingRetype = nil
     }
+    if let undo = pendingUndo,
+      undo.snapshot.fieldID != fieldID || now - undo.startedAt > maxAge
+    {
+      pendingUndo = nil
+    }
   }
 
   mutating func recordCommit(_ snapshot: TypingCommitSnapshot) {
     prune(fieldID: snapshot.fieldID, now: snapshot.timestamp)
+    // T5: Lookahead and merge supersede word 1 so it can never double-fire a bogus retypeAfterSpace.
+    if snapshot.correctionKind == .lookahead || snapshot.correctionKind == .merge {
+      if let lastIdx = entries.indices.last {
+        let superseded = entries[lastIdx].snapshot
+        entries[lastIdx].traced = true
+        if let pending = pendingRetype,
+          pending.snapshot.timestamp == superseded.timestamp
+            && pending.snapshot.rawWord == superseded.rawWord
+        {
+          pendingRetype = nil
+        }
+      }
+    }
     entries.append(Entry(snapshot: snapshot))
     if entries.count > Self.capacity {
       entries.removeFirst(entries.count - Self.capacity)
@@ -287,6 +342,81 @@ struct RecentCommitRing {
     if let last = entries.last, !last.traced {
       pendingRetype = last
     }
+  }
+
+  mutating func hasPendingLookaheadRetype(fieldID: UUID, now: TimeInterval) -> Bool {
+    prune(fieldID: fieldID, now: now)
+    if let pending = pendingRetype, !pending.traced {
+      return pending.snapshot.correctionKind == .lookahead
+        || pending.snapshot.correctionKind == .merge
+    }
+    if let last = entries.last, !last.traced {
+      return last.snapshot.correctionKind == .lookahead || last.snapshot.correctionKind == .merge
+    }
+    return false
+  }
+
+  mutating func beginDeferredUndo(
+    fieldID: UUID,
+    original: String? = nil,
+    now: TimeInterval
+  ) -> Bool {
+    prune(fieldID: fieldID, now: now)
+    guard let idx = entries.lastIndex(where: {
+      !$0.traced && $0.snapshot.correctionKind != .none
+    }) else { return false }
+    entries[idx].traced = true
+    pendingRetype = nil
+    let snap = entries[idx].snapshot
+    pendingUndo = PendingUndo(
+      snapshot: snap,
+      original: original ?? snap.rawWord,
+      startedAt: now,
+      edited: false
+    )
+    return true
+  }
+
+  mutating func notePendingUndoEdited(fieldID: UUID, now: TimeInterval) {
+    guard var undo = pendingUndo else { return }
+    guard undo.snapshot.fieldID == fieldID, now - undo.startedAt <= ttl else {
+      pendingUndo = nil
+      return
+    }
+    undo.edited = true
+    pendingUndo = undo
+  }
+
+  mutating func resolvePendingUndo(
+    fieldID: UUID,
+    finalWord: String,
+    delimiter: String = " ",
+    now: TimeInterval
+  ) -> TypingFailureTrace? {
+    guard let undo = pendingUndo else { return nil }
+    pendingUndo = nil
+    guard undo.snapshot.fieldID == fieldID, now - undo.startedAt <= ttl else { return nil }
+    let normFinal = Self.normalizeApostrophe(finalWord)
+    let normEmitted = Self.normalizeApostrophe(undo.snapshot.emittedWord)
+    let normOriginal = Self.normalizeApostrophe(undo.original)
+    guard !normFinal.isEmpty, normFinal != normEmitted else { return nil }
+    // If the user only deleted the trailing space to type punctuation or newline without
+    // editing the restored word, drop the trace (not a rejected autocorrection).
+    let isPunctuationOrNewline = !delimiter.isEmpty && delimiter != " "
+    if !undo.edited && isPunctuationOrNewline && normFinal == normOriginal {
+      return nil
+    }
+    return emit(from: undo.snapshot, failureKind: .undoBackspace, intendedWord: finalWord)
+  }
+
+  mutating func finalizePendingUndoIfKept(keptInField: Bool) -> TypingFailureTrace? {
+    guard let undo = pendingUndo else { return nil }
+    pendingUndo = nil
+    guard keptInField, !undo.edited else { return nil }
+    let normOrig = Self.normalizeApostrophe(undo.original)
+    let normEmitted = Self.normalizeApostrophe(undo.snapshot.emittedWord)
+    guard !normOrig.isEmpty, normOrig != normEmitted else { return nil }
+    return emit(from: undo.snapshot, failureKind: .undoBackspace, intendedWord: undo.original)
   }
 
   mutating func recordUndo(
@@ -301,6 +431,7 @@ struct RecentCommitRing {
     }) else { return nil }
     entries[idx].traced = true
     pendingRetype = nil
+    pendingUndo = nil
     let snap = entries[idx].snapshot
     let intended = intendedWord ?? snap.rawWord
     let kind: TypingFailureKind = viaChip ? .undoChip : .undoBackspace
@@ -310,33 +441,45 @@ struct RecentCommitRing {
   mutating func recordPostSpaceRetype(
     fieldID: UUID,
     intendedWord: String,
+    left2Tokens: [String] = [],
     now: TimeInterval
   ) -> TypingFailureTrace? {
     prune(fieldID: fieldID, now: now)
     let snap: TypingCommitSnapshot
+    var entryIndex: Int?
     if let pending = pendingRetype, !pending.traced {
       snap = pending.snapshot
       pendingRetype = nil
-      if let idx = entries.lastIndex(where: {
+      entryIndex = entries.lastIndex(where: {
         $0.snapshot.timestamp == snap.timestamp && $0.snapshot.rawWord == snap.rawWord
-      }) {
-        entries[idx].traced = true
-      }
+      })
     } else if let idx = entries.lastIndex(where: { !$0.traced }) {
-      entries[idx].traced = true
+      entryIndex = idx
       snap = entries[idx].snapshot
     } else {
       return nil
     }
-    guard intendedWord != snap.emittedWord else { return nil }
+    // T1 guard: if the previously emitted word still immediately precedes the new word,
+    // it was never deleted — reject the false retype.
+    guard !Self.emittedWordStillPrecedes(snap.emittedWord, left2Tokens: left2Tokens) else {
+      return nil
+    }
+    if let idx = entryIndex {
+      entries[idx].traced = true
+    }
+    guard Self.normalizeApostrophe(intendedWord) != Self.normalizeApostrophe(snap.emittedWord) else {
+      return nil
+    }
     let kind: TypingFailureKind =
-      snap.correctionKind == .lookahead ? .lookaheadRetype : .retypeAfterSpace
+      (snap.correctionKind == .lookahead || snap.correctionKind == .merge)
+      ? .lookaheadRetype : .retypeAfterSpace
     return emit(from: snap, failureKind: kind, intendedWord: intendedWord)
   }
 
   mutating func recordLookaheadRetype(
     fieldID: UUID,
     intendedWord: String,
+    left2Tokens: [String] = [],
     now: TimeInterval
   ) -> TypingFailureTrace? {
     prune(fieldID: fieldID, now: now)
@@ -346,10 +489,15 @@ struct RecentCommitRing {
       })
       ?? entries.lastIndex(where: { !$0.traced })
     guard let idx else { return nil }
-    entries[idx].traced = true
-    pendingRetype = nil
     let snap = entries[idx].snapshot
-    guard intendedWord != snap.emittedWord else { return nil }
+    pendingRetype = nil
+    guard !Self.emittedWordStillPrecedes(snap.emittedWord, left2Tokens: left2Tokens) else {
+      return nil
+    }
+    entries[idx].traced = true
+    guard Self.normalizeApostrophe(intendedWord) != Self.normalizeApostrophe(snap.emittedWord) else {
+      return nil
+    }
     return emit(from: snap, failureKind: .lookaheadRetype, intendedWord: intendedWord)
   }
 
@@ -629,6 +777,23 @@ struct RecentCommitRing {
         #endif
       }
       return data
+    }
+
+    static func exportToTemporaryFile(
+      clear: Bool = false,
+      overrideDirectory: URL? = nil,
+      overrideDefaults: UserDefaults? = nil,
+      bundle: Bundle = .main
+    ) throws -> URL {
+      let data = try export(
+        clear: clear,
+        overrideDirectory: overrideDirectory,
+        overrideDefaults: overrideDefaults,
+        bundle: bundle
+      )
+      let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent(exportFilename)
+      try data.write(to: tmpURL, options: [.atomic])
+      return tmpURL
     }
 
     static func clear(overrideDirectory: URL? = nil, bundle: Bundle = .main) throws {

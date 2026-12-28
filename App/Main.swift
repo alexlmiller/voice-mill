@@ -1,5 +1,16 @@
 import AVFoundation
 import SwiftUI
+#if VOICE_MILL_PERSONAL
+  import UniformTypeIdentifiers
+
+  private struct PersonalTypingTracesTransfer: Transferable {
+    static var transferRepresentation: some TransferRepresentation {
+      FileRepresentation(exportedContentType: .data) { _ in
+        SentTransferredFile(try PersonalTypingTraceStore.exportToTemporaryFile())
+      }
+    }
+  }
+#endif
 
 @main
 struct VoiceMill: App {
@@ -41,6 +52,8 @@ struct Dashboard: View {
   @State private var calibrationCount = 0
   #if VOICE_MILL_PERSONAL
     @State private var personalTypingTracesEnabled = PersonalTypingTraceStore.isEnabled()
+    @State private var personalTypingTraceCount = PersonalTypingTraceStore.recordCount()
+    @State private var confirmClearTraces = false
   #endif
   #if DEBUG
     @State private var probe = SpeechClient()
@@ -362,6 +375,7 @@ struct Dashboard: View {
     calibrationCount = history.scores.filter { $0.mode == .type && !$0.interrupted }.count
     #if VOICE_MILL_PERSONAL
       personalTypingTracesEnabled = PersonalTypingTraceStore.isEnabled()
+      personalTypingTraceCount = PersonalTypingTraceStore.recordCount()
     #endif
     self.prefs = options
     self.learned = learned
@@ -582,6 +596,27 @@ struct Dashboard: View {
                 PersonalTypingTraceStore.setEnabled(enabled)
               })
           ) { Label("Personal typing traces", systemImage: "waveform.path.ecg") }
+          LabeledContent("Stored typing traces") {
+            Text("\(personalTypingTraceCount)")
+              .foregroundStyle(.secondary)
+              .monospacedDigit()
+          }
+          ShareLink(
+            item: PersonalTypingTracesTransfer(),
+            preview: SharePreview(
+              PersonalTypingTraceStore.exportFilename,
+              image: Image(systemName: "waveform.path.ecg")
+            )
+          ) {
+            Label("Export typing traces", systemImage: "square.and.arrow.up")
+          }
+          .disabled(
+            personalTypingTraceCount == 0 || !personalTypingTracesEnabled
+              || !PersonalTypingTraceStore.available)
+          Button("Clear traces", role: .destructive) {
+            confirmClearTraces = true
+          }
+          .disabled(personalTypingTraceCount == 0)
         #endif
       } header: {
         Text("Local telemetry")
@@ -601,6 +636,18 @@ struct Dashboard: View {
     }
     .navigationTitle("Advanced")
     .navigationBarTitleDisplayMode(.inline)
+    #if VOICE_MILL_PERSONAL
+      .onAppear {
+        personalTypingTracesEnabled = PersonalTypingTraceStore.isEnabled()
+        personalTypingTraceCount = PersonalTypingTraceStore.recordCount()
+      }
+      .confirmationDialog("Clear typing traces?", isPresented: $confirmClearTraces) {
+        Button("Clear traces", role: .destructive) {
+          try? PersonalTypingTraceStore.clear()
+          personalTypingTraceCount = PersonalTypingTraceStore.recordCount()
+        }
+      }
+    #endif
   }
 
   var privacy: some View {
