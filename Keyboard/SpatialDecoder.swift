@@ -133,19 +133,22 @@ struct SpatialDecoder {
       var flats = [Double](repeating: 0, count: 27)
       for i in 0..<26 {
         let ch = Character(UnicodeScalar(97 + i)!)
-        guard let b = boxes[ch], b.midX.isFinite, b.midY.isFinite, b.width > 0, b.height > 0 else {
+        guard let b = boxes[ch], b.midX.isFinite, b.midY.isFinite,
+          b.width.isFinite, b.height.isFinite, b.width > 0, b.height > 0
+        else {
           return nil
         }
         let off = profile?.offset(for: ch) ?? (dx: 0, dy: 0)
-        xs[i] = Double(b.midX) + off.dx * pdx
-        ys[i] = Double(b.midY) + off.dy * pdy
+        xs[i] = Double(b.midX) + off.dx * Double(b.width)
+        ys[i] = Double(b.midY) + off.dy * Double(b.height)
         flats[i] = max(0, Double(b.width) - pdx) / 2.0
       }
-      guard let sp = boxes[" "], sp.midX.isFinite, sp.midY.isFinite, sp.width > 0, sp.height > 0
+      guard let sp = boxes[" "], sp.midX.isFinite, sp.midY.isFinite,
+        sp.width.isFinite, sp.height.isFinite, sp.width > 0, sp.height > 0
       else { return nil }
       let spOff = profile?.offset(for: " ") ?? (dx: 0, dy: 0)
-      xs[26] = Double(sp.midX) + spOff.dx * pdx
-      ys[26] = Double(sp.midY) + spOff.dy * pdy
+      xs[26] = Double(sp.midX) + spOff.dx * Double(sp.width)
+      ys[26] = Double(sp.midY) + spOff.dy * Double(sp.height)
       flats[26] = max(0, Double(sp.width) - pdx) / 2.0
       spaceTopY = Double(sp.minY)
       midX = xs
@@ -265,6 +268,11 @@ struct SpatialDecoder {
     let uni = context.unigramLogCount(lower)
     guard lexF > 0 else { return (.unknown, uni) }
     if lexF < 55 && uni == nil { return (.unknown, nil) }
+    // Do not promote low-lexFreq 2-letter abbreviations (e.g. kn, dk, od, yo) into .common
+    // solely on unigram frequency; keep genuinely common 2-letter words (lexF >= 110) in .common.
+    if bytes.count == 2 {
+      return lexF >= 110 ? (.common, uni) : (.rare, uni)
+    }
     if lexF >= 110 || (uni ?? 0) >= 4.0 { return (.common, uni) }
     return (.rare, uni)
   }
@@ -287,6 +295,46 @@ struct SpatialDecoder {
       }
       if allowTransposition && diffs == 2 && d0 + 1 == d1 && src[d0] == dst[d1] && src[d1] == dst[d0] {
         return (min(cost, 4.2), min(mx, 2.5))
+      }
+      // Allow an adjacent transposition combined with 1-2 neighbor substitutions
+      // (e.g. "strucutee" -> "structure", "thga" -> "that").
+      if allowTransposition && n >= 3 && diffs >= 2 {
+        var bestCost = cost, bestMx = mx
+        for i in 0..<(n - 1) where src[i] != dst[i] || src[i + 1] != dst[i + 1] {
+          var swapCost = 4.2
+          var swapMx = 2.5
+          var extraSubs = 0
+          var ok = true
+          if src[i] != dst[i + 1] {
+            let c = taps[i][dst[i + 1]]
+            if c > 2.2 && !Words.neighbor(src[i], dst[i + 1]) { ok = false }
+            swapCost += c
+            if c > swapMx { swapMx = c }
+            extraSubs += 1
+          }
+          if ok && src[i + 1] != dst[i] {
+            let c = taps[i + 1][dst[i]]
+            if c > 2.2 && !Words.neighbor(src[i + 1], dst[i]) { ok = false }
+            swapCost += c
+            if c > swapMx { swapMx = c }
+            extraSubs += 1
+          }
+          if ok {
+            for j in 0..<n where j != i && j != i + 1 && src[j] != dst[j] {
+              extraSubs += 1
+              if extraSubs > 2 { ok = false; break }
+              let c = taps[j][dst[j]]
+              if c > 2.2 && !Words.neighbor(src[j], dst[j]) { ok = false; break }
+              swapCost += c
+              if c > swapMx { swapMx = c }
+            }
+          }
+          if ok && extraSubs <= 2 && swapCost < bestCost {
+            bestCost = swapCost
+            bestMx = swapMx
+          }
+        }
+        return (bestCost, bestMx)
       }
       return (cost, mx)
     }
@@ -381,6 +429,11 @@ struct SpatialDecoder {
     let node: Int
   }
 
+  @inline(__always)
+  private static func isValidSingleLetterWord(_ b: UInt8) -> Bool {
+    b == 97 || b == 105 // 'a' or 'i'
+  }
+
   private static func isSpaceRow(_ b: UInt8) -> Bool {
     b == 99 || b == 118 || b == 98 || b == 110 || b == 109 // c, v, b, n, m
   }
@@ -400,10 +453,13 @@ struct SpatialDecoder {
       let spCost = tap.space
       let grazeSpace = Self.isSpaceRow(src[idx]) && spCost < 9.0
       for (state, cost, mx) in beam {
-        let boundary = state.head.isEmpty && !state.tail.isEmpty
-          && (state.tail == [105] || frequencyBytes(state.tail) >= 75)
+        let validHead = state.tail.count == 1
+          ? Self.isValidSingleLetterWord(state.tail[0])
+          : frequencyBytes(state.tail) >= 75
+        let boundary = state.head.isEmpty && !state.tail.isEmpty && validHead
         if boundary && (spCost < 6.0 || grazeSpace) {
-          let effSp = grazeSpace ? min(spCost, 5.5) : spCost
+          let baseSp = grazeSpace ? min(spCost, 5.2) : spCost
+          let effSp = spCost > 1.0 ? min(5.2, baseSp + 2.5) : baseSp
           let headStr = String(decoding: state.tail, as: UTF8.self)
           let k = BeamState(head: headStr, tail: [], node: 0)
           let nc = cost + effSp
@@ -444,10 +500,22 @@ struct SpatialDecoder {
       }
       beam = Array(unsplit.prefix(24)) + Array(split.prefix(16))
     }
-    for (state, cost, mx) in beam where !state.tail.isEmpty && frequencyBytes(state.tail) >= 60 {
+    for (state, cost, mx) in beam where !state.tail.isEmpty
+      && (state.tail.count == 1
+        ? Self.isValidSingleLetterWord(state.tail[0])
+        : frequencyBytes(state.tail) >= 60)
+    {
       let tailStr = String(decoding: state.tail, as: UTF8.self)
       let cand = state.head.isEmpty ? tailStr : state.head + " " + tailStr
-      if cost < (pool[cand]?.0 ?? .infinity) { pool[cand] = (cost, mx) }
+      // Penalize space-graze splits that delete a bottom-row letter to leave a <=2-letter tail
+      // (e.g. truenas -> "true as"), without affecting longer real splits or missed-space splits.
+      var finalCost = cost
+      if !state.head.isEmpty && state.head.utf8.count + state.tail.count < src.count
+        && state.tail.count <= 2 && mx > 1.0
+      {
+        finalCost += 1.5
+      }
+      if finalCost < (pool[cand]?.0 ?? .infinity) { pool[cand] = (finalCost, mx) }
     }
   }
 
@@ -532,8 +600,43 @@ struct SpatialDecoder {
       if let usual = Words.usual[lower], usual != lower {
         pool[usual] = (0.0, 0.0, .contraction)
       }
-      if !isKnown, let near = Words.nearbyContraction(bytes) {
-        pool[near] = (2.5, 2.5, .contraction)
+      if !isKnown {
+        if let forms = Words.contractions[bytes.count] {
+          let maxDiffs = bytes.count >= 5 ? 2 : 1
+          for (key, expansion) in forms {
+            let keyBytes = Array(key.utf8)
+            var diffs = 0
+            var c = 0.0
+            var mx = -Double.infinity
+            var ok = true
+            for idx in 0..<bytes.count where bytes[idx] != keyBytes[idx] {
+              diffs += 1
+              if diffs > maxDiffs { ok = false; break }
+              let tc = taps[idx][keyBytes[idx]]
+              if !Words.neighbor(bytes[idx], keyBytes[idx]) && !(hasTouch && tc <= 2.2) {
+                ok = false; break
+              }
+              c += tc
+              if tc > mx { mx = tc }
+            }
+            guard ok, diffs >= 1 else { continue }
+            if hasTouch {
+              let valid = diffs == 1 ? (mx <= 7.2) : (mx <= 1.2 && c <= 2.5)
+              guard valid else { continue }
+              if let existing = pool[expansion] {
+                if c < existing.cost {
+                  let keepKind: EditKind = existing.kind == .contraction ? .contraction : .unknownEdit
+                  pool[expansion] = (c, mx, keepKind)
+                }
+              } else {
+                pool[expansion] = (c, mx, .unknownEdit)
+              }
+            }
+          }
+        }
+        if !hasTouch, let near = Words.nearbyContraction(bytes) {
+          if pool[near] == nil { pool[near] = (2.5, 2.5, .contraction) }
+        }
       }
     }
 
@@ -575,7 +678,12 @@ struct SpatialDecoder {
             let cand = String(decoding: mutated, as: UTF8.self)
             guard cf >= 55 || context.unigramLogCount(cand) != nil else { continue }
             let effCost = tier == .common ? c * 0.30 : c
-            if effCost < (pool[cand]?.cost ?? .infinity) {
+            if let existing = pool[cand] {
+              if effCost < existing.cost {
+                let keepKind: EditKind = existing.kind == .contraction ? .contraction : .substitution
+                pool[cand] = (effCost, c, keepKind)
+              }
+            } else {
               pool[cand] = (effCost, c, .substitution)
             }
           }
@@ -587,18 +695,91 @@ struct SpatialDecoder {
       // Rare lexicon words (e.g. "ans", "ont", "si") keep their dedicated rare-word path so
       // short deletions or transpositions don't interfere with neighbor repairs or merges.
       let literalLexFreq = frequencyBytes(bytes)
-      if !isExpired && tier == .rare && config.rareWordMaxTap > config.realWordMaxTap && bytes.count >= 3 {
-        for i in 0..<(bytes.count - 1) where bytes[i] != bytes[i + 1] {
-          mutated.swapAt(i, i + 1)
-          let cf = frequencyBytes(mutated)
-          if cf >= 135 {
-            let cand = String(decoding: mutated, as: UTF8.self)
-            let c = 4.2
-            if c < (pool[cand]?.cost ?? .infinity) {
+      if !isExpired && tier == .rare && config.rareWordMaxTap > config.realWordMaxTap {
+        if bytes.count >= 3 {
+          // Rare-word adjacent transposition (e.g. ont -> not).
+          for i in 0..<(bytes.count - 1) where bytes[i] != bytes[i + 1] {
+            mutated.swapAt(i, i + 1)
+            let cf = frequencyBytes(mutated)
+            if cf >= 135 {
+              let cand = String(decoding: mutated, as: UTF8.self)
+              let c = 4.2
+              if c < (pool[cand]?.cost ?? .infinity) {
+                pool[cand] = (c, max(config.realWordMaxTap + 0.1, 2.5), .substitution)
+              }
+            }
+            mutated.swapAt(i, i + 1)
+          }
+          // Rare-word 1-letter deletion (e.g. ont -> on). For 3-letter rare words, restrict
+          // to trailing extra taps or consecutive duplicates so middle/leading slips like
+          // tao->two or fon->don aren't shortened to 2-letter function words.
+          var delBuf = [UInt8](repeating: 0, count: bytes.count - 1)
+          for gap in 0..<bytes.count {
+            let g = bytes[gap]
+            let dup = (gap > 0 && bytes[gap - 1] == g) || (gap + 1 < bytes.count && bytes[gap + 1] == g)
+            if bytes.count == 3 && gap != bytes.count - 1 && !dup { continue }
+            for i in 0..<(bytes.count - 1) {
+              delBuf[i] = bytes[i >= gap ? i + 1 : i]
+            }
+            let cf = frequencyBytes(delBuf)
+            guard cf >= 135 else { continue }
+            let adj = (gap > 0 && Words.neighbor(bytes[gap - 1], g))
+              || (gap + 1 < bytes.count && Words.neighbor(bytes[gap + 1], g))
+            let c: Double = dup ? 3.2 : (adj ? 4.2 : 5.0)
+            let cand = String(decoding: delBuf, as: UTF8.self)
+            if cand != lower, c < (pool[cand]?.cost ?? .infinity) {
               pool[cand] = (c, max(config.realWordMaxTap + 0.1, 2.5), .substitution)
             }
           }
-          mutated.swapAt(i, i + 1)
+          // Rare-word 1-letter insertion (e.g. craY -> crazy).
+          let rn = bytes.count
+          var insBuf = [UInt8](repeating: 0, count: rn + 1)
+          for gap in 0...rn {
+            if isExpired { break }
+            for i in 0..<gap { insBuf[i] = bytes[i] }
+            for i in gap..<rn { insBuf[i + 1] = bytes[i] }
+            for letter: UInt8 in 97...122 {
+              insBuf[gap] = letter
+              let cf = frequencyBytes(insBuf)
+              guard cf >= 130 else { continue }
+              let doubled = (gap > 0 && bytes[gap - 1] == letter) || (gap < rn && bytes[gap] == letter)
+              let c: Double = rn >= 4 ? (doubled ? 2.0 : 2.6) : (doubled ? 3.2 : 4.2)
+              let cand = String(decoding: insBuf, as: UTF8.self)
+              if cand != lower, c < (pool[cand]?.cost ?? .infinity) {
+                pool[cand] = (c, 2.0, .structural)
+              }
+            }
+          }
+        } else if bytes.count == 2 && hasTouch {
+          // 2-letter rare token with a shifted tap + omitted letter (e.g. rh -> the).
+          var insBuf = [UInt8](repeating: 0, count: 3)
+          for subIdx in 0..<2 {
+            let orig = bytes[subIdx]
+            let tap = taps[subIdx]
+            for alt: UInt8 in 97...122 where alt != orig && Words.neighbor(orig, alt) {
+              let subCost = tap[alt]
+              guard subCost <= 2.5 else { continue }
+              let b0 = subIdx == 0 ? alt : bytes[0]
+              let b1 = subIdx == 1 ? alt : bytes[1]
+              for gap in 0...2 {
+                for letter: UInt8 in 97...122 {
+                  switch gap {
+                  case 0: insBuf[0] = letter; insBuf[1] = b0; insBuf[2] = b1
+                  case 1: insBuf[0] = b0; insBuf[1] = letter; insBuf[2] = b1
+                  default: insBuf[0] = b0; insBuf[1] = b1; insBuf[2] = letter
+                  }
+                  let cf = frequencyBytes(insBuf)
+                  guard cf >= 180 else { continue }
+                  let cand = String(decoding: insBuf, as: UTF8.self)
+                  let totalCost = subCost + 3.5
+                  let mx = max(config.realWordMaxTap + 0.1, totalCost)
+                  if totalCost < (pool[cand]?.cost ?? .infinity) {
+                    pool[cand] = (totalCost, mx, .substitution)
+                  }
+                }
+              }
+            }
+          }
         }
       }
       if !isExpired && tier == .common && literalLexFreq >= 120
@@ -708,11 +889,30 @@ struct SpatialDecoder {
         let two = SpellingSearch.find(bytes, in: table, distance: .two)
         candidates.formUnion(two.edits.scores.keys)
         candidates.formUnion(two.swaps.scores.keys)
+        candidates.formUnion(two.firstKeyDeletes.scores.keys)
       }
       if !isExpired {
         let three = SpellingSearch.find(bytes, in: table, distance: .three)
         candidates.formUnion(three.edits.scores.keys)
         candidates.formUnion(three.spatial.scores.keys)
+      }
+      // 4-letter OOV: adjacent transposition + 1 neighbor substitution (e.g. thga -> that).
+      if !isExpired && bytes.count == 4 {
+        var swapped = bytes
+        for i in 0..<3 where swapped[i] != swapped[i + 1] {
+          swapped.swapAt(i, i + 1)
+          for j in 0..<4 {
+            let orig = swapped[j]
+            for alt: UInt8 in 97...122 where alt != orig && Words.neighbor(orig, alt) {
+              swapped[j] = alt
+              if frequencyBytes(swapped) >= 120 {
+                candidates.insert(String(decoding: swapped, as: UTF8.self))
+              }
+            }
+            swapped[j] = orig
+          }
+          swapped.swapAt(i, i + 1)
+        }
       }
 
       var checked = 0
@@ -737,10 +937,27 @@ struct SpatialDecoder {
               }
               return diff == 1
             }()
-          let cap = inCorpus ? config.shortUnkMaxTap : (isSingleNeighborSub ? 7.8 : 5.5)
+          let isNonAdjacentTrailingDel =
+            bytes.count == 3 && candBytes.count == 2 && cf >= 160
+            && (uni == nil || uni! < 2.5)
+            && bytes[0] == candBytes[0] && bytes[1] == candBytes[1]
+            && bytes[1] != bytes[2] && !Words.neighbor(bytes[1], bytes[2])
+          let cap: Double
+          if isSingleNeighborSub && cf >= 160 {
+            cap = inCorpus ? 5.5 : 7.8
+          } else if isNonAdjacentTrailingDel {
+            cap = 6.6
+          } else {
+            cap = inCorpus ? config.shortUnkMaxTap : 5.5
+          }
           guard maxTap <= cap else { continue }
         }
-        if cost < (pool[cand]?.cost ?? .infinity) {
+        if let existing = pool[cand] {
+          if cost < existing.cost {
+            let keepKind: EditKind = existing.kind == .contraction ? .contraction : .unknownEdit
+            pool[cand] = (cost, maxTap, keepKind)
+          }
+        } else {
           pool[cand] = (cost, maxTap, .unknownEdit)
         }
       }
@@ -752,16 +969,25 @@ struct SpatialDecoder {
       for k in 1..<n {
         let leftB = Array(bytes[0..<k])
         let rightB = Array(bytes[k..<n])
-        if (leftB == [105] || frequencyBytes(leftB) >= 75) && frequencyBytes(rightB) >= 60 {
+        let leftOk = leftB.count == 1 ? Self.isValidSingleLetterWord(leftB[0]) : frequencyBytes(leftB) >= 75
+        let rightOk = rightB.count == 1 ? Self.isValidSingleLetterWord(rightB[0]) : frequencyBytes(rightB) >= 60
+        if leftOk && rightOk {
           let cand = String(decoding: leftB, as: UTF8.self) + " " + String(decoding: rightB, as: UTF8.self)
           let c = leftB == [105] ? 4.2 : 5.0
           if c < (pool[cand]?.cost ?? .infinity) { pool[cand] = (c, c, .unknownEdit) }
         }
         if k + 1 < n && Self.isSpaceRow(bytes[k]) {
           let rightAfter = Array(bytes[(k + 1)..<n])
-          if (leftB == [105] || frequencyBytes(leftB) >= 60) && frequencyBytes(rightAfter) >= 60 {
+          let leftOkG = leftB.count == 1 ? Self.isValidSingleLetterWord(leftB[0]) : frequencyBytes(leftB) >= 60
+          let rightOkG = rightAfter.count == 1 ? Self.isValidSingleLetterWord(rightAfter[0]) : frequencyBytes(rightAfter) >= 60
+          if leftOkG && rightOkG {
             let cand = String(decoding: leftB, as: UTF8.self) + " " + String(decoding: rightAfter, as: UTF8.self)
-            let c = hasTouch ? min(taps[k].space, 5.2) : 5.0
+            let baseSp = hasTouch ? min(taps[k].space, 5.2) : 5.0
+            let grazed = hasTouch && taps[k].space > 1.0
+            var c = grazed ? min(5.2, baseSp + 2.5) : baseSp
+            if rightAfter.count <= 2 && (!hasTouch || taps[k].space > 1.0) {
+              c += 1.5
+            }
             if c < (pool[cand]?.cost ?? .infinity) { pool[cand] = (c, c, .unknownEdit) }
           }
         }
@@ -794,7 +1020,12 @@ struct SpatialDecoder {
           let cap = inCorpus ? (bytes.count == 2 ? max(config.shortUnkMaxTap, 3.8) : config.shortUnkMaxTap) : 5.5
           guard val.1 <= cap else { continue }
         }
-        if val.0 < (pool[cand]?.cost ?? .infinity) {
+        if let existing = pool[cand] {
+          if val.0 < existing.cost {
+            let keepKind: EditKind = existing.kind == .contraction ? .contraction : (isKnown ? .substitution : .unknownEdit)
+            pool[cand] = (val.0, val.1, keepKind)
+          }
+        } else {
           pool[cand] = (val.0, val.1, isKnown ? .substitution : .unknownEdit)
         }
       }
@@ -971,11 +1202,13 @@ struct SpatialDecoder {
 
     // Manual-Shift capital guard: protect intentional capitalized proper nouns while allowing
     // clear non-word typos (transpositions, omitted/extra double letters, or strong spatial slips)
-    // to high-frequency English words.
+    // and rare words whose calibrated touch literally landed closer to a common target key.
     if manualCapital {
       let targetFreq = top.opt.parts.count == 1 ? frequency(top.opt.text) : 0
       let minFreq = top.opt.text.utf8.count >= 8 ? 55 : 140
-      guard !isKnown, top.opt.parts.count == 1, targetFreq >= minFreq,
+      let tapPrefersTarget = top.opt.maxTap <= 0.0 && top.opt.cost < 0.0
+      let tierAllowed = !isKnown || (tier == .rare && tapPrefersTarget)
+      guard tierAllowed, top.opt.parts.count == 1, targetFreq >= minFreq,
         gainOverLiteral >= 3.0, lead >= config.margin,
         Self.isClearNonWordSlip(lowerBytes, to: Array(top.opt.text.utf8)) || top.opt.maxTap <= 2.5
       else { return (literal, literalEntry.score) }
@@ -1044,14 +1277,20 @@ struct SpatialDecoder {
         else { return (literal, literalEntry.score) }
         return (top.opt, top.score)
       }
+      let runnerUpIsLiteral = scored.count > 1 && scored[1].opt.isLiteral
+      let nearBoundaryTie = top.opt.maxTap <= 0.35
+      let targetFreq = top.opt.parts.count == 1 ? frequency(top.opt.text) : 0
       let hasSufficientContext = top.opt.maxTap > 2.2
         ? (history.isEmpty
           ? (!next.isEmpty && top.rightOrd >= 2)
           : (top.leftOrd >= 2 || (!next.isEmpty && top.rightOrd >= 2)))
-        : top.hasContext
+        : (top.hasContext || (nearBoundaryTie && gainOverLiteral >= 2.0 && targetFreq >= 150))
+      let requiredLead = (!runnerUpIsLiteral && nearBoundaryTie && gainOverLiteral >= 2.0)
+        ? min(config.margin, 0.5)
+        : config.margin
       guard hasSufficientContext, top.opt.maxTap <= config.realWordMaxTap,
         top.opt.cost <= config.realWordMaxTotal, gainOverLiteral >= config.margin,
-        lead >= config.margin
+        lead >= requiredLead
       else { return (literal, literalEntry.score) }
       return (top.opt, top.score)
     }
@@ -1069,7 +1308,14 @@ struct SpatialDecoder {
         return (top.opt, top.score)
       }
       if top.opt.maxTap <= config.realWordMaxTap && top.opt.cost <= config.realWordMaxTotal {
-        guard top.hasContext, lead >= config.margin else {
+        let runnerUpIsLiteral = scored.count > 1 && scored[1].opt.isLiteral
+        let tapPrefersTarget = top.opt.maxTap <= 0.0 && top.opt.cost < 0.0
+        let targetFreq = top.opt.parts.count == 1 ? frequency(top.opt.text) : 0
+        let ctxOk = top.hasContext || (tapPrefersTarget && gainOverLiteral >= 2.5 && targetFreq >= 135)
+        let requiredLead = (!runnerUpIsLiteral && tapPrefersTarget && gainOverLiteral >= 3.5)
+          ? min(config.margin, 0.2)
+          : config.margin
+        guard ctxOk, lead >= requiredLead else {
           return (literal, literalEntry.score)
         }
         return (top.opt, top.score)
@@ -1111,10 +1357,18 @@ struct SpatialDecoder {
     // When both #1 and #2 are real candidates that decisively beat an OOV non-word literal,
     // require a smaller inter-candidate lead rather than leaving an obvious non-word untouched.
     let runnerUpIsLiteral = scored.count > 1 && scored[1].opt.isLiteral
-    let requiredLead: Double =
-      (!runnerUpIsLiteral && gainOverLiteral >= 2.5 && context.unigramLogCount(lower) == nil)
-      ? min(config.margin, 0.5)
-      : config.margin
+    let isExactZeroSlipSplit = top.opt.parts.count == 2 && top.opt.parts.joined() == lower
+    let runnerUpNoisy = scored.count > 1 && !runnerUpIsLiteral && scored[1].opt.cost > top.opt.cost + 1.5
+    let requiredLead: Double
+    if isExactZeroSlipSplit && runnerUpNoisy && gainOverLiteral >= 1.5
+      && context.unigramLogCount(lower) == nil
+    {
+      requiredLead = 0.0
+    } else if !runnerUpIsLiteral && gainOverLiteral >= 2.5 && context.unigramLogCount(lower) == nil {
+      requiredLead = min(config.margin, 0.5)
+    } else {
+      requiredLead = config.margin
+    }
     guard gainOverLiteral >= config.margin, lead >= requiredLead else {
       return (literal, literalEntry.score)
     }
@@ -1298,6 +1552,8 @@ struct SpatialDecoder {
       let rendered: String
       if finalText.hasPrefix("I'") || finalText == "I" || finalText.hasPrefix("I ") {
         rendered = finalText
+      } else if chosen.isLiteral && finalText == lower && word != "i" {
+        rendered = word
       } else if word.first?.isUppercase == true && !finalText.isEmpty {
         rendered = finalText.prefix(1).uppercased() + finalText.dropFirst()
       } else {
@@ -1373,6 +1629,10 @@ struct SpatialDecoder {
     return tokens.reversed()
   }
 
+  static func isTrailingCapTypo(_ word: String, lower: String) -> Bool {
+    lower.utf8.count >= 3 && word.last?.isUppercase == true && word.dropLast() == lower.dropLast()
+  }
+
   func isEligible(_ word: String, automaticInitial: Bool) -> Bool {
     let lower = word.lowercased()
     guard (1...18).contains(lower.utf8.count),
@@ -1380,6 +1640,7 @@ struct SpatialDecoder {
       names[lower] == nil
     else { return false }
     if word == lower { return true }
+    if Self.isTrailingCapTypo(word, lower: lower) { return true }
     guard word.first?.isUppercase == true && word.dropFirst() == lower.dropFirst() else {
       return false
     }
@@ -1392,7 +1653,7 @@ struct SpatialDecoder {
     {
       return true
     }
-    return lower.utf8.count >= 3 && tier == .unknown && (uni == nil || uni! < 3.0)
+    return lower.utf8.count >= 3 && (tier == .unknown || tier == .rare) && (uni == nil || uni! < 3.0)
   }
 
   func tapCosts(for lower: String, points: [CGPoint?], grid: Grid?) -> [TapCosts] {
@@ -1420,6 +1681,7 @@ struct SpatialDecoder {
       }
     }
     if text.hasPrefix("I'") || text == "I" || text.hasPrefix("I ") { return text }
+    if text == rawWord.lowercased() && rawWord != "i" { return rawWord }
     if rawWord.first?.isUppercase == true && !text.isEmpty {
       return text.prefix(1).uppercased() + text.dropFirst()
     }

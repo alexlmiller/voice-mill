@@ -339,6 +339,161 @@ import Foundation
       expect(outPts == want, "Space-graze split (with points) failed: '\(raw)' -> '\(outPts)'")
     }
 
+    // Build 58 decoder fixes:
+    // (1) Spatial calibration scales learned offsets by each key's box.width/box.height, not pitch.
+    do {
+      var gapped = boxes
+      for (ch, f) in boxes {
+        gapped[ch] = CGRect(x: f.minX + 4, y: f.minY + 6, width: f.width - 8, height: f.height - 12)
+      }
+      var cal = SpatialProfile()
+      for _ in 0..<80 { cal.observe(key: "t", normalizedX: 0.25, normalizedY: 0.25) }
+      let baseG = SpatialDecoder.Grid(gapped)!
+      let calG = SpatialDecoder.Grid(gapped, profile: cal)!
+      let off = cal.offset(for: "t")
+      let tIdx = Int(UInt8(ascii: "t") - 97)
+      let tBox = gapped["t"]!
+      expect(
+        abs((calG.midX[tIdx] - baseG.midX[tIdx]) - off.dx * Double(tBox.width)) < 0.001,
+        "Calibration X must scale by box.width, not pitch")
+      expect(
+        abs((calG.midY[tIdx] - baseG.midY[tIdx]) - off.dy * Double(tBox.height)) < 0.001,
+        "Calibration Y must scale by box.height, not row pitch")
+    }
+
+    // (2) Words.usual .contraction kind is preserved even when calibrated substitution cost < 0.
+    do {
+      var leftBiased = SpatialProfile()
+      for _ in 0..<80 { leftBiased.observe(key: "d", normalizedX: -0.25, normalizedY: 0.0) }
+      var pts = centeredPoints(for: "od", in: boxes)
+      pts[1] = toward("d", "f", fraction: 0.45, in: boxes)
+      let out = decode("od", points: pts, profile: leftBiased, online: true)
+      expect(out == "of", "Calibrated od -> of must preserve .contraction kind, got: '\(out)'")
+    }
+
+    // (3) Touch-aware contractions (len 3-10) + ban non-a/i 1-letter split tokens.
+    do {
+      var dkntPts = centeredPoints(for: "i dknt know", in: boxes)
+      dkntPts[3] = toward("k", "o", fraction: 0.45, in: boxes)
+      let dkntOut = decode("i dknt know", points: dkntPts, online: true)
+      expect(dkntOut == "I don't know", "dknt -> don't failed: '\(dkntOut)'")
+
+      var tbataPts = centeredPoints(for: "maybe tbata right", in: boxes)
+      tbataPts[7] = toward("b", "h", fraction: 0.48, in: boxes)
+      tbataPts[10] = toward("a", "s", fraction: 0.48, in: boxes)
+      let tbataOut = decode("maybe tbata right", points: tbataPts, online: true)
+      expect(tbataOut == "maybe that's right", "tbata -> that's failed: '\(tbataOut)'")
+
+      let whesOut = decode("when whes out", points: centeredPoints(for: "when whes out", in: boxes), online: true)
+      expect(whesOut == "when she's out", "whes -> she's failed: '\(whesOut)'")
+    }
+
+    // (4) Tier/lead/context gates: kn->on, dk->do, worm->work, anyold->any old, thr->the.
+    do {
+      var downBiased = SpatialProfile()
+      for ch in "yuiop" { for _ in 0..<80 { downBiased.observe(key: ch, normalizedX: 0.0, normalizedY: 0.25) } }
+      for ch in "hjkl" { for _ in 0..<80 { downBiased.observe(key: ch, normalizedX: 0.0, normalizedY: 0.25) } }
+
+      var knPts = centeredPoints(for: "the tv kn", in: boxes)
+      knPts[7] = toward("k", "o", fraction: 0.48, in: boxes)
+      let knOut = decode("the tv kn", points: knPts, profile: downBiased, online: true)
+      expect(knOut == "the tv on", "kn -> on failed: '\(knOut)'")
+
+      var dkPts = centeredPoints(for: "lets dk", in: boxes)
+      dkPts[6] = toward("k", "o", fraction: 0.48, in: boxes)
+      let dkOut = decode("lets dk", points: dkPts, profile: downBiased, online: true)
+      expect(dkOut == "let's do" || dkOut == "lets do", "dk -> do failed: '\(dkOut)'")
+
+      var wormPts = centeredPoints(for: "for getting worm", in: boxes)
+      wormPts[15] = toward("m", "k", fraction: 0.48, in: boxes)
+      let wormOut = decode("for getting worm", points: wormPts, online: true)
+      expect(wormOut == "for getting work", "worm -> work failed: '\(wormOut)'")
+
+      let anyoldOut = decode("runs in anyold", points: centeredPoints(for: "runs in anyold", in: boxes), online: true)
+      expect(anyoldOut == "runs in any old", "anyold -> any old failed: '\(anyoldOut)'")
+
+      let thrOut = decode("thr tv works", points: centeredPoints(for: "thr tv works", in: boxes), online: true)
+      expect(thrOut == "the tv works", "thr -> the failed: '\(thrOut)'")
+
+      let wantYoOut = decode("i want yo go", points: centeredPoints(for: "i want yo go", in: boxes), online: true)
+      expect(wantYoOut == "I want to go", "want yo -> to failed: '\(wantYoOut)'")
+      let heyYoOut = decode("hey yo", points: centeredPoints(for: "hey yo", in: boxes), online: true)
+      expect(heyYoOut == "hey yo", "Intentional 'hey yo' broke: '\(heyYoOut)'")
+    }
+
+    // (5) Space-graze split penalty keeps OOV tech/brand names intact.
+    do {
+      for tech in ["proxmox and truenas", "use tailscale daily", "install Tailscale now", "configure kanidm today"] {
+        var pts = centeredPoints(for: tech, in: boxes)
+        // Shift bottom-row 'n' slightly downward toward spacebar (inside key face, not on spacebar).
+        for (idx, ch) in tech.enumerated() where ch == "n" {
+          if let b = boxes["n"] {
+            pts[idx] = CGPoint(x: b.midX, y: b.midY + 0.30 * b.height)
+          }
+        }
+        let out = decode(tech, points: pts, online: true)
+        expect(out == tech, "OOV tech name split false positive: '\(tech)' -> '\(out)'")
+      }
+    }
+
+    // (6) Multi-edit & short-token fixes: strucutee, gourr, thga, ont+he, mec, rh.
+    do {
+      var strPts = centeredPoints(for: "of sidebar strucutee", in: boxes)
+      strPts[18] = toward("e", "r", fraction: 0.35, in: boxes)
+      let strOut = decode("of sidebar strucutee", points: strPts, online: true)
+      expect(strOut == "of sidebar structure", "strucutee -> structure failed: '\(strOut)'")
+
+      var gourrPts = centeredPoints(for: "over this gourr", in: boxes)
+      gourrPts[10] = toward("g", "h", fraction: 0.48, in: boxes)
+      let gourrOut = decode("over this gourr", points: gourrPts, online: true)
+      expect(
+        gourrOut == "over this hour" || gourrOut == "over this your",
+        "gourr -> hour/your failed: '\(gourrOut)'")
+
+      var thgaPts = centeredPoints(for: "capture from thga", in: boxes)
+      thgaPts[15] = toward("g", "t", fraction: 0.42, in: boxes)
+      let thgaOut = decode("capture from thga", points: thgaPts, online: true)
+      expect(thgaOut == "capture from that", "thga -> that failed: '\(thgaOut)'")
+
+      let ontHeOut = decode(
+        "then start ont he", points: centeredPoints(for: "then start ont he", in: boxes), online: true)
+      expect(ontHeOut == "then start on the", "ont he -> on the failed: '\(ontHeOut)'")
+
+      let mecOut = decode("worked for mec", points: centeredPoints(for: "worked for mec", in: boxes), online: true)
+      expect(mecOut == "worked for me", "mec -> me failed: '\(mecOut)'")
+
+      var rhPts = centeredPoints(for: "pulling against rh", in: boxes)
+      rhPts[16] = toward("r", "t", fraction: 0.35, in: boxes)
+      let rhOut = decode("pulling against rh", points: rhPts, online: true)
+      expect(rhOut == "pulling against the", "rh -> the failed: '\(rhOut)'")
+    }
+
+    // (7) Manual-Shift rare-word rescue (Nog -> Not) & trailing-cap typo (craY -> crazy).
+    do {
+      var upShift = SpatialProfile()
+      for ch in "qwert" { for _ in 0..<80 { upShift.observe(key: ch, normalizedX: 0.0, normalizedY: 0.25) } }
+      var nogPts = centeredPoints(for: "say Nog now", in: boxes)
+      nogPts[6] = toward("g", "t", fraction: 0.48, in: boxes)
+      let nogOut = words.withPracticeLexicon { table, names in
+        let g = SpatialDecoder.Grid(boxes, profile: upShift)!
+        let dec = SpatialDecoder(
+          table: table, context: context, names: names, config: .jointMerge, deadline: .infinity)
+        return dec.decodeOnline("say Nog now", points: nogPts, grid: g, autoCap: false)
+      }
+      expect(nogOut == "say Not now", "Calibrated manual-Shift Nog -> Not failed: '\(nogOut)'")
+      // Centered manual-Shift Nog stays protected.
+      let nogCentered = words.withPracticeLexicon { table, names in
+        let dec = SpatialDecoder(
+          table: table, context: context, names: names, config: .jointMerge, deadline: .infinity)
+        return dec.decodeOnline(
+          "say Nog now", points: centeredPoints(for: "say Nog now", in: boxes), grid: grid, autoCap: false)
+      }
+      expect(nogCentered == "say Nog now", "Centered manual-Shift Nog must stay protected: '\(nogCentered)'")
+
+      let crayOut = decode("prices went craY", points: centeredPoints(for: "prices went craY", in: boxes), online: true)
+      expect(crayOut == "prices went crazy", "craY -> crazy failed: '\(crayOut)'")
+    }
+
     // Personal spatial profile shifts systematic offset back onto intended keys.
     var rightBiased = SpatialProfile()
     for ch in "abcdefghijklmnopqrstuvwxyz" {

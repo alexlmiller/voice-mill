@@ -170,9 +170,12 @@ struct Words: Sendable {
   }
   // A missing apostrophe isn't a missed letter key. Match the same
   // contractions as the exact path, with one neighboring slip in the stem.
-  private static let contractions = Dictionary(
-    grouping: (usual.filter { $0.value.contains("'") && $0.key.utf8.count >= 5 }).merging(
+  static let contractions: [Int: [(key: String, value: String)]] = Dictionary(
+    grouping: (usual.filter { $0.value.contains("'") && (3...10).contains($0.key.utf8.count) }).merging(
       [
+        "shes": "she's", "hes": "he's", "hed": "he'd", "hows": "how's",
+        "whod": "who'd", "wholl": "who'll", "whove": "who've",
+        "whens": "when's", "whys": "why's", "aint": "ain't", "yall": "y'all",
         "couldve": "could've", "wouldve": "would've", "shouldve": "should've",
         "mustve": "must've", "mightve": "might've", "mustnt": "mustn't",
         "neednt": "needn't", "everyones": "everyone's", "someones": "someone's",
@@ -182,7 +185,7 @@ struct Words: Sendable {
     by: { $0.key.utf8.count })
 
   static func nearbyContraction(_ input: [UInt8]) -> String? {
-    guard let forms = contractions[input.count] else { return nil }
+    guard input.count >= 5, let forms = contractions[input.count] else { return nil }
     var choice: String?
     for (key, expansion) in forms
       where key.utf8.first == input.first && key.utf8.suffix(2).elementsEqual(input.suffix(2))

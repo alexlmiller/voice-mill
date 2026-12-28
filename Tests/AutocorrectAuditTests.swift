@@ -401,7 +401,51 @@ import Foundation
       }
     }
 
+    // 11. Build 58 safety & calibration invariants: box-scaled offsets, no 1-letter non-a/i splits,
+    // OOV tech-name preservation, and trailing-cap / manual-Shift rare-word guards.
+    do {
+      // Calibration scales by visible key face dimensions (box.width/height), not row/column pitch.
+      let kg = KeyGrid(layout: .innerLandscape, displayWidth: 951, available: 801, toolbar: true)
+      let faces = kg.spatialFaces()
+      var prof = SpatialProfile()
+      for _ in 0..<80 { prof.observe(key: "e", normalizedX: 0.20, normalizedY: 0.20) }
+      let baseG = SpatialDecoder.Grid(faces)!
+      let calG = SpatialDecoder.Grid(faces, profile: prof)!
+      let off = prof.offset(for: "e")
+      let eIdx = Int(UInt8(ascii: "e") - 97)
+      let eFace = faces["e"]!
+      expect(
+        abs((calG.midY[eIdx] - baseG.midY[eIdx]) - off.dy * Double(eFace.height)) < 0.001,
+        "innerLandscape calibration Y must scale by face height (\(eFace.height)), not rowPitch (\(kg.rowPitch))")
+
+      // OOV tech names must not be chopped by space-graze deletion.
+      for tech in ["proxmox and truenas", "use tailscale daily", "host kanidm here"] {
+        let out = decode(tech, points: centeredPoints(for: tech, in: boxes), online: true)
+        expect(out == tech, "OOV tech name must stay intact: '\(tech)' -> '\(out)'")
+      }
+
+      // Trailing-cap typo rescues crazy while preserving short mixed-case & all-caps tokens.
+      expect(
+        decode("prices went craY", points: centeredPoints(for: "prices went craY", in: boxes), online: true)
+          == "prices went crazy",
+        "Trailing-cap craY -> crazy failed")
+      for keepCase in ["IM iM", "check API and ZFS", "ask Maren and Soren"] {
+        let out = decode(keepCase, points: centeredPoints(for: keepCase, in: boxes), autoCap: false, online: true)
+        expect(out == keepCase, "Protected mixed/proper token broke: '\(keepCase)' -> '\(out)'")
+      }
+
+      // Ambiguous rare-word disambiguation: "ont" -> "not" vs "on" depends on context.
+      expect(
+        decode("it is ont going to work", points: centeredPoints(for: "it is ont going to work", in: boxes), online: true)
+          == "it is not going to work",
+        "ont -> not in negation context regressed")
+      expect(
+        decode("then start ont he", points: centeredPoints(for: "then start ont he", in: boxes), online: true)
+          == "then start on the",
+        "ont he -> on the failed")
+    }
+
     if failures > 0 { exit(1) }
-    print("AutocorrectAuditTests passed (all 10 sections)")
+    print("AutocorrectAuditTests passed (all 11 sections)")
   }
 }
