@@ -43,6 +43,7 @@ struct SpellingSearch {
   private(set) var edits = SpellingCandidates()
   private(set) var swaps = SpellingCandidates()
   private(set) var spatial = SpellingCandidates()
+  private(set) var firstKeyDeletes = SpellingCandidates()
 
   // One edit also admits non-neighbor substitutions and arbitrary
   // insertions. Use direct lookups before expanding the wider trie search.
@@ -201,6 +202,21 @@ struct SpellingSearch {
     if fallbackBudget == 0 {
       result.spatial = SpellingCandidates()
       result.swaps = SpellingCandidates()
+    }
+    // Allow first-key neighbor substitution + duplicate-letter deletion on len >= 5
+    // (e.g. "gourr" -> "hour"/"your") without disturbing the same-length spatial set.
+    if !third && input.count >= 5 {
+      for dup in 1..<input.count where input[dup] == input[dup - 1] {
+        var shorter = input
+        shorter.remove(at: dup)
+        let origFirst = shorter[0]
+        for alt: UInt8 in 97...122 where alt != origFirst && Words.neighbor(origFirst, alt) {
+          shorter[0] = alt
+          if let f = table.spellingFrequency(of: shorter), f >= 100 {
+            result.firstKeyDeletes.consider(String(decoding: shorter, as: UTF8.self), score: f)
+          }
+        }
+      }
     }
     return result
   }

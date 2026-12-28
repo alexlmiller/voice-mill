@@ -71,6 +71,29 @@ struct ExportVoiceMillTypingTraces: AppIntent {
   }
 }
 
+struct VoiceMillShortcuts: AppShortcutsProvider {
+  static var appShortcuts: [AppShortcut] {
+    AppShortcut(
+      intent: ExportVoiceMillTypingTraces(),
+      phrases: [
+        "Export typing traces from \(.applicationName)",
+        "Export \(.applicationName) typing traces",
+      ],
+      shortTitle: "Export Typing Traces",
+      systemImageName: "waveform.path.ecg"
+    )
+    AppShortcut(
+      intent: ExportVoiceMillFeedback(),
+      phrases: [
+        "Export feedback from \(.applicationName)",
+        "Export \(.applicationName) feedback",
+      ],
+      shortTitle: "Export Feedback",
+      systemImageName: "lock.doc"
+    )
+  }
+}
+
 #if DEBUG && targetEnvironment(simulator)
   extension ExportVoiceMillFeedback {
     @MainActor static func probe() async {

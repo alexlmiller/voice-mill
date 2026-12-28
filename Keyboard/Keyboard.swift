@@ -208,6 +208,10 @@ final class KeyboardViewController: UIInputViewController {
     private var commitRing = RecentCommitRing()
     private var pendingPostSpaceRetypeField: UUID?
     private var pendingPostSpaceRetypeAt: TimeInterval = 0
+    private var pendingUndoTimer: Timer?
+    private var pendingUndoContext: (
+      fieldID: UUID, isSecure: Bool, fieldKind: TypingFieldKind, calibrationActive: Bool
+    )?
   #endif
   private var currentBuildNumber: Int? {
     (Bundle.main.infoDictionary?["CFBundleVersion"] as? String).flatMap(Int.init)
@@ -236,10 +240,81 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
   #if VOICE_MILL_PERSONAL
+    private func clearPendingPostSpaceRetype() {
+      pendingPostSpaceRetypeField = nil
+      pendingPostSpaceRetypeAt = 0
+      commitRing.clearPendingRetype()
+    }
+    private func clearPendingUndoTimer() {
+      pendingUndoTimer?.invalidate()
+      pendingUndoTimer = nil
+      pendingUndoContext = nil
+    }
+    private func dropPendingUndo() {
+      clearPendingUndoTimer()
+      commitRing.dropPendingUndo()
+    }
+    private func finalizePendingUndoIfKept(sameFieldCheck: Bool) {
+      pendingUndoTimer?.invalidate()
+      pendingUndoTimer = nil
+      guard let ctx = pendingUndoContext else {
+        commitRing.dropPendingUndo()
+        return
+      }
+      pendingUndoContext = nil
+      let keptInField: Bool
+      if sameFieldCheck {
+        if field == ctx.fieldID, let expected = commitRing.pendingUndoOriginal {
+          let before = textDocumentProxy.documentContextBeforeInput ?? ""
+          keptInField = before.hasSuffix(expected)
+        } else {
+          keptInField = false
+        }
+      } else {
+        if field == ctx.fieldID, let expected = commitRing.pendingUndoOriginal {
+          let before = textDocumentProxy.documentContextBeforeInput ?? ""
+          keptInField = before.isEmpty || before.hasSuffix(expected)
+        } else {
+          keptInField = true
+        }
+      }
+      if let trace = commitRing.finalizePendingUndoIfKept(keptInField: keptInField) {
+        enqueuePersonalTrace(
+          trace, isSecure: ctx.isSecure, fieldKind: ctx.fieldKind,
+          calibrationActive: ctx.calibrationActive)
+      }
+    }
     private func clearCommitRing() {
+      finalizePendingUndoIfKept(sameFieldCheck: false)
       commitRing.clear()
       pendingPostSpaceRetypeField = nil
       pendingPostSpaceRetypeAt = 0
+    }
+    private func resolvePostSpaceRetype(
+      fieldID: UUID,
+      intendedWord: String,
+      left2Tokens: [String],
+      now: TimeInterval,
+      isSecure: Bool,
+      fieldKind: TypingFieldKind,
+      calibrationActive: Bool
+    ) {
+      guard pendingPostSpaceRetypeField == fieldID && now - pendingPostSpaceRetypeAt <= commitRing.ttl
+      else { return }
+      pendingPostSpaceRetypeField = nil
+      pendingPostSpaceRetypeAt = 0
+      let trace: TypingFailureTrace?
+      if commitRing.hasPendingLookaheadRetype(fieldID: fieldID, now: now) {
+        trace = commitRing.recordLookaheadRetype(
+          fieldID: fieldID, intendedWord: intendedWord, left2Tokens: left2Tokens, now: now)
+      } else {
+        trace = commitRing.recordPostSpaceRetype(
+          fieldID: fieldID, intendedWord: intendedWord, left2Tokens: left2Tokens, now: now)
+      }
+      if let trace {
+        enqueuePersonalTrace(
+          trace, isSecure: isSecure, fieldKind: fieldKind, calibrationActive: calibrationActive)
+      }
     }
     private func enqueuePersonalTrace(
       _ trace: TypingFailureTrace,
@@ -293,12 +368,16 @@ final class KeyboardViewController: UIInputViewController {
         var row = pendingTypingDeltas[layoutKey] ?? TypingStats()
         row.recordSwipeAltPick()
         pendingTypingDeltas[layoutKey] = row
+      case .inPlaceCommit, .revertedEdit, .contextReset:
+        layoutKey = ""
       }
-      pendingTypingEventCount += 1
-      if pendingTypingEventCount >= 20 {
-        flushTypingMetrics()
-      } else {
-        scheduleTypingMetricsFlush()
+      if !layoutKey.isEmpty {
+        pendingTypingEventCount += 1
+        if pendingTypingEventCount >= 20 {
+          flushTypingMetrics()
+        } else {
+          scheduleTypingMetricsFlush()
+        }
       }
     }
     // Phase 2: Failure-only encrypted typing traces (personal builds only).
@@ -315,14 +394,18 @@ final class KeyboardViewController: UIInputViewController {
       let now = ProcessInfo.processInfo.systemUptime
       switch event {
       case .wordCommit(let commit):
-        if pendingPostSpaceRetypeField == docID && now - pendingPostSpaceRetypeAt <= commitRing.ttl {
-          pendingPostSpaceRetypeField = nil
-          if let trace = commitRing.recordPostSpaceRetype(
-            fieldID: docID, intendedWord: commit.emittedWord, now: now)
+        if commitRing.hasPendingUndo {
+          clearPendingUndoTimer()
+          if let trace = commitRing.resolvePendingUndo(
+            fieldID: docID, finalWord: commit.emittedWord, delimiter: commit.delimiter, now: now)
           {
             enqueuePersonalTrace(
               trace, isSecure: isSecure, fieldKind: fieldKind, calibrationActive: calActive)
           }
+        } else {
+          resolvePostSpaceRetype(
+            fieldID: docID, intendedWord: commit.emittedWord, left2Tokens: commit.left2Tokens,
+            now: now, isSecure: isSecure, fieldKind: fieldKind, calibrationActive: calActive)
         }
         let resolvedLayout = commit.layout ?? typingLayout
         let snapshot = TypingCommitSnapshot(
@@ -334,7 +417,7 @@ final class KeyboardViewController: UIInputViewController {
           rawWord: commit.rawWord,
           emittedWord: commit.emittedWord,
           correctionKind: commit.correctionKind.telemetryKind,
-          delimiter: " ",
+          delimiter: commit.delimiter,
           rawPoints: commit.rawPoints.map { $0.map(TouchSample.init) },
           spacePoint: commit.spacePoint.map(TouchSample.init),
           left2Tokens: commit.left2Tokens,
@@ -345,22 +428,50 @@ final class KeyboardViewController: UIInputViewController {
           calibrationActive: calActive
         )
         commitRing.recordCommit(snapshot)
+      case .inPlaceCommit(let word, let delimiter, let left2Tokens, _):
+        if commitRing.hasPendingUndo {
+          clearPendingUndoTimer()
+          if let trace = commitRing.resolvePendingUndo(
+            fieldID: docID, finalWord: word, delimiter: delimiter, now: now)
+          {
+            enqueuePersonalTrace(
+              trace, isSecure: isSecure, fieldKind: fieldKind, calibrationActive: calActive)
+          }
+        } else {
+          resolvePostSpaceRetype(
+            fieldID: docID, intendedWord: word, left2Tokens: left2Tokens,
+            now: now, isSecure: isSecure, fieldKind: fieldKind, calibrationActive: calActive)
+        }
+      case .revertedEdit:
+        commitRing.notePendingUndoEdited(fieldID: docID, now: now)
+      case .contextReset:
+        clearPendingPostSpaceRetype()
+        finalizePendingUndoIfKept(sameFieldCheck: false)
       case .autocorrectUndo(let original, _, let source, _, _):
-        pendingPostSpaceRetypeField = nil
-        if let trace = commitRing.recordUndo(
-          viaChip: source == .barChip, fieldID: docID, intendedWord: original, now: now)
-        {
-          enqueuePersonalTrace(
-            trace, isSecure: isSecure, fieldKind: fieldKind, calibrationActive: calActive)
+        clearPendingPostSpaceRetype()
+        if source == .barChip {
+          clearPendingUndoTimer()
+          if let trace = commitRing.recordUndo(
+            viaChip: true, fieldID: docID, intendedWord: original, now: now)
+          {
+            enqueuePersonalTrace(
+              trace, isSecure: isSecure, fieldKind: fieldKind, calibrationActive: calActive)
+          }
+        } else if commitRing.beginDeferredUndo(fieldID: docID, original: original, now: now) {
+          pendingUndoContext = (docID, isSecure, fieldKind, calActive)
+          pendingUndoTimer?.invalidate()
+          pendingUndoTimer = after(commitRing.ttl) { $0.finalizePendingUndoIfKept(sameFieldCheck: true) }
         }
       case .postSpaceRetype(_, _, _):
+        dropPendingUndo()
         commitRing.noteBackspaceAfterCommit(fieldID: docID, now: now)
         pendingPostSpaceRetypeField = docID
         pendingPostSpaceRetypeAt = now
       case .barChipOverride(
         let typed, let chosen, let defaultSuggestion, _, let layout,
         let rawPoints, let left2Tokens, let boxes):
-        pendingPostSpaceRetypeField = nil
+        clearPendingPostSpaceRetype()
+        dropPendingUndo()
         let resolvedLayout = layout ?? typingLayout
         if let trace = commitRing.recordBarOverride(
           fieldID: docID,
@@ -525,6 +636,10 @@ final class KeyboardViewController: UIInputViewController {
     board.eraseWords = { [weak self] suffix in self?.erase(suffix) }
     board.onMove = { [weak self] by in
       guard let self, self.request == nil else { return }
+      #if VOICE_MILL_PERSONAL
+        self.clearPendingPostSpaceRetype()
+        self.finalizePendingUndoIfKept(sameFieldCheck: false)
+      #endif
       self.typing.clear()
       self.shortcut.clear()
       self.currentPractice?.invalidateSequence()
@@ -591,6 +706,9 @@ final class KeyboardViewController: UIInputViewController {
     watchdog?.invalidate()
     expiry?.invalidate()
     typingMetricsFlushTimer?.invalidate()
+    #if VOICE_MILL_PERSONAL
+      pendingUndoTimer?.invalidate()
+    #endif
   }
   private func receiveAudio(_ data: Data, _ hz: Double) {
     guard request != nil else { return }
@@ -1132,6 +1250,9 @@ final class KeyboardViewController: UIInputViewController {
     lastSyncKey = nil
     shortcut.clear()
     flushTypingMetrics()
+    #if VOICE_MILL_PERSONAL
+      finalizePendingUndoIfKept(sameFieldCheck: false)
+    #endif
     typing.flushSpatial()
     typing.clear()
     board.clearTouches()
@@ -1212,6 +1333,10 @@ final class KeyboardViewController: UIInputViewController {
     switch text {
     case "mic":
       guard !board.typingTest || request != nil else { return }
+      #if VOICE_MILL_PERSONAL
+        clearPendingPostSpaceRetype()
+        finalizePendingUndoIfKept(sameFieldCheck: false)
+      #endif
       shortcut.clear()
       typing.clear()
       if request != nil { stop() } else { start() }
@@ -1335,6 +1460,10 @@ final class KeyboardViewController: UIInputViewController {
       key, at: currentBoundary, before: before, after: after, now: now)
     if step == .period {
       currentPractice?.periodShortcut()
+      #if VOICE_MILL_PERSONAL
+        clearPendingPostSpaceRetype()
+        dropPendingUndo()
+      #endif
       typing.clear()
       edit("delete")
       edit(". ")
@@ -1342,6 +1471,10 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     if step == .undo {
+      #if VOICE_MILL_PERSONAL
+        clearPendingPostSpaceRetype()
+        dropPendingUndo()
+      #endif
       typing.clear()
       edit("delete")
       edit("delete")
@@ -1353,6 +1486,10 @@ final class KeyboardViewController: UIInputViewController {
       if p.smartQuotesType != .no { value = Conventions.quote(key, before: before) }
       if p.smartDashesType != .no && key == "-" && before.hasSuffix("-") && !before.hasSuffix("--")
       {
+        #if VOICE_MILL_PERSONAL
+          clearPendingPostSpaceRetype()
+          dropPendingUndo()
+        #endif
         typing.clear()
         edit("delete")
         edit("—")
@@ -1367,6 +1504,12 @@ final class KeyboardViewController: UIInputViewController {
     {
       edit(value)
     }
+    #if VOICE_MILL_PERSONAL
+      if value.count == 1, let ch = value.first, ch != " ", Conventions.commitsWord(ch) {
+        clearPendingPostSpaceRetype()
+        dropPendingUndo()
+      }
+    #endif
     if period && key == " " && Conventions.canEnd(before, after: after) {
       shortcut.rememberSpace(boundary(), at: now)
     }
@@ -1728,6 +1871,10 @@ final class KeyboardViewController: UIInputViewController {
   private func erase(_ suffix: String) {
     guard !suffix.isEmpty, request == nil else { return }
     currentPractice?.key("delete", time: ProcessInfo.processInfo.systemUptime)
+    #if VOICE_MILL_PERSONAL
+      clearPendingPostSpaceRetype()
+      dropPendingUndo()
+    #endif
     typing.clear()
     shortcut.clear()
     if window != nil {

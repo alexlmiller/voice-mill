@@ -42,6 +42,7 @@ final class Typing {
     let layout: TypingLayout?
     let correctionKind: CorrectionKind
     let left2Tokens: [String]
+    let delimiter: String
   }
 
   enum UndoSource: String, Sendable, Equatable {
@@ -54,6 +55,9 @@ final class Typing {
     case autocorrectUndo(
       original: String, corrected: String, source: UndoSource, split: Bool, layout: TypingLayout?)
     case postSpaceRetype(previousWord: String, deletedSpaces: Int, layout: TypingLayout?)
+    case inPlaceCommit(word: String, delimiter: String, left2Tokens: [String], layout: TypingLayout?)
+    case revertedEdit(layout: TypingLayout?)
+    case contextReset
     case midWordDelete(remainingLength: Int, layout: TypingLayout?)
     case barChipOverride(
       typed: String, chosen: String, defaultSuggestion: String?, index: Int, layout: TypingLayout?,
@@ -160,14 +164,17 @@ final class Typing {
   private enum Edit {
     case typed(Tail)
     case next(Tail)
+    case deletedSpace(Tail, String)
+    case retyping(Tail, String)
     case offeredPair(Tail)
     case corrected(Tail, String, String, split: Bool)
     case swiped(Tail, String, [String])
-    case reverted(Tail)
+    case reverted(Tail, String, edited: Bool)
 
     var tail: Tail {
       switch self {
-      case .typed(let tail), .next(let tail), .offeredPair(let tail), .reverted(let tail),
+      case .typed(let tail), .next(let tail), .deletedSpace(let tail, _),
+        .retyping(let tail, _), .offeredPair(let tail), .reverted(let tail, _, _),
         .corrected(let tail, _, _, _), .swiped(let tail, _, _):
         return tail
       }
@@ -574,6 +581,7 @@ final class Typing {
         return
       }
       clear()
+      onTypingEvent?(.contextReset)
     } else if last != nil {
       expectedLag = nil
     }
@@ -786,7 +794,7 @@ final class Typing {
       onTypingEvent(.wordCommit(WordCommit(
         rawWord: choices[0], emittedWord: choices[0], rawPoints: [], spacePoint: nil,
         boxes: spatialBoxes, layout: currentLayout, correctionKind: .swipe,
-        left2Tokens: SpatialDecoder.historyTokens(from: before[...]))))
+        left2Tokens: SpatialDecoder.historyTokens(from: before[...]), delimiter: "")))
     }
     return true
   }
@@ -856,14 +864,63 @@ final class Typing {
         }
         return false
       case .next(let span):
+        // T1: Only deleting the trailing space does not mean previousWord was wrong
+        // (user may be typing punctuation, newline, etc.). Wait until >= 1 character
+        // of previousWord is actually deleted.
         if matched(span) != nil, before.hasSuffix(" ") {
           let trimmed = before.dropLast()
           let prevWord = previousPending?.emittedWord
             ?? String(trimmed.split(whereSeparator: \.isWhitespace).last ?? "")
-          if !prevWord.isEmpty {
-            onTypingEvent?(.postSpaceRetype(
-              previousWord: prevWord, deletedSpaces: 1, layout: currentLayout))
+          if !prevWord.isEmpty, trimmed.hasSuffix(prevWord),
+            prevWord.last.map({ $0.isLetter || $0.isNumber || Conventions.isApostrophe($0) })
+              == true
+          {
+            let prior = String(trimmed.dropLast(prevWord.count))
+            remember(
+              .deletedSpace(
+                Tail(field: id, prior: prior, word: prevWord, after: after), prevWord))
+            expectedLag = ExpectedLag(
+              field: id, preBefore: before, preAfter: after, deletedCount: 1)
           }
+        }
+        return false
+      case .deletedSpace(let span, let previousWord):
+        guard let current = matched(span) else { return false }
+        onTypingEvent?(.postSpaceRetype(
+          previousWord: previousWord, deletedSpaces: 1, layout: currentLayout))
+        if current.count > 1 {
+          let prior = String(before.dropLast(current.count))
+          remember(
+            .retyping(
+              Tail(field: id, prior: prior, word: String(current.dropLast()), after: after),
+              previousWord))
+          expectedLag = ExpectedLag(
+            field: id, preBefore: before, preAfter: after, deletedCount: 1)
+        }
+        return false
+      case .retyping(let span, let previousWord):
+        guard let current = matched(span) else { return false }
+        if current.count > 1 {
+          let prior = String(before.dropLast(current.count))
+          remember(
+            .retyping(
+              Tail(field: id, prior: prior, word: String(current.dropLast()), after: after),
+              previousWord))
+          expectedLag = ExpectedLag(
+            field: id, preBefore: before, preAfter: after, deletedCount: 1)
+        }
+        return false
+      case .reverted(let span, let original, _):
+        guard let current = matched(span) else { return false }
+        onTypingEvent?(.revertedEdit(layout: currentLayout))
+        if current.count > 1 {
+          let prior = String(before.dropLast(current.count))
+          remember(
+            .reverted(
+              Tail(field: id, prior: prior, word: String(current.dropLast()), after: after),
+              original, edited: true))
+          expectedLag = ExpectedLag(
+            field: id, preBefore: before, preAfter: after, deletedCount: 1)
         }
         return false
       case .corrected(let span, let original, let delimiter, let split):
@@ -876,7 +933,8 @@ final class Typing {
         remember(
           .reverted(
             Tail(
-              field: id, prior: String(before.dropLast(typed.count)), word: original, after: after))
+              field: id, prior: String(before.dropLast(typed.count)), word: original, after: after),
+            original, edited: false)
         )
         expectedLag = ExpectedLag(
           field: id, preBefore: before, preAfter: after, deletedCount: deleted)
@@ -913,6 +971,29 @@ final class Typing {
     if key.count == 1, let first = key.first,
       (first.isASCII && (first.isLetter || first.isNumber)) || Conventions.isApostrophe(first)
     {
+      // T2 & T3: Track partial in-place edits after post-space backspace or autocorrect undo
+      // so the repaired word is captured on delimiter instead of stealing the next word.
+      if case .retyping(let span, let previousWord) = previous, let current = matched(span),
+        current.count < 24
+      {
+        let left = String(before.dropLast(current.count))
+        remember(
+          .retyping(
+            Tail(field: id, prior: left, word: current + key, after: after), previousWord))
+        expectedLag = ExpectedLag(field: id, preBefore: before, preAfter: after)
+        return false
+      }
+      if case .reverted(let span, let original, _) = previous, let current = matched(span),
+        current.count < 24
+      {
+        let left = String(before.dropLast(current.count))
+        onTypingEvent?(.revertedEdit(layout: currentLayout))
+        remember(
+          .reverted(
+            Tail(field: id, prior: left, word: current + key, after: after), original, edited: true))
+        expectedLag = ExpectedLag(field: id, preBefore: before, preAfter: after)
+        return false
+      }
       let isApos = Conventions.isApostrophe(first)
       let value: String
       let left: String
@@ -965,6 +1046,30 @@ final class Typing {
     guard key.count == 1, let delimiter = key.first, Conventions.commitsWord(delimiter) else {
       return false
     }
+    if case .retyping(let span, _) = previous, let current = matched(span), !current.isEmpty {
+      let prior = before.dropLast(current.count)
+      onTypingEvent?(.inPlaceCommit(
+        word: current, delimiter: key,
+        left2Tokens: SpatialDecoder.historyTokens(from: prior), layout: currentLayout))
+      if key == " " {
+        let cursor = Tail(field: id, prior: before + " ", word: "", after: after)
+        remember(.next(cursor), next(current, p))
+        expectedLag = ExpectedLag(field: id, preBefore: before, preAfter: after)
+      }
+      return false
+    }
+    if case .reverted(let span, _, _) = previous, let current = matched(span), !current.isEmpty {
+      let prior = before.dropLast(current.count)
+      onTypingEvent?(.inPlaceCommit(
+        word: current, delimiter: key,
+        left2Tokens: SpatialDecoder.historyTokens(from: prior), layout: currentLayout))
+      if key == " " {
+        let cursor = Tail(field: id, prior: before + " ", word: "", after: after)
+        remember(.next(cursor), next(current, p))
+        expectedLag = ExpectedLag(field: id, preBefore: before, preAfter: after)
+      }
+      return false
+    }
     guard case .typed(let span) = previous, var typed = matched(span) else { return false }
     let shortcut = shortcuts[typed.lowercased()]
     guard enabled || shortcut != nil else { return false }
@@ -981,13 +1086,13 @@ final class Typing {
     let spacePoint: CGPoint? = key == " " ? point : nil
     func emitCommit(
       raw: String, emitted: String, kind: CorrectionKind, leftTokens: [String],
-      points: [CGPoint?] = previousPoints
+      points: [CGPoint?] = previousPoints, space: CGPoint? = spacePoint
     ) {
       guard let onTypingEvent else { return }
       onTypingEvent(.wordCommit(WordCommit(
-        rawWord: raw, emittedWord: emitted, rawPoints: points, spacePoint: spacePoint,
+        rawWord: raw, emittedWord: emitted, rawPoints: points, spacePoint: space,
         boxes: spatialBoxes, layout: currentLayout, correctionKind: kind,
-        left2Tokens: leftTokens)))
+        left2Tokens: leftTokens, delimiter: key)))
     }
     let proposed: String
     var previousWord = false
@@ -1149,6 +1254,7 @@ final class Typing {
         }
 
       if let fix = spatialOutcome.replacement {
+        let originalTyped = typed
         if let replaceSpan = spatialOutcome.replaceSpan { typed = replaceSpan }
         proposed = fix
         previousWord = spatialOutcome.prevWord
@@ -1159,9 +1265,30 @@ final class Typing {
         let split = onCorrection != nil && shortcut == nil && !typed.contains(" ")
           && replacement.contains(" ")
         onCorrection?(.applied(split: split, previousWord: previousWord))
+        // T4: Preserve full two-word rawPoints + inter-word spacePoint on lookahead & merge.
+        let commitRaw: String
+        let commitPoints: [CGPoint?]
+        let commitSpacePoint: CGPoint?
+        if (spatialOutcome.kind == .lookahead || spatialOutcome.kind == .merge),
+          let pending = previousPending
+        {
+          commitRaw = pending.rawWord + " " + originalTyped
+          let p1 =
+            pending.rawPoints.count == pending.rawWord.count
+            ? pending.rawPoints : Array(repeating: nil, count: pending.rawWord.count)
+          let p2 =
+            previousPoints.count == originalTyped.count
+            ? previousPoints : Array(repeating: nil, count: originalTyped.count)
+          commitPoints = p1 + [pending.spacePoint] + p2
+          commitSpacePoint = pending.spacePoint
+        } else {
+          commitRaw = typed
+          commitPoints = previousPoints
+          commitSpacePoint = spacePoint
+        }
         emitCommit(
-          raw: typed, emitted: replacement, kind: spatialOutcome.kind,
-          leftTokens: spatialOutcome.commitHistory)
+          raw: commitRaw, emitted: replacement, kind: spatialOutcome.kind,
+          leftTokens: spatialOutcome.commitHistory, points: commitPoints, space: commitSpacePoint)
         let deleted = replace(typed, replacement + key, p)
         let following = key == " " ? Array(next(replacement, p).prefix(2)) : []
         let carry: Carry = carriedMerge != nil ? .spatialReview(replacement.count) : .none
@@ -1188,6 +1315,10 @@ final class Typing {
             carry: .spatialReview(typed.count))
           remember(.next(cursor), next(typed, p))
           pendingSpatial = nextPending
+          expectedLag = ExpectedLag(field: id, preBefore: before, preAfter: after)
+        } else if key == " " {
+          let cursor = Tail(field: id, prior: before + " ", word: "", after: after)
+          remember(.next(cursor), next(typed, p))
           expectedLag = ExpectedLag(field: id, preBefore: before, preAfter: after)
         }
         return false
