@@ -6,6 +6,8 @@ Follow [Mac setup](README.md#setup-macos). Explain the large speech and formatte
 
 ## Development
 
+Read the [product requirements](docs/PRD.md) and [design](docs/DESIGN.md) before changing behavior.
+
 - Keep tracked files free of personal data, identifiers, signing profiles and report keys. Run `make privacy-check`. Keep local overrides under ignored `.local/`.
 - After adding or removing Swift files, run `python3 Tools/project.py` with neutral defaults.
 - Run `make model format-model mac-format-model` before `make check` for privacy, context, unit tests, model hashes, plist validation and both builds. Use `make spatial-test shadow-test` for quick decoder checks and `make decoder-lab-test format-lab-verify` for benchmarks. `make cleanup` retains models and rollback packages.
