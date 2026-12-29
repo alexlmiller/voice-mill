@@ -2,6 +2,8 @@
 
 Dictate in US English on iPhone or Mac. Speech recognition and formatting run on your device after the models download. [How Voice Mill handles your data](PRIVACY.md)
 
+<img src="docs/dictation.png" width="390" alt="Voice Mill on Mac showing a six-second hands-free recording and a sample grocery reminder in the live transcript">
+
 ## Setup (iOS)
 
 1. On iOS 26 or later, join the [TestFlight beta](https://testflight.apple.com/join/tsF3b3DD). Open Voice Mill, wait for Fluid Speech Mini to download (about 235 MB) and tap **Allow microphone**.
