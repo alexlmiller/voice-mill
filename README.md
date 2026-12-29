@@ -6,6 +6,14 @@ US English iPhone keyboard (iOS 26+) and native macOS voice-writing app (macOS 2
 - **Offline & private:** All typing, calibration, speech recognition, and formatting run on device. On iOS, speech models download once over HTTPS from Voice Mill's Cloudflare R2 CDN (with pinned Hugging Face fallback, SHA-256 verified) into the shared App Group container so app updates stay small (~28 MB). See [PRIVACY.md](PRIVACY.md).
 - **Requirements:** iOS 26+ (~28 MB app download + ~235 MB one-time Fluid Speech Mini download, optional Fluid Speech Pro 558 MB or Nemotron 553 MB downloads, and **Allow Full Access**) or macOS 26+ (self-contained Mac app with **Microphone** + **Accessibility**).
 
+## Try it with an agent
+
+```text
+Read AGENTS.md in https://github.com/alexlmiller/voice-mill first.
+Help me try Voice Mill on macOS from a local build and show me the onboarding steps.
+Explain model downloads first and ask before installing anything or granting permissions.
+```
+
 ## Setup (iOS)
 
 1. Open Voice Mill — it downloads the Fluid Speech Mini model automatically — and tap **Allow microphone**.
@@ -27,12 +35,11 @@ Configure per-app formatting **Styles**, **Dictionary**, **Snippets**, and local
 Requires Xcode 27.3+, Python 3.10+, and Node.
 
 ```sh
-make format-model          # Fetch and verify iOS formatting lab model
-make mac-format-model      # Fetch and verify macOS static Edge-Punct-Casing runtimes
+make model format-model mac-format-model  # Download and verify speech and formatting models
 make check                 # Run privacy check, unit tests (iOS + Mac), and iOS + Mac builds
-make model package-models  # Fetch & package speech model .aar release archives (also used by Mac app)
-make mac-test mac-install  # Run Mac core unit tests and install /Applications/Voice Mill.app
 ```
+
+For release archives, run `make package-models`.
 
 For signed device, Mac, or TestFlight builds, put local signing overrides in gitignored `.local/release.xcconfig` (`VOICEMILL_BASE_ID`, `DEVELOPMENT_TEAM`, `VOICEMILL_MODEL_BASE_URL` using `https:/$()/...` so `//` isn't treated as a comment, and optional `VOICEMILL_PROFILE_{APP,KEYBOARD,SPEECH}`). Never commit signing files, keys, or personal data (`make privacy-check` enforces this).
 
