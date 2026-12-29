@@ -1,23 +1,17 @@
-# Working on Voice Mill
+# Voice Mill
 
 ## Set up and run
 
-On macOS 26+ with Xcode 27.3+, Python 3.10+ and Node, run `make model mac-format-model` for the large model downloads, then `make mac-run` to open the build without installing it. On a fresh profile, check that onboarding appears. On an existing profile, look for **Re-run Onboarding** in Settings. Stop before granting Microphone or Accessibility access unless approved. Choose **Quit Voice Mill** to exit. For changes, follow the [full build steps](README.md#build) before running `make check`.
+Follow [Mac setup](README.md#setup-macos). Explain the large speech and formatter downloads first. Use `make mac-run` for a local build. Verify onboarding appears, or find **Re-run Onboarding** in Settings. Choose **Quit Voice Mill** to exit. Ask before installing, replacing an existing app or granting Microphone or Accessibility.
 
 ## Development
 
-Single-repository setup for Voice Mill (MIT). Keep all tracked files neutral and free of personal data.
+- Keep tracked files free of personal data, identifiers, signing profiles and report keys. Run `make privacy-check`. Keep local overrides under ignored `.local/`.
+- After adding or removing Swift files, run `python3 Tools/project.py` with neutral defaults.
+- Run `make model format-model mac-format-model` before `make check` for privacy, context, unit tests, model hashes, plist validation and both builds. Use `make spatial-test shadow-test` for quick decoder checks and `make decoder-lab-test format-lab-verify` for benchmarks. `make cleanup` retains models and rollback packages.
 
-## Boundaries
+## Release
 
-- Never commit personal names, bundle IDs, team IDs, provisioning profiles, device UDIDs, App Store Connect IDs, or report keys (`make privacy-check` and `.git/hooks/pre-commit` enforce this).
-- Local signing and release overrides live in gitignored `.local/` (`local.mk`, `release.xcconfig`, `personal.xcconfig`, `Export-*.plist`, `config.json`, `privacy.json`).
-- Build TestFlight releases with `make archive` (never `make personal-archive`) and verify with `make testflight-export` (`Tools/testflight.py`) before uploading.
+For signed device, Mac, or TestFlight builds, put local signing overrides in gitignored `.local/release.xcconfig` (`VOICEMILL_BASE_ID`, `DEVELOPMENT_TEAM`, `VOICEMILL_MODEL_BASE_URL` using `https:/$()/...` so `//` isn't treated as a comment, and optional `VOICEMILL_PROFILE_{APP,KEYBOARD,SPEECH}`).
 
-## Commands
-
-- `make check` — privacy check, context model check, unit tests, model SHA-256 checks, `plutil -lint`, and iOS simulator and Mac builds.
-- `make spatial-test` / `make shadow-test` — fast decoder tests.
-- `make decoder-lab-test` / `make format-lab-verify` — pinned benchmark harnesses.
-- Run `python3 Tools/project.py` after adding or removing Swift source files (keep defaults neutral).
-- Run `make cleanup` to prune disposable `.build/` caches while retaining rollback packages and models.
+Run `make package-models` for release archives. For TestFlight use `make archive`, never `make personal-archive`. Verify with `make testflight-export` before any approved upload.
