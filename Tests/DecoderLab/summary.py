@@ -38,7 +38,7 @@ def main():
             item["low_pp"], item["high_pp"] = item.pop("delta_ci") or ("", "")
             item["cer_percent"] = round(100*item["errors"]/item["units"], 4)
             writer.writerow(item)
-    print("Aggregate comparison in .build/decoder-33/results.csv")
+    print("Aggregate comparison in", Path("results.csv").resolve())
 
 
 def verify(extras):

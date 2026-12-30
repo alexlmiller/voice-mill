@@ -1,4 +1,4 @@
-"""Build offline inputs. Caller runs inside .build/decoder-33 after reference.sh."""
+"""Build offline inputs. Caller runs inside the scratch decoder-33 directory after reference.sh."""
 import argparse
 import csv
 import hashlib

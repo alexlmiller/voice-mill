@@ -10,7 +10,8 @@ Read the [product requirements](docs/PRD.md) and [design](docs/DESIGN.md) before
 
 - Keep tracked files free of personal data, identifiers, signing profiles and report keys. Run `make privacy-check`. Keep local overrides under ignored `.local/`.
 - After adding or removing Swift files, run `python3 Tools/project.py` with neutral defaults.
-- Run `make model format-model mac-format-model` before `make check` for privacy, context, unit tests, model hashes, plist validation and both builds. Use `make spatial-test shadow-test` for quick decoder checks and `make decoder-lab-test format-lab-verify` for benchmarks. `make cleanup` retains models and rollback packages.
+- New model downloads use [per-checkout storage](Tools/model_storage.py) beside external scratch when available. Existing directories stay put. Reuse shared model links for checks only.
+- Run `make model format-model mac-format-model` before `make check` for privacy, context, unit tests, model hashes, plist validation and both builds. Use `make spatial-test shadow-test` for quick decoder checks and `make decoder-lab-test format-lab-verify` for benchmarks. After stopping the local app and builds, run `make cleanup-storage` to discard this checkout’s scratch, including lab downloads. Keep release archives and models separate.
 
 ## Release
 

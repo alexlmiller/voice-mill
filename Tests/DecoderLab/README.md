@@ -12,7 +12,7 @@ make decoder-lab-verify
 
 Only [fetch](fetch.sh) needs the network. It downloads public typing data, including Google Tap Typing (CC BY 4.0), Noisy Typing, mobile email and York phrases. To include SymSpellSwift and BERT-Tiny, add `EXTRAS=1` to all three commands. These optional tests require uv, Python 3.12 and about 2 GB of scratch space.
 
-Verification compares `.build/decoder-33/results.csv` with the [reference results](results.csv). Keep individual traces and downloads out of commits.
+Verification compares the checkout’s scratch file `decoder-33/results.csv` with the [reference results](results.csv). Keep individual traces and downloads out of commits.
 
 ## Interpret the results
 

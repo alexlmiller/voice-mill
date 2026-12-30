@@ -2,6 +2,7 @@
 # Pinned static XCFrameworks from the sherpa-onnx 2.0.4 and onnxruntime-libs
 # 1.28.2 Package.swift manifests. No network calls at runtime.
 set -euo pipefail
+python3 -B Tools/model_storage.py formatter
 mkdir -p .build/formatter
 cd .build/formatter
 fetch() {

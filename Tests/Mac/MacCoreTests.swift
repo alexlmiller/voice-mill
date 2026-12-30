@@ -197,10 +197,10 @@ func runSpokenCommandsAndSpanProtectorTests() {
 }
 
 func runFormattingPipelineTests() async {
-  // Load real bundled context_model.bin from .build/English/context_model.bin
-  let contextURL = URL(fileURLWithPath: ".build/English/context_model.bin")
+  let contextURL = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+    .appendingPathComponent("English/context_model.bin")
   let context = (try? Data(contentsOf: contextURL)).flatMap { EnglishContext(data: $0) }
-  expect(context != nil, "expected .build/English/context_model.bin to load")
+  expect(context != nil, "expected English/context_model.bin to load")
 
   // 1. Stage 2 EdgeBoundaryPass repairs pause false period even with URLs & numbers nearby!
   let falseStopInput = "Check https://example.com/pr/42 because they had the other. Things we needed on the shelf."
