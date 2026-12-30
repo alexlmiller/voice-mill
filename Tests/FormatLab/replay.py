@@ -8,7 +8,8 @@ import wave
 from pathlib import Path
 
 LAB = Path(__file__).resolve().parent
-ROOT = Path(".build/format-37")
+STORAGE = LAB.parents[1] / "scripts/apple-storage.py"
+ROOT = Path(subprocess.check_output([sys.executable, STORAGE, "root"], text=True).rstrip("\n")) / "format-37"
 
 
 def messages(filename="messages.txt"):

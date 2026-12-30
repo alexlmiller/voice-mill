@@ -41,7 +41,8 @@ def verify(ipa, cfg, *, internal=False):
         b"format-probe",
     ])
 
-    with tempfile.TemporaryDirectory(dir=ROOT / ".build") as tmp:
+    scratch = subprocess.check_output([sys.executable, ROOT / "scripts/apple-storage.py", "root"], text=True).rstrip("\n")
+    with tempfile.TemporaryDirectory(dir=scratch) as tmp:
         with zipfile.ZipFile(ipa) as archive:
             for name in archive.namelist():
                 check(
@@ -131,6 +132,7 @@ def main():
         verify(Path(args.ipa), cfg, internal=False)
         return
 
+    subprocess.run([sys.executable, ROOT / "scripts/apple-storage.py", "check"], check=True)
     export_plist = ROOT / cfg["testflight_export_plist"]
     options = plistlib.loads(export_plist.read_bytes())
     check(options["method"] == "app-store-connect" and options["destination"] == "export",

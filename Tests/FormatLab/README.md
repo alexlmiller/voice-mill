@@ -37,7 +37,7 @@ make format-lab APPLE=1     # omit APPLE=1 to skip the system model
 
 `FORMAT_MODEL=/path/to/parakeet` overrides the primary checkout’s `.build/models/parakeet`. The fetch step installs binary wheels in an isolated environment and verifies the download hashes in [fetch.sh](fetch.sh). Allow about 2 GiB of free space in addition to the existing recognition model. Inference uses local files. No microphone, dictation history, device preferences or network service is needed.
 
-Inspect `.build/format-37/full/scores.csv` and per-method JSONL there before retaining a new aggregate snapshot. Never commit the scratch directory. Once finished, remove only `.build/format-37`, including synthesized audio, model responses, the environment and downloads.
+Inspect `format-37/full/scores.csv` under the directory printed by `python3 scripts/apple-storage.py root` and per-method JSONL there before retaining a new aggregate snapshot. Never commit the scratch directory. Once finished, remove only that `format-37` directory, including synthesized audio, model responses, the environment and downloads.
 
 ## Protocol
 

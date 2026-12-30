@@ -3,6 +3,7 @@
 # 1.28.2 releases, plus Edge-Punct-Casing. No network calls at runtime.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+python3 -B "$ROOT/Tools/model_storage.py" formatter-macos
 mkdir -p "$ROOT/.build/formatter-macos"
 cd "$ROOT/.build/formatter-macos"
 

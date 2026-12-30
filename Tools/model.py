@@ -13,6 +13,9 @@ parser.add_argument("--nemotron", action="store_true")
 parser.add_argument("--fluid", action="store_true")
 parser.add_argument("--fluid-mini", action="store_true")
 args = parser.parse_args()
+if args.fetch and not args.ipa:
+    from model_storage import prepare
+    prepare("models")
 manifest = json.loads(Path("Tools/model.json").read_text())
 base = Path(".build/models/parakeet")
 source = "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/" + manifest["revision"]

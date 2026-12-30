@@ -1,8 +1,9 @@
 #!/bin/bash
 # Optional network step. The benchmark itself works offline.
 set -euo pipefail
-mkdir -p .build/decoder-33/data
-cd .build/decoder-33
+scratch="$(python3 scripts/apple-storage.py root)"
+mkdir -p "$scratch/decoder-33/data"
+cd "$scratch/decoder-33"
 download() {
   if [[ ! -f "$2" ]]; then
     curl -fsSL --max-time 180 --max-filesize 35000000 "$1" -o "$2.partial"

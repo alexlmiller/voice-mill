@@ -1,8 +1,9 @@
 #!/bin/bash
 # Build from immutable sources, even after the working keyboard evolves.
 set -euo pipefail
+scratch="$(python3 scripts/apple-storage.py root)"
 lab="$PWD/Tests/DecoderLab"
-root="$PWD/.build/decoder-33"
+root="$scratch/decoder-33"
 mkdir -p "$root" "$root/English"
 # No Git history is required. The four changed sources come from build 33.
 mkdir -p "$root/Keyboard" "$root/Shared" "$root/Vendor" "$root/Tests"

@@ -6,7 +6,15 @@ CORRECTION = Shared/Correction.swift Shared/SpokenNumbers.swift
 RELEASE_XCCONFIG = $(if $(wildcard .local/release.xcconfig),-xcconfig .local/release.xcconfig,)
 EXPORT_PLIST ?= $(if $(wildcard .local/Export-TestFlight.plist),.local/Export-TestFlight.plist,Tools/Export.plist)
 DUO_EXPORT_PLIST ?= .local/Export-Duo.plist
-DERIVED_DATA ?= $(if $(and $(DEV_BUILD_ROOT),$(wildcard $(DEV_BUILD_ROOT)/.)),$(DEV_BUILD_ROOT)/voice-mill/dd,.build/dd)
+# Resolve on first use only. Cleanup and documentation checks need no build directory.
+resolve_storage = $(shell path="$$(python3 scripts/apple-storage.py root)" && echo "$$path")
+STORAGE = $(if $(storage_path),,$(eval storage_path := $$(resolve_storage)))$(or $(storage_path),$(error Cannot locate build storage))
+.DEFAULT_GOAL := sim
+ifdef DERIVED_DATA
+sim fixture archive personal-archive mac-build mac-release mac-archive: | storage-check
+else
+DERIVED_DATA = $(STORAGE)/dd
+endif
 BUILD = xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMill -jobs 5 -derivedDataPath "$(DERIVED_DATA)"
 .PHONY: sim archive personal-archive export duo-export testflight-export test privacy-check
 sim:
@@ -28,19 +36,19 @@ testflight-export:
 privacy-check:
 	python3 -B Tools/check-privacy.py
 test: report-test telemetry-test
-	mkdir -p .build
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Tests/main.swift -o .build/check
-	.build/check
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Tests/ConventionTests.swift -o .build/conventions
-	.build/conventions
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/InlineDraft.swift Tests/DraftTests.swift -o .build/drafts
-	.build/drafts
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/ModelStore.swift App/ModelInstaller.swift Tests/ModelStoreTests.swift -o .build/model-store-tests
-	.build/model-store-tests
-	swiftc -O -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Contract.swift Shared/SpeechLink.swift Shared/ModelStore.swift Speech/Channel.swift Speech/Nemotron.swift Speech/QuietWindows.swift Vendor/Parakeet/*.swift Vendor/Nemotron/*.swift Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Tests/LifecycleTests.swift -o .build/lifecycle-tests
-	.build/lifecycle-tests
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Tests/main.swift -o "$(STORAGE)/check"
+	"$(STORAGE)/check"
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Tests/ConventionTests.swift -o "$(STORAGE)/conventions"
+	"$(STORAGE)/conventions"
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/InlineDraft.swift Tests/DraftTests.swift -o "$(STORAGE)/drafts"
+	"$(STORAGE)/drafts"
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/ModelStore.swift App/ModelInstaller.swift Tests/ModelStoreTests.swift -o "$(STORAGE)/model-store-tests"
+	"$(STORAGE)/model-store-tests"
+	swiftc -O -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Contract.swift Shared/SpeechLink.swift Shared/ModelStore.swift Speech/Channel.swift Speech/Nemotron.swift Speech/QuietWindows.swift Vendor/Parakeet/*.swift Vendor/Nemotron/*.swift Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Tests/LifecycleTests.swift -o "$(STORAGE)/lifecycle-tests"
+	"$(STORAGE)/lifecycle-tests"
 	node Tests/capture.mjs
 	python3 -B Tests/cleanup_test.py
+	python3 -B Tests/model_storage_test.py
 
 .PHONY: check cleanup model package-models fixture
 model:
@@ -63,7 +71,16 @@ check: privacy-check check-context test input-test format-test mac-test
 	$(MAKE) mac-build
 fixture:
 	$(BUILD) -configuration Debug -destination '$(SIM_DEST)' SWIFT_ACTIVE_COMPILATION_CONDITIONS="DEBUG VOICE_MILL_FIXTURE $(EXTRA_TEST_FLAG)" build
-cleanup:
+.PHONY: cleanup-storage storage-check
+cleanup-storage:
+	python3 scripts/apple-storage.py clean
+
+storage-check:
+	python3 scripts/apple-storage.py check
+
+model format-model mac-format-model package-models export duo-export: | storage-check
+
+cleanup: cleanup-storage
 	python3 Tools/cleanup.py --apply
 
 .PHONY: format-test format-model mac-format-model mac-test mac-build mac-release mac-run mac-install mac-archive
@@ -74,9 +91,8 @@ format-model:
 mac-format-model:
 	bash Tools/format-model-mac.sh
 mac-test: context-assets mac-audit-test
-	mkdir -p .build
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Shared/Formatting/*.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Engine/IncrementalSegmenter.swift Mac/Storage/MacPreferences.swift Mac/Storage/TranscriptHistory.swift Tests/Mac/MacCoreTests.swift -o .build/mac-tests
-	.build/mac-tests
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Shared/Formatting/*.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Engine/IncrementalSegmenter.swift Mac/Storage/MacPreferences.swift Mac/Storage/TranscriptHistory.swift Tests/Mac/MacCoreTests.swift -o "$(STORAGE)/mac-tests"
+	"$(STORAGE)/mac-tests"
 mac-build:
 	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath "$(DERIVED_DATA)" -configuration Debug -destination 'platform=macOS' CODE_SIGN_IDENTITY='-' CODE_SIGNING_REQUIRED=NO build
 mac-release:
@@ -92,95 +108,95 @@ mac-install: mac-release
 mac-archive:
 	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath "$(DERIVED_DATA)" $(RELEASE_XCCONFIG) -configuration Release -destination 'platform=macOS' -archivePath .build/VoiceMillMac.xcarchive archive
 format-test:
-	mkdir -p .build
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Tests/FormatTrialTests.swift -o .build/format-tests
-	.build/format-tests
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Tests/FormatTrialTests.swift -o "$(STORAGE)/format-tests"
+	"$(STORAGE)/format-tests"
 
 .PHONY: input-test
 input-test:
-	mkdir -p .build
-	swiftc -module-cache-path .build/mac-cache Keyboard/TapOrder.swift Tests/TapTests.swift -o .build/taps
-	.build/taps
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/KeyGrid.swift Tests/KeyGridTests.swift Tests/PracticeTests.swift -o .build/practice
-	.build/practice
-	swiftc -module-cache-path .build/mac-cache Shared/VoiceBuffer.swift Tests/VoiceTests.swift -o .build/voice-tests
-	.build/voice-tests
-	swiftc -O -whole-module-optimization -module-cache-path .build/mac-cache Vendor/Parakeet/*.swift Speech/QuietWindows.swift Tests/ModelInputTests.swift -o .build/model-input
-	.build/model-input
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/ModelStore.swift Shared/VoiceBuffer.swift Shared/LivePreview.swift Shared/Client.swift -D FORMAT_CONTEXT_ONLY Keyboard/EnglishContext.swift Shared/FormatTrial.swift App/EngineTrial.swift App/ComparisonReport.swift App/FormattingExperiment.swift Tests/RoutingTests.swift -o .build/routing-tests
-	.build/routing-tests
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" Keyboard/TapOrder.swift Tests/TapTests.swift -o "$(STORAGE)/taps"
+	"$(STORAGE)/taps"
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/KeyGrid.swift Tests/KeyGridTests.swift Tests/PracticeTests.swift -o "$(STORAGE)/practice"
+	"$(STORAGE)/practice"
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" Shared/VoiceBuffer.swift Tests/VoiceTests.swift -o "$(STORAGE)/voice-tests"
+	"$(STORAGE)/voice-tests"
+	swiftc -O -whole-module-optimization -module-cache-path "$(STORAGE)/mac-cache" Vendor/Parakeet/*.swift Speech/QuietWindows.swift Tests/ModelInputTests.swift -o "$(STORAGE)/model-input"
+	"$(STORAGE)/model-input"
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/ModelStore.swift Shared/VoiceBuffer.swift Shared/LivePreview.swift Shared/Client.swift -D FORMAT_CONTEXT_ONLY Keyboard/EnglishContext.swift Shared/FormatTrial.swift App/EngineTrial.swift App/ComparisonReport.swift App/FormattingExperiment.swift Tests/RoutingTests.swift -o "$(STORAGE)/routing-tests"
+	"$(STORAGE)/routing-tests"
 	$(MAKE) shadow-test
 	$(MAKE) spatial-test
 	$(MAKE) autocorrect-audit-test
-	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Tests/WordTests.swift -o .build/words
-	.build/words
+	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Tests/WordTests.swift -o "$(STORAGE)/words"
+	"$(STORAGE)/words"
 	$(MAKE) context-slips
 
 .PHONY: context-slips
 context-slips: context-assets
-	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Tests/ContextSlips.swift -o .build/context-slips
-	.build/context-slips
-	.build/context-slips --alternate
+	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Tests/ContextSlips.swift -o "$(STORAGE)/context-slips"
+	"$(STORAGE)/context-slips"
+	"$(STORAGE)/context-slips" --alternate
 
 .PHONY: shadow-test spatial-test shadow-parity context-assets
 context-assets:
-	mkdir -p .build/English
-	cp Keyboard/English/context_model.bin Keyboard/English/word_followers.txt Keyboard/English/strong_endings.txt Keyboard/English/frequent_pairs.txt Keyboard/English/phrase_starts.txt Keyboard/English/emoji_predictions.txt .build/English/
+	mkdir -p "$(STORAGE)/English"
+	cp Keyboard/English/context_model.bin Keyboard/English/word_followers.txt Keyboard/English/strong_endings.txt Keyboard/English/frequent_pairs.txt Keyboard/English/phrase_starts.txt Keyboard/English/emoji_predictions.txt "$(STORAGE)/English/"
 
 shadow-test: context-assets
-	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/KeyGrid.swift Keyboard/ShadowDecoder.swift Tests/ShadowTests.swift -o .build/shadow
-	.build/shadow
+	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/KeyGrid.swift Keyboard/ShadowDecoder.swift Tests/ShadowTests.swift -o "$(STORAGE)/shadow"
+	"$(STORAGE)/shadow"
 
 spatial-test: context-assets
-	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Keyboard/TapOrder.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/ShadowDecoder.swift Keyboard/SpatialDecoder.swift Tests/SpatialTests.swift -o .build/spatial
-	.build/spatial
+	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Keyboard/TapOrder.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/ShadowDecoder.swift Keyboard/SpatialDecoder.swift Tests/SpatialTests.swift -o "$(STORAGE)/spatial"
+	"$(STORAGE)/spatial"
 
 shadow-parity: shadow-test decoder-lab-test
-	cd .build/decoder-33 && python3 -B ../../Tests/DecoderLab/shadow_parity.py
+	cd "$(STORAGE)/decoder-33" && python3 -B "$(CURDIR)/Tests/DecoderLab/shadow_parity.py"
 
 .PHONY: report-test telemetry-test autocorrect-audit-test mac-audit-test personal-replay
 report-test:
-	mkdir -p .build
-	swiftc -D REPORT_TESTS -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Report.swift Shared/ReportStore.swift Tools/Review.swift Tests/ReportTests.swift -o .build/report-tests
-	.build/report-tests
+	swiftc -D REPORT_TESTS -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Report.swift Shared/ReportStore.swift Tools/Review.swift Tests/ReportTests.swift -o "$(STORAGE)/report-tests"
+	"$(STORAGE)/report-tests"
 
 telemetry-test:
-	mkdir -p .build
-	swiftc -D REPORT_TESTS -D VOICE_MILL_PERSONAL -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Report.swift Shared/ReportStore.swift Shared/TypingTelemetry.swift Tools/Review.swift Tests/TelemetryTests.swift -o .build/telemetry-tests-personal
-	.build/telemetry-tests-personal
-	swiftc -D REPORT_TESTS -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Report.swift Shared/ReportStore.swift Shared/TypingTelemetry.swift Tools/Review.swift Tests/TelemetryTests.swift -o .build/telemetry-tests-public
-	.build/telemetry-tests-public
-	@! strings .build/telemetry-tests-public | grep -Eq 'PersonalTypingTraceStore|ExportVoiceMillTypingTraces|personal-typing-traces\.bin|\.vmtraces' || { echo "Personal trace markers leaked into public binary"; exit 1; }
+	swiftc -D REPORT_TESTS -D VOICE_MILL_PERSONAL -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Report.swift Shared/ReportStore.swift Shared/TypingTelemetry.swift Tools/Review.swift Tests/TelemetryTests.swift -o "$(STORAGE)/telemetry-tests-personal"
+	"$(STORAGE)/telemetry-tests-personal"
+	swiftc -D REPORT_TESTS -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Report.swift Shared/ReportStore.swift Shared/TypingTelemetry.swift Tools/Review.swift Tests/TelemetryTests.swift -o "$(STORAGE)/telemetry-tests-public"
+	"$(STORAGE)/telemetry-tests-public"
+	@! strings "$(STORAGE)/telemetry-tests-public" | grep -Eq 'PersonalTypingTraceStore|ExportVoiceMillTypingTraces|personal-typing-traces\.bin|\.vmtraces' || { echo "Personal trace markers leaked into public binary"; exit 1; }
 
 autocorrect-audit-test: context-assets
-	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Keyboard/TapOrder.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/KeyGrid.swift Keyboard/ShadowDecoder.swift Keyboard/SpatialDecoder.swift Tests/AutocorrectAuditTests.swift -o .build/autocorrect-audit-tests
-	.build/autocorrect-audit-tests
+	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Keyboard/TapOrder.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/KeyGrid.swift Keyboard/ShadowDecoder.swift Keyboard/SpatialDecoder.swift Tests/AutocorrectAuditTests.swift -o "$(STORAGE)/autocorrect-audit-tests"
+	"$(STORAGE)/autocorrect-audit-tests"
 
 mac-audit-test:
-	mkdir -p .build
-	swiftc -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/ModelStore.swift Shared/ModelDownloaderCore.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Audio/AudioDeviceManager.swift Mac/Audio/MacAudioCapture.swift Tests/MacAuditTests.swift -o .build/mac-audit-tests
-	.build/mac-audit-tests
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/ModelStore.swift Shared/ModelDownloaderCore.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Audio/AudioDeviceManager.swift Mac/Audio/MacAudioCapture.swift Tests/MacAuditTests.swift -o "$(STORAGE)/mac-audit-tests"
+	"$(STORAGE)/mac-audit-tests"
 
 TRACES ?= .local/typing-corpus/traces.jsonl
 REPLAY_ARGS ?=
 personal-replay: context-assets
-	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Shared/Report.swift Shared/TypingTelemetry.swift Keyboard/Conventions.swift Keyboard/TapOrder.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/ShadowDecoder.swift Keyboard/SpatialDecoder.swift Tests/PersonalReplay.swift -o .build/personal-replay
-	.build/personal-replay "$(TRACES)" $(REPLAY_ARGS)
+	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Shared/Report.swift Shared/TypingTelemetry.swift Keyboard/Conventions.swift Keyboard/TapOrder.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Keyboard/ShadowDecoder.swift Keyboard/SpatialDecoder.swift Tests/PersonalReplay.swift -o "$(STORAGE)/personal-replay"
+	"$(STORAGE)/personal-replay" "$(TRACES)" $(REPLAY_ARGS)
 
 .PHONY: touch-replay
 touch-replay:
-	mkdir -p .build/English
-	cp Keyboard/English/context_model.bin Keyboard/English/word_followers.txt Keyboard/English/strong_endings.txt Keyboard/English/frequent_pairs.txt Keyboard/English/phrase_starts.txt Keyboard/English/emoji_predictions.txt .build/English/
-	python3 Tests/touch_replay.py "$(TSI)" .build/tsi.json
-	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path .build/mac-cache -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Tests/TouchReplay.swift -o .build/touch
-	.build/touch .build/tsi.json .build/tsi-corrected.json
-	.build/touch .build/tsi-held.json
-	.build/touch .build/tsi-pooled.json
-	.build/touch .build/tsi-spatial.json
+	mkdir -p "$(STORAGE)/English"
+	cp Keyboard/English/context_model.bin Keyboard/English/word_followers.txt Keyboard/English/strong_endings.txt Keyboard/English/frequent_pairs.txt Keyboard/English/phrase_starts.txt Keyboard/English/emoji_predictions.txt "$(STORAGE)/English/"
+	python3 Tests/touch_replay.py "$(TSI)" "$(STORAGE)/tsi.json"
+	swiftc -O -whole-module-optimization -Xcc -DACCELERATE_NEW_LAPACK -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Stats.swift Shared/Calibration.swift Keyboard/Conventions.swift Vendor/Swipe/*.swift Keyboard/EnglishData.swift Keyboard/EnglishContext.swift Keyboard/SpellingSearch.swift Keyboard/Words.swift Tests/TouchReplay.swift -o "$(STORAGE)/touch"
+	"$(STORAGE)/touch" "$(STORAGE)/tsi.json" "$(STORAGE)/tsi-corrected.json"
+	"$(STORAGE)/touch" "$(STORAGE)/tsi-held.json"
+	"$(STORAGE)/touch" "$(STORAGE)/tsi-pooled.json"
+	"$(STORAGE)/touch" "$(STORAGE)/tsi-spatial.json"
 
 .PHONY: context-replay
 context-replay: touch-replay
-	python3 Tests/context_probe.py "$(CONTEXT)" .build/tsi-corrected.json "$(MAIL)"
+	# The checksum-pinned probe runs .build/touch relative to its working directory.
+	mkdir -p "$(STORAGE)/.build" "$(STORAGE)/Keyboard"
+	cp -R "$(STORAGE)/touch" "$(STORAGE)/English" "$(STORAGE)/.build/"
+	cp -R Keyboard/English "$(STORAGE)/Keyboard/"
+	context="$$(realpath "$(CONTEXT)")" && mail="$$(realpath "$(MAIL)")" && \
+	  cd "$(STORAGE)" && python3 "$(CURDIR)/Tests/context_probe.py" "$$context" tsi-corrected.json "$$mail"
 
 .PHONY: decoder-lab-fetch decoder-lab-test decoder-lab decoder-lab-verify
 EXTRAS ?= 0
@@ -189,30 +205,30 @@ decoder-lab-fetch:
 
 decoder-lab-test:
 	bash Tests/DecoderLab/reference.sh
-	cd .build/decoder-33 && python3 -B ../../Tests/DecoderLab/test_lab.py
+	cd "$(STORAGE)/decoder-33" && python3 -B "$(CURDIR)/Tests/DecoderLab/test_lab.py"
 
 decoder-lab: decoder-lab-test
 	bash Tests/DecoderLab/run.sh "$(EXTRAS)"
 
 decoder-lab-verify:
-	cd .build/decoder-33 && python3 -B ../../Tests/DecoderLab/summary.py --verify "$(EXTRAS)"
+	cd "$(STORAGE)/decoder-33" && python3 -B "$(CURDIR)/Tests/DecoderLab/summary.py" --verify "$(EXTRAS)"
 
 .PHONY: format-lab-test format-lab-fetch format-lab format-lab-verify
 FORMAT_MODEL ?= $(shell dirname "$$(git rev-parse --path-format=absolute --git-common-dir)")/.build/models/parakeet
-FORMAT_PY = .build/format-37/env/bin/python -B
+FORMAT_PY = "$(STORAGE)/format-37/env/bin/python" -B
 APPLE ?= 0
 
 format-lab-test:
 	bash Tests/FormatLab/build.sh
 	python3 -B Tests/FormatLab/test_lab.py
 	python3 -B Tests/FormatLab/evaluate.py
-	python3 -B Tests/FormatLab/verify.py .build/format-37/local/scores.csv
+	python3 -B Tests/FormatLab/verify.py "$(STORAGE)/format-37/local/scores.csv"
 
 format-lab-fetch:
 	bash Tests/FormatLab/fetch.sh
 
 format-lab:
-	test -x .build/format-37/env/bin/python
+	test -x "$(STORAGE)/format-37/env/bin/python"
 	bash Tests/FormatLab/build.sh all "$(APPLE)"
 	$(FORMAT_PY) Tests/FormatLab/replay.py "$(FORMAT_MODEL)"
 	$(FORMAT_PY) Tests/FormatLab/replay.py "$(FORMAT_MODEL)" --long
@@ -222,7 +238,7 @@ ifeq ($(APPLE),1)
 	$(FORMAT_PY) Tests/FormatLab/apple.py --index
 endif
 	HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false $(FORMAT_PY) Tests/FormatLab/evaluate.py --all --audio $(if $(filter 1,$(APPLE)),--apple)
-	$(FORMAT_PY) Tests/FormatLab/verify.py .build/format-37/full/scores.csv --full $(if $(filter 1,$(APPLE)),--apple)
+	$(FORMAT_PY) Tests/FormatLab/verify.py "$(STORAGE)/format-37/full/scores.csv" --full $(if $(filter 1,$(APPLE)),--apple)
 
 format-lab-verify:
 	python3 -B Tests/FormatLab/verify.py Tests/FormatLab/results.csv --full --apple

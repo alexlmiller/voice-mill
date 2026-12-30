@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
+scratch="$(python3 scripts/apple-storage.py root)"
 lab="$PWD/Tests/DecoderLab"
-cd .build/decoder-33
+cd "$scratch/decoder-33"
 if [[ ! -f data/iui.zip ]]; then
   echo "Missing corpora. Run make decoder-lab-fetch with the same EXTRAS value." >&2
   exit 1

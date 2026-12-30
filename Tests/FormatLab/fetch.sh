@@ -1,8 +1,9 @@
 #!/bin/bash
 # Optional network stage. No benchmark inputs are sent.
 set -euo pipefail
-mkdir -p .build/format-37/models
-cd .build/format-37
+scratch="$(python3 scripts/apple-storage.py root)"
+mkdir -p "$scratch/format-37/models"
+cd "$scratch/format-37"
 export UV_CACHE_DIR="$PWD/uv-cache" UV_NO_PROGRESS=1
 test -x env/bin/python || uv venv --python 3.12 --no-python-downloads env
 uv pip install --python env/bin/python --only-binary :all: numpy==2.3.5 onnxruntime==1.23.2 \
