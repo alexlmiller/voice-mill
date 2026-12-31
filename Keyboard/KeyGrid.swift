@@ -105,3 +105,24 @@ struct KeyGrid {
     return boxes
   }
 }
+
+/// The host supplies the bottom bezel. Keep the mic anchored above it as status changes.
+struct VoiceRow {
+  static let height: CGFloat = 56
+  static let pickerHeight: CGFloat = 168
+  static let statusHeight: CGFloat = 44
+  let emoji: CGRect
+  let globe: CGRect
+  let mic: CGRect
+  let toggle: CGRect
+
+  init(bounds: CGRect, needsGlobe: Bool) {
+    let side = min(60, bounds.width / 6)
+    let row = CGRect(x: bounds.minX, y: max(bounds.minY, bounds.maxY - Self.height),
+                     width: bounds.width, height: min(bounds.height, Self.height))
+    globe = CGRect(x: row.minX, y: row.minY, width: needsGlobe ? side : 0, height: row.height)
+    toggle = CGRect(x: row.maxX - side, y: row.minY, width: side, height: row.height)
+    emoji = CGRect(x: globe.maxX, y: row.minY, width: side, height: row.height)
+    mic = CGRect(x: emoji.maxX, y: row.minY, width: toggle.minX - emoji.maxX, height: row.height)
+  }
+}

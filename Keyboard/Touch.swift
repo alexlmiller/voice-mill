@@ -32,6 +32,12 @@ class BoardKey: UIButton {
   override func layoutSubviews() {
     super.layoutSubviews()
     let center = CGPoint(x: face.frame.midX, y: face.frame.midY)
+    if currentTitle != nil, currentImage != nil, let imageView, let titleLabel {
+      let gap: CGFloat = 8
+      imageView.center = CGPoint(x: center.x - (titleLabel.bounds.width + gap) / 2, y: center.y)
+      titleLabel.center = CGPoint(x: center.x + (imageView.bounds.width + gap) / 2, y: center.y)
+      return
+    }
     titleLabel?.center = center
     imageView?.center = center
   }
@@ -150,7 +156,10 @@ extension Board {
     let changed = choices.isHidden == canShow
     choices.isHidden = !canShow
     status.isHidden = canShow
-    if changed && web { onResize?() }
+    if changed && (web || compact) {
+      setNeedsLayout()
+      onResize?()
+    }
     for (i, view) in choices.subviews.enumerated() {
       guard let button = view as? UIButton else { continue }
       let title = i < strings.count ? strings[i] : nil

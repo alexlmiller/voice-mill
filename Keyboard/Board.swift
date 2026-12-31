@@ -91,15 +91,64 @@ final class Board: UIView, UIInputViewAudioFeedback {
   var hand = 0
   var onResize: (() -> Void)?
   var web: Bool { kind == .URL || kind == .webSearch }
-  private var toolbar: Bool {
-    !web || active || !good.isHidden || search != nil || !choices.isHidden
-      || (!status.isHidden && status.text?.isEmpty == false)
+  private let smile = BoardKey(type: .custom)
+  private let mode = BoardKey(type: .custom)
+  private static let modeKey = "compactKeyboard"
+  private var prefersCompact = UserDefaults.standard.bool(forKey: Board.modeKey)
+  func restoreMode() {
+    prefersCompact = UserDefaults.standard.bool(forKey: Self.modeKey)
+    updateMode()
+  }
+  var compact: Bool { prefersCompact && !typingTest && search == nil }
+  private var browsing: Bool { compact && page == 3 }
+  private var showsDetails: Bool {
+    active || !good.isHidden || (!status.isHidden && status.text?.isEmpty == false)
+  }
+  func preferredHeight(width: CGFloat) -> CGFloat {
+    if browsing { return VoiceRow.height + VoiceRow.pickerHeight }
+    return compact ? VoiceRow.height + (showsDetails ? VoiceRow.statusHeight : 0) : grid(width: width).height
+  }
+  private func updateMode() {
+    for view in [status, good, flag] { view.alpha = browsing ? 0 : 1 }
+    smile.isHidden = !compact
+    smile.isEnabled = !active
+    smile.alpha = active ? 0.4 : 1
+    smile.accessibilityLabel = browsing ? "Close emoji" : "Show emoji"
+    smile.setImage(UIImage(systemName: browsing ? "xmark" : "face.smiling"), for: .normal)
+    let action: (label: String, icon: String)
+    if browsing { action = ("Search emoji", "magnifyingglass") }
+    else if compact { action = ("Show full keyboard", "keyboard") }
+    else { action = ("Collapse keyboard", "keyboard.chevron.compact.down") }
+    mode.accessibilityLabel = action.label
+    mode.setImage(UIImage(systemName: action.icon), for: .normal)
+    mode.face.backgroundColor = compact ? modifierColor : .clear
+    mode.tintColor = compact ? .label : .secondaryLabel
+    styleMic()
+    setNeedsLayout()
+    onResize?()
+  }
+  private func toggleMode() {
+    guard !typingTest, !mic.isTracking else { return }
+    if browsing {
+      pulse()
+      type("search")
+      return
+    }
+    guard panel == nil else { return }
+    settlePending(at: ProcessInfo.processInfo.systemUptime)
+    clearTouches()
+    stopErase()
+    pulse()
+    prefersCompact.toggle()
+    UserDefaults.standard.set(prefersCompact, forKey: Self.modeKey)
+    updateMode()
+    UIAccessibility.post(notification: .layoutChanged, argument: mode)
   }
   func grid(width: CGFloat, height: CGFloat? = nil) -> KeyGrid {
     let size = window?.windowScene?.screen.bounds.size ?? bounds.size
     return KeyGrid(layout: TypingLayout.current(in: self) ?? .outerPortrait,
                    displayWidth: max(size.width, width), available: width,
-                   toolbar: toolbar, height: height)
+                   toolbar: !web || showsDetails || search != nil || !choices.isHidden, height: height)
   }
   private weak var returnKey: BoardKey?
   private var returnEnabled = true
@@ -206,11 +255,12 @@ final class Board: UIView, UIInputViewAudioFeedback {
   private var busy = false
   private var recording = false
   var typingTest = false {
-    didSet { styleMic() }
+    didSet { updateMode() }
   }
   private func styleMic() {
     let enabled = !typingTest && !busy
     mic.isEnabled = enabled
+    mic.setTitle(compact ? (recording ? "Stop" : busy ? "Working…" : "Talk") : nil, for: .normal)
     if recording {
       mic.face.backgroundColor = .systemRed
       mic.tintColor = .white
@@ -282,7 +332,20 @@ final class Board: UIView, UIInputViewAudioFeedback {
     switcher.setImage(UIImage(systemName: "globe"), for: .normal)
     switcher.tintColor = .label
     switcher.face.backgroundColor = modifierColor
-    styleMic()
+    mic.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+    mic.titleLabel?.adjustsFontForContentSizeCategory = true
+    mic.titleLabel?.adjustsFontSizeToFitWidth = true
+    mic.titleLabel?.minimumScaleFactor = 0.5
+    smile.tintColor = .label
+    smile.face.backgroundColor = modifierColor
+    smile.addAction(UIAction { [weak self] _ in
+      guard let self, !self.mic.isTracking else { return }
+      self.pulse()
+      self.type(self.browsing ? "exit" : "emoji")
+    }, for: .touchUpInside)
+    addSubview(smile)
+    mode.addAction(UIAction { [weak self] _ in self?.toggleMode() }, for: .touchUpInside)
+    addSubview(mode)
     switcher.accessibilityLabel = "Next keyboard"
     switcher.addTarget(self, action: #selector(globe(_:event:)), for: .allTouchEvents)
     addSubview(switcher)
@@ -305,12 +368,21 @@ final class Board: UIView, UIInputViewAudioFeedback {
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ message: String, recording: Bool = false, busy: Bool = false, feedback: Bool = false)
-  {
+  private var confirmation: Timer?
+  func show(_ message: String, recording: Bool = false, busy: Bool = false, feedback: Bool = false,
+            transient: Bool = false) {
+    confirmation?.invalidate()
+    if transient {
+      confirmation = timer(1.2) { board in
+        if board.status.text == message && !board.status.isHidden { board.show("") }
+      }
+    }
     active = recording || busy
     self.recording = recording
+    if (active || (!message.isEmpty && !feedback && !transient)) && (page == 3 || search != nil) {
+      resetPage()
+    }
     if active {
-      if page == 3 || search != nil { resetPage() }
       clearTouches()
       stopErase()
     }
@@ -322,15 +394,13 @@ final class Board: UIView, UIInputViewAudioFeedback {
     status.lineBreakMode = .byTruncatingTail
     status.textAlignment = .center
     status.text = message
-    setNeedsLayout()
     status.textColor = active ? .label : .secondaryLabel
     self.busy = busy
-    styleMic()
+    updateMode()
     keys.flatMap { $0 }.forEach {
       if $0.0 !== mic && $0.0 !== switcher { $0.0.isEnabled = !active }
     }
     styleReturn()
-    onResize?()
   }
   private func timer(
     _ delay: TimeInterval, repeats: Bool = false, _ callback: @escaping @MainActor (Board) -> Void
@@ -464,7 +534,6 @@ final class Board: UIView, UIInputViewAudioFeedback {
       if page == 0 { refreshCase() }
       updatePanel()
       styleReturn()
-      onResize?()
       return
     }
     clearTouches()
@@ -495,8 +564,6 @@ final class Board: UIView, UIInputViewAudioFeedback {
       activePageKey = targetKey
       updatePanel()
       styleReturn()
-      onResize?()
-      setNeedsLayout()
       return
     }
     letters.removeAll()
@@ -637,8 +704,6 @@ final class Board: UIView, UIInputViewAudioFeedback {
     activePageKey = targetKey
     updatePanel()
     styleReturn()
-    onResize?()
-    setNeedsLayout()
   }
   func type(_ key: String, at point: CGPoint? = nil) {
     guard !active, !moving else { return }
@@ -665,7 +730,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
       shifted = false
     case "exit":
       search = nil
-      page = 0
+      page = numericKind ? 1 : 0
       shifted = caps || automatic
     case "shift":
       let double = Date().timeIntervalSince(lastShift) < 0.34
@@ -704,7 +769,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
     rebuild(keeping: key)
     layoutIfNeeded()
   }
-  func updatePanel() {
+  private func updatePanel() {
     if page == 3 || search != nil {
       if panel == nil {
         let panel = EmojiPanel()
@@ -713,7 +778,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
           guard let self, !self.active else { return }
           self.pulse()
           self.onKey?(emoji)
-          if self.search != nil { self.type("exit") }
+          if self.search != nil || self.browsing { self.type("exit") }
         }
         addSubview(panel)
       }
@@ -723,14 +788,18 @@ final class Board: UIView, UIInputViewAudioFeedback {
       panel?.removeFromSuperview()
       panel = nil
     }
+    updateMode()
   }
   func releaseCachedViews(keepActivePage: Bool) {
     clearTouches()
     stopErase()
     endPress()
-    search = nil
-    panel?.removeFromSuperview()
-    panel = nil
+    // Keep the search query and its keys together while the page is visible.
+    if !keepActivePage {
+      search = nil
+      panel?.removeFromSuperview()
+      panel = nil
+    }
     let activeKey = keepActivePage ? activePageKey : nil
     for (key, cached) in pageCache where key != activeKey {
       for row in cached.rows {
@@ -754,6 +823,26 @@ final class Board: UIView, UIInputViewAudioFeedback {
     super.layoutSubviews()
     let inset = safeAreaInsets
     let available = max(1, bounds.width - inset.left - inset.right)
+    mode.isHidden = typingTest || (panel != nil && !browsing)
+    switcher.isHidden = !nextKeyboard
+    mic.isHidden = search != nil
+    for button in currentRows where button !== mic && button !== switcher {
+      button.isHidden = compact
+    }
+    choices.alpha = compact && !active ? 0 : 1
+    if compact {
+      expand.isHidden = true
+      let area = CGRect(x: inset.left, y: 0, width: available, height: bounds.height)
+      let row = VoiceRow(bounds: area, needsGlobe: nextKeyboard)
+      for (button, slot) in [(mic, row.mic), (mode, row.toggle), (switcher, row.globe), (smile, row.emoji)]
+        where !button.isHidden {
+        button.place(slot: slot, face: slot.insetBy(dx: 4, dy: 5))
+      }
+      let details = CGRect(x: area.minX, y: 0, width: available, height: row.mic.minY)
+      panel?.frame = details
+      layoutTools(details)
+      return
+    }
     let w = hand == 0 ? available : min(available, max(310, min(410, available * 0.84)))
     let gap = available - w
     let left = inset.left + (hand > 0 ? gap : 0)
@@ -766,14 +855,16 @@ final class Board: UIView, UIInputViewAudioFeedback {
     let tools = CGRect(x: left + grid.margin, y: 0, width: 10 * grid.pitch, height: bar)
     panel?.frame = CGRect(x: left, y: 0, width: w,
                           height: search == nil ? bar + 3 * grid.rowPitch : bar)
-    status.frame = good.isHidden ? tools.insetBy(dx: 48, dy: 0)
-      : CGRect(x: tools.minX + 84, y: 0, width: max(0, tools.width - 96), height: bar)
-    choices.frame = tools
-    removal.frame = CGRect(x: tools.minX, y: 3, width: tools.width, height: max(32, bar - 6))
-    cancel.frame = CGRect(x: tools.minX, y: 0, width: 48, height: bar)
-    good.frame = CGRect(x: tools.minX, y: 0, width: 41, height: bar)
-    flag.frame = CGRect(x: tools.minX + 41, y: 0, width: 41, height: bar)
-    for (i, row) in keys.enumerated() where !row.isEmpty {
+    let toggleWidth: CGFloat = mode.isHidden ? 0 : 48
+    let slot = CGRect(x: tools.maxX - toggleWidth, y: 0, width: toggleWidth, height: bar)
+    if bar > 0 { mode.place(slot: slot, face: slot) }
+    layoutTools(CGRect(x: tools.minX, y: 0, width: max(0, tools.width - toggleWidth), height: bar))
+    for (i, keysInRow) in keys.enumerated() where !keysInRow.isEmpty {
+      var row = keysInRow
+      // URL fields omit the suggestion bar. Keep that height and take one unit from Space.
+      if i == 3 && bar == 0 && !mode.isHidden, let index = row.firstIndex(where: { $0.0 === mic }) {
+        row.insert((mode, 1), at: index)
+      }
       let space = row.firstIndex { ($0.0 as? GestureKey)?.key == "space" }
       let frames = grid.frames(row: i, units: row.map { $0.1 }, space: space)
       for ((button, _), frame) in zip(row, frames) {
@@ -801,5 +892,16 @@ final class Board: UIView, UIInputViewAudioFeedback {
         if boxes.count == 27 { onLayoutGridChanged?(boxes) }
       }
     }
+  }
+
+  private func layoutTools(_ tools: CGRect) {
+    let bar = tools.height
+    status.frame = good.isHidden ? tools.insetBy(dx: 48, dy: 0)
+      : CGRect(x: tools.minX + 84, y: 0, width: max(0, tools.width - 96), height: bar)
+    choices.frame = tools
+    removal.frame = CGRect(x: tools.minX, y: 3, width: tools.width, height: max(32, bar - 6))
+    cancel.frame = CGRect(x: tools.minX, y: 0, width: 48, height: bar)
+    good.frame = CGRect(x: tools.minX, y: 0, width: 41, height: bar)
+    flag.frame = CGRect(x: tools.minX + 41, y: 0, width: 41, height: bar)
   }
 }

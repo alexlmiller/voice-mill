@@ -599,7 +599,7 @@ final class KeyboardViewController: UIInputViewController {
     super.viewDidLoad()
     board.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(board)
-    let h = view.heightAnchor.constraint(equalToConstant: board.grid(width: view.bounds.width).height)
+    let h = view.heightAnchor.constraint(equalToConstant: board.preferredHeight(width: view.bounds.width))
     h.priority = .init(999)
     height = h
     board.onResize = { [weak self] in self?.resizeKeyboard() }
@@ -728,6 +728,7 @@ final class KeyboardViewController: UIInputViewController {
     lastSyncKey = nil
     pendingSync = false
     fullAccess = hasFullAccess
+    board.restoreMode()
     board.nextKeyboard = needsInputModeSwitchKey
     let settings = fullAccess ? Vault.read(Vault.settings, initial: Preferences()) : nil
     prefs = settings ?? Preferences()
@@ -807,7 +808,7 @@ final class KeyboardViewController: UIInputViewController {
     let needsSwitch = needsInputModeSwitchKey
     if board.nextKeyboard != needsSwitch {
       board.nextKeyboard = needsSwitch
-      board.setNeedsLayout()
+      board.rebuild()
     }
     updateTypingLayout(force: true)
   }
@@ -1242,7 +1243,7 @@ final class KeyboardViewController: UIInputViewController {
     resizeKeyboard()
   }
   private func resizeKeyboard() {
-    let preferred = board.grid(width: board.bounds.width).height
+    let preferred = board.preferredHeight(width: board.bounds.width)
     if height?.constant != preferred { height?.constant = preferred }
   }
   override func viewWillDisappear(_ animated: Bool) {
@@ -1720,7 +1721,7 @@ final class KeyboardViewController: UIInputViewController {
     if !discard { currentPractice?.signals.failures += 1 }
     score(discard ? .discardedOrRetried : .failedBeforeInsertion)
     counted = false
-    board.show(message)
+    board.show(message, transient: message == "Canceled" || message == "Discarded")
   }
   private func insert(_ words: String, speech: SpeechResult? = nil) {
     let ready = Date()
@@ -1930,6 +1931,6 @@ final class KeyboardViewController: UIInputViewController {
     pendingVerification = nil
     lastVerifiedEdit = nil
     counted = false
-    board.show(review == nil ? "" : "Saved")
+    board.show(review == nil ? "" : "Saved", transient: review != nil)
   }
 }

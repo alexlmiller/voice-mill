@@ -2,6 +2,19 @@ import CoreGraphics
 
 enum KeyGridTests {
   static func run() {
+    for width: CGFloat in [310, 375, 452, 655, 801] {
+      for globe in [true, false] {
+        for height in [VoiceRow.height, VoiceRow.height + VoiceRow.statusHeight, VoiceRow.height + VoiceRow.pickerHeight] {
+          let row = VoiceRow(bounds: CGRect(x: 12, y: 0, width: width, height: height), needsGlobe: globe)
+          precondition(row.globe.minX == 12 && row.globe.maxX == row.emoji.minX)
+          precondition(row.emoji.width >= 44 && row.emoji.maxX == row.mic.minX)
+          precondition(globe ? row.globe.width >= 44 : row.globe.width == 0)
+          precondition(row.mic.maxX == row.toggle.minX && row.toggle.maxX == width + 12)
+          precondition(row.toggle.width >= 44 && row.mic.width >= width / 2 - 0.01)
+          precondition(row.mic.height == 56 && row.mic.maxY == height)
+        }
+      }
+    }
     let letters = [CGFloat](repeating: 1, count: 10)
     let home = Array(letters.dropLast())
     let shift = [CGFloat(1.5)] + Array(letters.dropLast(3)) + [1.5]
