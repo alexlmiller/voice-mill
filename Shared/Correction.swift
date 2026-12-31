@@ -115,6 +115,26 @@ struct Rule: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum Cleanup {
+  private static let domain = try! NSRegularExpression(pattern: SpokenNumbers.domainPattern)
+
+  // Never replace just part of a domain. A dictionary rule naming the whole
+  // domain still applies. Check offsets in the current pass's source text.
+  private static func editableMatches(_ expression: NSRegularExpression, in text: String)
+    -> [NSTextCheckingResult]
+  {
+    let full = NSRange(text.startIndex..., in: text)
+    let matches = expression.matches(in: text, range: full)
+    guard !matches.isEmpty, text.utf8.contains(46) else { return matches }
+    let domains = domain.matches(in: text, range: full)
+    guard !domains.isEmpty else { return matches }
+    return matches.filter { hit in
+      !domains.contains { address in
+        let overlap = NSIntersectionRange(hit.range, address.range).length
+        return overlap > 0 && overlap < address.range.length
+      }
+    }
+  }
+
   static func apply(_ raw: String, rules: [Rule]) -> String {
     var draft = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     draft = commands(removingFillers(draft))
@@ -137,9 +157,8 @@ enum Cleanup {
         options: .caseInsensitive)
     else { return SpokenNumbers.apply(draft) }
     let source = draft as NSString
-    let full = NSRange(location: 0, length: source.length)
     var edits = [(NSRange, String)]()
-    for hit in rx.matches(in: draft, range: full) {
+    for hit in editableMatches(rx, in: draft) {
       let phrase = source.substring(with: hit.range)
       if let rule = entries.first(where: { $0.heard.caseInsensitiveCompare(phrase) == .orderedSame }
       ) {
@@ -158,7 +177,7 @@ enum Cleanup {
       let token = try? NSRegularExpression(
         pattern: #"(?<![\p{L}\p{N}_'’@/-])[A-Za-z]+(?![\p{L}\p{N}_'’@/-])"#)
     {
-      let words = token.matches(in: draft, range: full).map(\.range)
+      let words = editableMatches(token, in: draft).map(\.range)
       var i = 0
       while i < words.count {
         var winner: (NSRange, String, Int)?
@@ -205,17 +224,16 @@ enum Cleanup {
     }
     return left.filter({ "“”\"\u{60}".contains($0) }).count % 2 == 1
   }
+  private static let fillerPattern = try? NSRegularExpression(
+    pattern: #"(?i)(?<![\p{L}\p{N}_’'/@.-])(?:um+|uh+)(?![\p{L}\p{N}_’'/@-])"#)
   private static func removingFillers(_ input: String) -> String {
-    guard
-      let rx = try? NSRegularExpression(
-        pattern: #"(?i)(?<![\p{L}\p{N}_’'/@.-])(?:um+|uh+)(?![\p{L}\p{N}_’'/@-])"#)
-    else { return input }
+    guard let rx = fillerPattern else { return input }
     var result = input
-    for hit in rx.matches(in: input, range: NSRange(input.startIndex..., in: input)).reversed() {
+    for hit in editableMatches(rx, in: input).reversed() {
       guard let range = Range(hit.range, in: result) else { continue }
       var left = String(result[..<range.lowerBound])
       var right = String(result[range.upperBound...])
-      guard !literal(left), !right.hasPrefix(".com"), !right.hasPrefix("-") else { continue }
+      guard !literal(left) else { continue }
       while left.last == " " { left.removeLast() }
       let comma = right.first == ","
       if comma { right.removeFirst() }
@@ -237,15 +255,14 @@ enum Cleanup {
     }
     return result
   }
+  private static let breakPattern = try? NSRegularExpression(
+    pattern:
+      #"(?i)(?<![\p{L}\p{N}_'’/-])(?:period[.,!?]?[ \t]+)?new[ \t]+(?:paragraph|line)\b(?:[.,!?]?[ \t]+new[ \t]+(?:paragraph|line)\b)*[.,]?"#
+  )
   private static func commands(_ input: String) -> String {
-    guard
-      let rx = try? NSRegularExpression(
-        pattern:
-          #"(?i)(?<![\p{L}\p{N}_'’/-])(?:period[.,!?]?[ \t]+)?new[ \t]+(?:paragraph|line)\b(?:[.,!?]?[ \t]+new[ \t]+(?:paragraph|line)\b)*[.,]?"#
-      )
-    else { return input }
+    guard let rx = breakPattern else { return input }
     var output = input
-    for hit in rx.matches(in: input, range: NSRange(input.startIndex..., in: input)).reversed() {
+    for hit in editableMatches(rx, in: input).reversed() {
       guard let range = Range(hit.range, in: output) else { continue }
       var left = String(output[..<range.lowerBound])
       var right = String(output[range.upperBound...])

@@ -133,6 +133,32 @@ extension ParakeetCoreMLBackend {
             throw ParakeetError.transcriptionFailed(code: -1, message: "decoder_destination_buffer_too_small")
         }
 
+        // Each joint decision reads the whole projection. Borrow contiguous
+        // buffers once, preserving the scalar path for other layouts and types.
+        let type = projection.dataType
+        if resolvedHiddenStride == 1, destinationStride == 1, projection !== destination,
+           destination.dataType == .float32, type == .float32 || type == .float16 {
+            let count = Constants.decoderHiddenSize
+            let copied = projection.withUnsafeBytes { source in
+                destination.withUnsafeMutableBufferPointer(ofType: Float.self) { output, strides in
+                    guard strides[1] == 1, output.count >= count else { return false }
+                    if type == .float32 {
+                        guard source.count >= count * MemoryLayout<Float>.stride,
+                              let src = source.baseAddress, let dst = output.baseAddress else { return false }
+                        memmove(dst, src, count * MemoryLayout<Float>.stride)
+                    } else {
+                        guard source.count >= count * MemoryLayout<UInt16>.stride else { return false }
+                        for i in 0..<count {
+                            let bits = source.loadUnaligned(fromByteOffset: i * MemoryLayout<UInt16>.stride, as: UInt16.self)
+                            output[i] = ParakeetFloat16Storage.float(from: bits)
+                        }
+                    }
+                    return true
+                }
+            }
+            if copied { return }
+        }
+
         for hiddenIndex in 0..<Constants.decoderHiddenSize {
             let sourceIndex = hiddenIndex * resolvedHiddenStride
             let destinationIndex = hiddenIndex * destinationStride

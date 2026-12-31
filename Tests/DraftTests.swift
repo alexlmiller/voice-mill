@@ -12,7 +12,12 @@ import Foundation
   var mark = ""
   var writes = 0
   var overrideHasText: Bool?
-  var documentContextBeforeInput: String? { left + (exposesMark ? mark : "") }
+  var reads = 0
+  var afterUnmark: (() -> Void)?
+  var documentContextBeforeInput: String? {
+    reads += 1
+    return left + (exposesMark ? mark : "")
+  }
   var hasText: Bool {
     overrideHasText
       ?? (!left.isEmpty || !mark.isEmpty || !(documentContextAfterInput ?? "").isEmpty
@@ -26,6 +31,7 @@ import Foundation
   func unmarkText() {
     left += mark
     mark = ""
+    afterUnmark?()
   }
 }
 @MainActor enum KeyboardDocumentIdentifier {
@@ -33,6 +39,45 @@ import Foundation
 }
 @main enum DraftTests {
   @MainActor static func main() {
+    for (left, words, right, expected) in [
+      ("Meet ", "me", "today", "me "), ("Meet", "me", " today", " me"),
+      ("Hey", ", Julia", "!", ", Julia"), ("Call (", "Julia", ")", "Julia"),
+      ("Hello", "\nWorld", "", "\nWorld"), ("Done", ".", "Next", ". "),
+      ("Save ", "20%", "off", "20% "), ("Pay ", "20", "dollars", "20 "), ("Go", "now", "", " now"),
+    ] {
+      let p = UITextDocumentProxy()
+      p.left = left
+      p.documentContextAfterInput = right
+      p.exposesMark = true
+      let edge = Boundary(field: p.field, before: left, after: right)
+      let draft = InlineDraft()
+      draft.show(words, proxy: p, target: edge)
+      precondition(p.mark == expected)
+      p.reads = 0
+      let context = draft.insertionContext(p, target: edge)
+      precondition(context?.insertion(words) == expected && p.mark.isEmpty && p.reads == 2)
+    }
+    do {
+      let p = UITextDocumentProxy()
+      let draft = InlineDraft()
+      let edge = Boundary(field: p.field, before: p.left, after: " tomorrow")
+      draft.show("Julia", proxy: p, target: edge)
+      p.afterUnmark = { [weak p] in p?.left = "Changed" }
+      precondition(draft.insertionContext(p, target: edge) == nil)
+    }
+    do {
+      let p = UITextDocumentProxy()
+      let draft = InlineDraft()
+      p.selectedText = "Sam"
+      let edge = Boundary(field: p.field, before: p.left, after: " tomorrow", selected: "Sam")
+      draft.show("Julia", proxy: p, target: edge)
+      precondition(!draft.active)
+      p.reads = 0
+      precondition(draft.insertionContext(p, target: edge)?.insertion("Julia") == " Julia")
+      precondition(p.reads == 1)
+      p.selectedText = "Lee"
+      precondition(draft.insertionContext(p, target: edge) == nil)
+    }
     for exposed in [true, false] {
       for ignored in [false, true] {
         let p = UITextDocumentProxy()

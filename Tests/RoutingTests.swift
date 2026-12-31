@@ -90,6 +90,21 @@ import AVFoundation
     SpeechLink.next("heard")
     precondition(values.last == "heard")
     print("Empty stops, silent previews, no retry, capture errors and delayed speech passed")
+    // A retried short clip still needs the local backup when the primary stalls.
+    values = []
+    c.begin(done)
+    speak()
+    c.finish()
+    c.suspendForRetry()
+    c.retry(done)
+    precondition(SpeechLink.requests.map { $0.0 } == [40000, 40000])
+    SpeechLink.next("Suspended")
+    try? await Task.sleep(for: .milliseconds(1400))
+    precondition(values.isEmpty && LocalSpeech.work != nil, "Retry missed the short-clip fallback")
+    LocalSpeech.complete("Recovered on retry")
+    await settle()
+    SpeechLink.next("Late retry")
+    precondition(values == ["Recovered on retry"] && !c.canRetry)
     values = []
     c.begin(done)
     speak()

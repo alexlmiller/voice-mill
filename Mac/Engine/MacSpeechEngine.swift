@@ -469,7 +469,8 @@ actor MacSpeechEngine {
       let ms = Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded())
       return SegmentTranscript(text: text, trailingPauseMS: trailingPauseMS, inferenceMS: ms)
     } catch {
-      if error is EngineError {
+      guard activeSessionID == expectedSessionID, !Task.isCancelled else { return nil }
+      if error is EngineError || !ParakeetError.allowsCPUFallback(error) {
         parakeetLastError = error
         return nil
       }

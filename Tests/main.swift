@@ -68,11 +68,19 @@ func checkSpokenNumbers() {
     ("Up zero point three percent?", "Up 0.3%?"),
     ("From five to twenty-one per cent.", "From 5% to 21%."),
     ("Between five and ten percent.", "Between 5% and 10%."),
+    ("Between one hundred and two hundred percent.", "Between 100% and 200%."),
+    ("Between one thousand and two thousand dollars.", "Between 1000 and 2000 dollars."),
+    ("Between one million two hundred thousand and two million.", "Between 1200000 and 2000000."),
+    ("One thousand and two million.", "1000 and 2000000."),
+    ("One million and two hundred thousand.", "1200000."),
+    ("One hundred and twenty thousand.", "120000."),
     ("A gain of one point five to 2.75 percent.", "A gain of 1.5–2.75%."),
     ("Fifteen to 20% and 25 percent.", "15–20% and 25%."),
     ("One hundred and five percent!", "105%!"),
     ("A drop of five percentage points.", "A drop of 5 percentage points."),
     ("We need twenty three boxes in five minutes.", "We need 23 boxes in 5 minutes."),
+    ("Twenty-five.org offers twenty-five percent off.", "Twenty-five.org offers 25% off."),
+    ("Um. Visit uh.org and um.ai. Twenty more.", "Visit uh.org and um.ai. 20 more."),
     ("Chapter four covers one thousand two hundred and nine entries.", "Chapter 4 covers 1209 entries."),
     ("It was in two thousand and six.", "It was in 2006."),
     ("One million two hundred thousand users.", "1200000 users."),
@@ -91,6 +99,9 @@ func checkSpokenNumbers() {
     "It was 5.60, 15–20%, or 1.2.3.", "One point of contact.", "Five point\nsix.",
     "Keep \"fifteen percent\" and “five point five” literal.",
     "Look at https://example.org/twenty, twenty@example.org and item_twenty.",
+    "Visit twenty.com/twenty or fifty.co.uk and UM.NET.",
+    "Go to new line.com or new paragraph.ai.",
+    "What is twenty - five?", "Twenty- five.", "Twenty -five.", "Twenty\t-\tfive.",
     "Meet at twelve thirty.", "In twenty twenty five.", "The twenty-first day.",
     "The twenty first day.", "We are two to one.", "five. Point six.",
   ] {
@@ -100,6 +111,12 @@ func checkSpokenNumbers() {
                Rule(heard: "my rate", intended: "ten percent")]
   check(Cleanup.apply("Five point six and my rate at twenty percent.", rules: exact)
     == "Five Point Six and ten percent at 20%.", "dictionary takes priority and never cascades")
+  let names = [Rule(heard: "julia", intended: "Other", pronunciation: "Julie"),
+               Rule(heard: "key", intended: "KEY"),
+               Rule(heard: "other.org", intended: "example.org")]
+  check(Cleanup.apply("See julia.com, joolie.ai, key-locks.org and other.org. Call joolie.", rules: names)
+    == "See julia.com, joolie.ai, key-locks.org and example.org. Call Other.",
+    "keep individual domain labels intact while honoring explicit domain rules")
   print("Spoken decimals, versions, percentages, ranges, counts, literal text and dictionary priority passed")
 }
 checkSpokenNumbers()

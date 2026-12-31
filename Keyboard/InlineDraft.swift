@@ -14,7 +14,31 @@ import Foundation
   private var hostObservedHasText = false
   private(set) var writing = false
   var active: Bool { anchor != nil }
+  struct Context {
+    let before: String
+    let after: String
+
+    func insertion(_ text: String) -> String {
+      guard let first = text.first, let last = text.last else { return "" }
+      var result = text
+      if let left = before.last, !left.isWhitespace, !"([{“".contains(left),
+        !first.isWhitespace, !".,;:!?%)]}”".contains(first)
+      {
+        result = " " + result
+      }
+      if let right = after.first, right.isLetter || right.isNumber,
+        last.isLetter || last.isNumber || ".,;:!?%)]}”".contains(last)
+      {
+        result += " "
+      }
+      return result
+    }
+  }
+
   func base(_ p: UITextDocumentProxy, target: Boundary) -> String? {
+    draftContext(p, target: target)?.before
+  }
+  private func draftContext(_ p: UITextDocumentProxy, target: Boundary) -> Context? {
     guard p.isSecureTextEntry != true, p.selectedText?.isEmpty != false,
       KeyboardDocumentIdentifier.read(from: p) == target.field,
       anchor == nil || anchor == target
@@ -35,7 +59,7 @@ import Foundation
         let prior = String(left.dropLast(shown.count))
         if Boundary(field: target.field, before: prior, after: after) == target {
           hostExposesDraft = true
-          return prior
+          return Context(before: prior, after: after)
         }
       }
       // Some hosts truncate documentContextBeforeInput to a trailing window on
@@ -45,7 +69,7 @@ import Foundation
         Boundary(field: target.field, before: priorBefore, after: after) == target
       {
         hostExposesDraft = true
-        return priorBefore
+        return Context(before: priorBefore, after: after)
       }
     }
     // A host can keep the composition out of the proxy's committed context.
@@ -55,7 +79,7 @@ import Foundation
     if !hostExposesDraft,
       Boundary(field: target.field, before: left, after: after) == target
     {
-      return left
+      return Context(before: left, after: after)
     }
     return nil
   }
@@ -66,11 +90,11 @@ import Foundation
     if commit { p.unmarkText() }
   }
   func show(_ text: String, proxy p: UITextDocumentProxy, target: Boundary) {
-    guard !text.isEmpty, text.count <= Self.inlineLimit, let prior = base(p, target: target) else { return }
-    let prefix = prior.last.map { $0.isWhitespace || "([{“".contains($0) ? "" : " " } ?? ""
-    let update = prefix + text
+    guard !text.isEmpty, text.count <= Self.inlineLimit,
+      let context = draftContext(p, target: target) else { return }
+    let update = context.insertion(text)
     guard update != shown else { return }
-    if anchor == nil { priorBefore = prior }
+    if anchor == nil { priorBefore = context.before }
     anchor = target
     shown = update
     write(shown, to: p, commit: false)
@@ -83,7 +107,22 @@ import Foundation
       hostExposesDraft = true
     }
   }
-  func end(_ p: UITextDocumentProxy) {
+  // Some hosts ignore marked text. Clear only our verified mark and read
+  // the committed context once after unmarking, including any selection.
+  func insertionContext(_ p: UITextDocumentProxy, target: Boundary) -> Context? {
+    if let anchor {
+      guard anchor == target, end(p) else { return nil }
+    }
+    guard p.isSecureTextEntry != true,
+      KeyboardDocumentIdentifier.read(from: p) == target.field else { return nil }
+    let before = p.documentContextBeforeInput ?? ""
+    let after = p.documentContextAfterInput ?? ""
+    guard Boundary(field: target.field, before: before, after: after,
+      selected: p.selectedText ?? "") == target else { return nil }
+    return Context(before: before, after: after)
+  }
+
+  @discardableResult func end(_ p: UITextDocumentProxy) -> Bool {
     defer {
       shown = ""
       priorBefore = ""
@@ -91,7 +130,8 @@ import Foundation
       hostExposesDraft = false
       hostObservedHasText = false
     }
-    guard let anchor, base(p, target: anchor) != nil else { return }
+    guard let anchor, base(p, target: anchor) != nil else { return false }
     write("", to: p, commit: true)
+    return true
   }
 }

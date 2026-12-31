@@ -8,6 +8,16 @@ public enum ParakeetError: Error, LocalizedError, Equatable {
     case runtimeUnavailable
     case cancelled
 
+    // A superseded request can throw even when its Swift task is still live.
+    // Retrying it on CPU would unload the next request's accelerated model.
+    static func allowsCPUFallback(_ error: Error) -> Bool {
+        if error is CancellationError { return false }
+        switch error as? ParakeetError {
+        case .cancelled, .modelNotFound, .invalidFrames: return false
+        default: return true
+        }
+    }
+
     public var errorDescription: String? {
         switch self {
         case .initializationFailed:

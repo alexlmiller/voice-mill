@@ -818,9 +818,13 @@ final class KeyboardViewController: UIInputViewController {
     view.setNeedsLayout()
     board.setNeedsLayout()
     #if !VOICE_MILL_FIXTURE
-      // Only load the local page. No media request until touch-down.
+      // Prepare the local page and, in voice mode, the offline recognizer.
+      // No media request until touch-down.
       if fullAccess, !board.typingTest, textDocumentProxy.isSecureTextEntry != true {
         capture.prepare()
+        if board.compact, request == nil, let warmEngine {
+          engine.prepare(nemotron: warmEngine == .nemotron)
+        }
       }
     #endif
   }
@@ -1734,7 +1738,7 @@ final class KeyboardViewController: UIInputViewController {
   }
   private func insert(_ words: String, speech: SpeechResult? = nil) {
     let ready = Date()
-    guard let stop = stopped, let anchor = target, matchesTarget(anchor), view.window != nil else {
+    guard let stop = stopped, let anchor = target, view.window != nil else {
       failForChangedField()
       return
     }
@@ -1743,26 +1747,12 @@ final class KeyboardViewController: UIInputViewController {
       fail("Nothing heard")
       return
     }
-    var before = textDocumentProxy.documentContextBeforeInput ?? ""
-    if draft.active {
-      guard let original = draft.base(textDocumentProxy, target: anchor) else {
-        failForChangedField()
-        return
-      }
-      before = original
+    guard let context = draft.insertionContext(textDocumentProxy, target: anchor),
+      request != nil else {
+      failForChangedField()
+      return
     }
-    let after = textDocumentProxy.documentContextAfterInput ?? ""
-    let prefix = before.last.map { $0.isWhitespace || "([{“".contains($0) ? "" : " " } ?? ""
-    let result = text.hasPrefix("\n") ? text : prefix + text
-    // Some hosts ignore marked text. Clear only our verified mark, then
-    // insert via the normal path even when the host displayed no draft.
-    if draft.active {
-      draft.end(textDocumentProxy)
-      guard request != nil, boundary() == anchor else {
-        fail("Field changed · Retry")
-        return
-      }
-    }
+    let result = context.insertion(text)
     reset()
     textDocumentProxy.insertText(result)
     let end = Date()
@@ -1807,7 +1797,7 @@ final class KeyboardViewController: UIInputViewController {
       board.show(storeReady ? "" : "Tracking unavailable")
       return
     }
-    window = Correction(field: anchor.field, before: before, after: after, inserted: result)
+    window = Correction(field: anchor.field, before: context.before, after: context.after, inserted: result)
     observedID = UUID()
     board.show("Feedback", feedback: true)
     expiry = self.after(30) { $0.close() }
