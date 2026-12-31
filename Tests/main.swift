@@ -111,11 +111,11 @@ func checkSpokenNumbers() {
                Rule(heard: "my rate", intended: "ten percent")]
   check(Cleanup.apply("Five point six and my rate at twenty percent.", rules: exact)
     == "Five Point Six and ten percent at 20%.", "dictionary takes priority and never cascades")
-  let names = [Rule(heard: "julia", intended: "Other", pronunciation: "Julie"),
+  let names = [Rule(heard: "julia", intended: "Other", pronunciation: "Rubi"),
                Rule(heard: "key", intended: "KEY"),
                Rule(heard: "other.org", intended: "example.org")]
-  check(Cleanup.apply("See julia.com, joolie.ai, key-locks.org and other.org. Call joolie.", rules: names)
-    == "See julia.com, joolie.ai, key-locks.org and example.org. Call Other.",
+  check(Cleanup.apply("See julia.com, roobie.ai, key-locks.org and other.org. Call roobie.", rules: names)
+    == "See julia.com, roobie.ai, key-locks.org and example.org. Call Other.",
     "keep individual domain labels intact while honoring explicit domain rules")
   print("Spoken decimals, versions, percentages, ranges, counts, literal text and dictionary priority passed")
 }
