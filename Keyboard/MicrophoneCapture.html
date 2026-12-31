@@ -32,14 +32,16 @@ function release() {
   const closing = context;
   if (closing) { closing.onstatechange = null; }
   context = null; stream = null; source = null; processor = null;
-  return closing ? closing.close() : Promise.resolve();
+  // The tracks are already stopped. WebKit can finish closing the old
+  // context independently, including when the user immediately restarts.
+  return closing ? closing.close().catch(() => {}) : Promise.resolve();
 }
 
 // A call or another app taking the phone's audio mutes the microphone track and interrupts
 // the audio context. The capture ends there; what was recorded up to then is kept.
-async function endInterruptedCapture(id) {
+function endInterruptedCapture(id) {
   if (!stream || currentID !== id) { return; }
-  await cancelCapture();
+  cancelCapture();
   post({ type: 'interrupted', id });
 }
 
@@ -61,8 +63,7 @@ async function openMicrophone(preferredMicrophoneID, id) {
 async function startCapture(preferredMicrophoneID, id, shortPackets = false) {
   currentID = id;
   try {
-    await release();
-    if (currentID !== id) { return; }
+    release();
     const requestedAt = performance.now();
     const opened = await openMicrophone(preferredMicrophoneID, id);
     const openedAt = performance.now();
@@ -74,20 +75,30 @@ async function startCapture(preferredMicrophoneID, id, shortPackets = false) {
     const track = stream.getAudioTracks()[0];
     if (track.muted) { throw microphoneBusy; }
     context = new AudioContext();
-    await context.resume();
-    if (currentID !== id) { return; }
     const sampleRate = context.sampleRate;
     source = context.createMediaStreamSource(stream);
-    // Only a Speak comparison can opt in to smaller packets. Keep the
-    // existing size on hosts that reject the experimental one.
+    // Keep the larger packet size on hosts that reject short packets.
     if (shortPackets) {
       try { processor = context.createScriptProcessor(1024, 1, 1); }
       catch { processor = context.createScriptProcessor(2048, 1, 1); }
     } else {
       processor = context.createScriptProcessor(2048, 1, 1);
     }
+    // The first callback can race the resume promise. Deliver setup once
+    // before that first packet so the bridge applies the right buffer limit.
+    let started = false;
+    function reportStarted() {
+      if (started || currentID !== id) { return; }
+      started = true;
+      post({
+        type: 'started', id, sampleRate, frames: processor.bufferSize,
+        openMS: Math.round(openedAt - requestedAt),
+        setupMS: Math.round(performance.now() - openedAt)
+      });
+    }
     processor.onaudioprocess = (event) => {
       if (currentID !== id) { return; }
+      reportStarted();
       const samples = event.inputBuffer.getChannelData(0);
       post({
         type: 'audio', id,
@@ -105,17 +116,15 @@ async function startCapture(preferredMicrophoneID, id, shortPackets = false) {
     startedContext.onstatechange = () => {
       if (startedContext.state === 'interrupted') { endInterruptedCapture(id); }
     };
+    // Wire the graph in the same turn that receives the stream. Waiting
+    // for resume first leaves the start of a live microphone unconnected.
     source.connect(processor);
     processor.connect(context.destination);
-    post({
-      type: 'started', id, sampleRate, frames: processor.bufferSize,
-      openMS: Math.round(openedAt - requestedAt),
-      setupMS: Math.round(performance.now() - openedAt)
-    });
-
+    await startedContext.resume();
+    reportStarted();
   } catch (error) {
     if (currentID !== id) { return; }
-    await cancelCapture();
+    cancelCapture();
     post({ id, type: error === microphoneBusy ? 'busy' : 'failed' });
   }
 }
@@ -126,7 +135,7 @@ async function stopCapture() {
   // Closing the audio context is housekeeping, not part of the last buffer.
   const closing = cancelCapture();
   post({ type: 'stopped', id });
-  await closing.catch(() => {});
+  await closing;
 }
 
 post({ type: 'ready' });

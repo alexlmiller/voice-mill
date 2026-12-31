@@ -70,6 +70,20 @@ import Foundation
       ])
 
     let storeRoot = work.appendingPathComponent("store", isDirectory: true)
+    // Resolving the main catalog must not shadow a separate bundle, or freeze
+    // the model installation status across a download and subsequent removal.
+    _ = ModelStore.catalog()
+    let fixture = work.appendingPathComponent("Fixture.bundle", isDirectory: true)
+    try fm.createDirectory(at: fixture, withIntermediateDirectories: true)
+    let fixtureCatalog = SpeechModelCatalog(releaseTag: "fixture", models: [spec])
+    try JSONEncoder().encode(fixtureCatalog).write(to: fixture.appendingPathComponent("ModelCatalog.json"))
+    let bundle = Bundle(url: fixture)!
+    precondition(ModelStore.catalog(bundle: bundle) == fixtureCatalog)
+    func installedParakeet() -> Bool {
+      ModelStore.isInstalled(.parakeet, bundle: bundle, overrideRoot: storeRoot)
+    }
+    precondition(!installedParakeet())
+
     // Seed a stale old revision to verify atomic cleanup.
     let staleDir = storeRoot.appendingPathComponent("parakeet/rev-old-0000", isDirectory: true)
     try fm.createDirectory(at: staleDir, withIntermediateDirectories: true)
@@ -78,6 +92,7 @@ import Foundation
     precondition(ModelStore.installedDirectory(for: spec, overrideRoot: storeRoot) == nil)
     let installed = try ModelInstaller.install(archiveURL: archiveURL, spec: spec, overrideRoot: storeRoot)
     precondition(ModelStore.installedDirectory(for: spec, overrideRoot: storeRoot) == installed)
+    precondition(installedParakeet())
     precondition(!fm.fileExists(atPath: staleDir.path), "Stale revision should be removed")
     let gotCfg = try Data(contentsOf: installed.appendingPathComponent("config.json"))
     let gotWeight = try Data(contentsOf: installed.appendingPathComponent("Encoder.mlmodelc/weights/weight.bin"))
@@ -143,6 +158,7 @@ import Foundation
     // Removal cleans up cleanly.
     try ModelStore.remove(.parakeet, overrideRoot: storeRoot)
     precondition(ModelStore.installedDirectory(for: spec, overrideRoot: storeRoot) == nil)
+    precondition(!installedParakeet())
     print("ModelStore catalog, streaming Apple Archive + direct HF install, checksum guards and removal passed")
   }
 }

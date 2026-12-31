@@ -67,7 +67,16 @@ struct SpeechModelCatalog: Codable, Equatable, Sendable {
 enum ModelStore {
   static let verifiedMarkerName = ".verified"
 
+  // The signed catalog is immutable for the process lifetime. Keep user choices
+  // and install markers live, and retry reads if the initial load failed.
+  private static let mainCatalog = readCatalog(.main)
+
   static func catalog(bundle: Bundle = .main) -> SpeechModelCatalog? {
+    if bundle === Bundle.main, let mainCatalog { return mainCatalog }
+    return readCatalog(bundle)
+  }
+
+  private static func readCatalog(_ bundle: Bundle) -> SpeechModelCatalog? {
     guard let url = bundle.url(forResource: "ModelCatalog", withExtension: "json"),
       let data = try? Data(contentsOf: url)
     else { return nil }

@@ -145,16 +145,12 @@ final class KeyboardViewController: UIInputViewController {
   private static var cachedAppleBackup: (value: Bool, checkedAt: TimeInterval)?
   private static let appleBackupTTL: TimeInterval = 300
 
-  private func refreshAppleBackupIfNeeded(for settings: Preferences) {
-    let hasOfflineModel = ModelStore.preferredOfflineModel() != nil
-    let hasPreferredLocalModel =
-      settings.speechEngine == .nemotron
-      ? (ModelStore.isInstalled(.nemotron) || hasOfflineModel)
-      : hasOfflineModel
-    let needsAppleCheck =
-      settings.speechEngine == .apple
-      || settings.activePreview == .apple
-      || !hasPreferredLocalModel
+  // Only a warm-up hint. Revalidate the model and user settings at commit.
+  private var warmEngine: PreviewMode?
+  private func prepareSpeechPlan(for settings: Preferences) {
+    let plan = resolvedSpeechPlan(for: settings)
+    warmEngine = plan.hasLocalModel && plan.engine != .apple ? plan.engine : nil
+    let needsAppleCheck = plan.engine == .apple || settings.activePreview == .apple
     guard needsAppleCheck else { return }
     let now = ProcessInfo.processInfo.systemUptime
     if let cached = Self.cachedAppleBackup, now - cached.checkedAt < Self.appleBackupTTL {
@@ -174,21 +170,19 @@ final class KeyboardViewController: UIInputViewController {
   private func resolvedSpeechPlan(for settings: Preferences) -> (
     engine: PreviewMode, preview: PreviewMode?, hasLocalModel: Bool
   ) {
-    let hasOfflineModel = ModelStore.preferredOfflineModel() != nil
-    let hasNemotron = ModelStore.isInstalled(.nemotron)
     switch settings.speechEngine {
     case .nemotron:
-      if hasNemotron {
+      if ModelStore.isInstalled(.nemotron) {
         return (.nemotron, settings.activePreview, true)
       }
-      if hasOfflineModel {
+      if ModelStore.preferredOfflineModel() != nil {
         let preview: PreviewMode? =
           settings.activePreview == .nemotron ? .parakeet : settings.activePreview
         return (.parakeet, preview, true)
       }
       return (.apple, appleBackupAvailable ? .apple : nil, false)
     case .parakeet:
-      if hasOfflineModel {
+      if ModelStore.preferredOfflineModel() != nil {
         return (.parakeet, settings.activePreview, true)
       }
       return (.apple, appleBackupAvailable ? .apple : nil, false)
@@ -196,7 +190,7 @@ final class KeyboardViewController: UIInputViewController {
       return (.apple, settings.activePreview, true)
     }
   }
-  private var primed = false
+  private var primedField: UUID?
   private var lastVerifiedEdit: FeedbackMeter.Observation?
   private var practice: PracticeTrace?
   private var typingLayout: TypingLayout?
@@ -614,9 +608,9 @@ final class KeyboardViewController: UIInputViewController {
     board.onLayoutGridChanged = { [weak self] boxes in
       self?.typing.updateSpatialBoxes(boxes)
     }
-    board.onPress = { [weak self] in self?.press() }
+    board.onPress = { [weak self] time in self?.press(at: time) }
     board.onHold = { [weak self] in
-      guard let self, self.primed, self.request == nil else { return }
+      guard let self, self.primedField != nil, self.request == nil else { return }
       self.holding = true
       self.key("mic")
       if self.request == nil { self.holding = false }
@@ -677,7 +671,8 @@ final class KeyboardViewController: UIInputViewController {
     }
     board.onReview = { [weak self] in self?.close(review: $0) }
     capture.useShortPackets = { [weak self] in
-      guard let test = self?.currentPractice, test.signals.interrupted != true else { return false }
+      guard let test = self?.currentPractice else { return true }
+      guard test.signals.interrupted != true else { return false }
       return test.round.shortSpeechPackets
     }
     capture.onStarted = { [weak self] open, setup, frames, rate in
@@ -699,6 +694,9 @@ final class KeyboardViewController: UIInputViewController {
     NotificationCenter.default.addObserver(
       self, selector: #selector(hostDidEnterBackground),
       name: UIApplication.didEnterBackgroundNotification, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(hostDidBecomeActive),
+      name: .NSExtensionHostDidBecomeActive, object: nil)
   }
   deinit {
     NotificationCenter.default.removeObserver(self)
@@ -734,7 +732,7 @@ final class KeyboardViewController: UIInputViewController {
     prefs = settings ?? Preferences()
     typing.setup(board, prefs, storage: settings != nil)
     board.prepareHaptics()
-    refreshAppleBackupIfNeeded(for: prefs)
+    prepareSpeechPlan(for: prefs)
     updateTypingLayout(force: true)
     board.hand = prefs.hand ?? 0
     focused = field
@@ -804,13 +802,27 @@ final class KeyboardViewController: UIInputViewController {
   }
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    guard view.window != nil else { return }
+    hostDidBecomeActive()
+  }
+
+  // A system overlay can resign and restore the host without presenting the keyboard again.
+  @objc private func hostDidBecomeActive() {
+    guard viewIfLoaded?.window != nil else { return }
     let needsSwitch = needsInputModeSwitchKey
     if board.nextKeyboard != needsSwitch {
       board.nextKeyboard = needsSwitch
       board.rebuild()
     }
     updateTypingLayout(force: true)
+    resizeKeyboard()
+    view.setNeedsLayout()
+    board.setNeedsLayout()
+    #if !VOICE_MILL_FIXTURE
+      // Only load the local page. No media request until touch-down.
+      if fullAccess, !board.typingTest, textDocumentProxy.isSecureTextEntry != true {
+        capture.prepare()
+      }
+    #endif
   }
   #if DEBUG && targetEnvironment(simulator) && VOICE_MILL_FIXTURE
     #if VOICE_MILL_LIVE
@@ -1287,11 +1299,7 @@ final class KeyboardViewController: UIInputViewController {
     unprime()
     if request != nil { fail("Canceled", discard: true) }
     close(lost: true)
-    if unloadModel {
-      capture.teardown()
-    } else {
-      capture.cancel()
-    }
+    capture.teardown()
     engine.releaseResources(unload: unloadModel)
     playback.release()
     flushTypingMetrics()
@@ -1311,22 +1319,21 @@ final class KeyboardViewController: UIInputViewController {
       after: textDocumentProxy.documentContextAfterInput ?? "",
       selected: textDocumentProxy.selectedText ?? "")
   }
-  private func press() {
-    guard !board.typingTest, request == nil, fullAccess, boundary() != nil else { return }
-    down = Date()
+  private func press(at time: TimeInterval) {
+    guard !board.typingTest, request == nil, fullAccess, let field,
+      textDocumentProxy.isSecureTextEntry != true else { return }
+    down = Date(timeIntervalSinceNow: time - ProcessInfo.processInfo.systemUptime)
     first = nil
-    primed = true
-    #if !VOICE_MILL_FIXTURE
-      let plan = resolvedSpeechPlan(for: prefs)
-      if plan.hasLocalModel && plan.engine != .apple {
-        engine.prepare(nemotron: plan.engine == .nemotron)
-      }
-    #endif
+    primedField = field
+    // Start buffering before any catalog reads, model warm-up or tap/hold decision.
     capture.primePress()
+    #if !VOICE_MILL_FIXTURE
+      if let warmEngine { engine.prepare(nemotron: warmEngine == .nemotron) }
+    #endif
   }
   private func unprime() {
-    if primed {
-      primed = false
+    if primedField != nil {
+      primedField = nil
       capture.cancelPress()
     }
   }
@@ -1526,6 +1533,11 @@ final class KeyboardViewController: UIInputViewController {
       board.show("Field unavailable")
       return
     }
+    guard primedField == anchor.field else {
+      unprime()
+      board.show("Field changed · Try again")
+      return
+    }
     close()
     // Freeze the recognizer and draft policy together on each mic press.
     let settings = Vault.read(Vault.settings, initial: Preferences()) ?? prefs
@@ -1537,16 +1549,7 @@ final class KeyboardViewController: UIInputViewController {
         return
       }
     #endif
-    if !primed {
-      down = Date()
-      first = nil
-      #if !VOICE_MILL_FIXTURE
-        if plan.hasLocalModel && plan.engine != .apple {
-          engine.prepare(nemotron: plan.engine == .nemotron)
-        }
-      #endif
-    }
-    primed = false
+    primedField = nil
     target = anchor
     stopped = nil
     delivered = nil
@@ -1576,8 +1579,10 @@ final class KeyboardViewController: UIInputViewController {
     }
     watchdog = after(7) { $0.fail("No audio · Try again") }
     limit = after(59) { $0.stop() }
+    // Replaying buffered events can synchronously finish a failed attempt.
     update { $0.attempts += 1 }
-    capture.start()
+    capture.commitPress()
+    guard request == id else { return }
     record { _, _ in }
   }
   private func record(_ change: (inout BuildStats, ReportAttempt) -> Void) {
@@ -1608,6 +1613,10 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     if text.isEmpty {
+      if result.route == "no audio", first == nil {
+        fail("No audio · Try again")
+        return
+      }
       fail("", discard: true)
       typing.refresh(textDocumentProxy)
       return

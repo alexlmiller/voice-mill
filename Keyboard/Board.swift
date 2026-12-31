@@ -66,13 +66,14 @@ final class Board: UIView, UIInputViewAudioFeedback {
   private(set) var lastTapPoint: CGPoint?
   private(set) var spatialBoxes = [Character: CGRect]()
   var onLayoutGridChanged: (([Character: CGRect]) -> Void)?
-  var onPress: (() -> Void)?
+  var onPress: ((TimeInterval) -> Void)?
   var onHold: (() -> Void)?
   var onRelease: ((Bool) -> Void)?
   var eraseContext: (() -> (Boundary, String)?)?
   var eraseWords: ((String) -> Void)?
   private var pressTimer: Timer?
   private var held = false
+  private var micTouched = false
   private let removal = UILabel()
   private var origin: CGPoint?
   private var original: Boundary?
@@ -413,10 +414,12 @@ final class Board: UIView, UIInputViewAudioFeedback {
   }
   @objc private func prime(_ button: UIButton, event: UIEvent) {
     let time = event.touches(for: button)?.first?.timestamp ?? ProcessInfo.processInfo.systemUptime
+    micTouched = true
+    KeyboardMicrophoneCapture.mark("Mic touch down")
     settlePending(at: time)
     endPress()
     guard !active, let onPress else { return }
-    onPress()
+    onPress(time)
     pressTimer = timer(0.34) { board in
       guard board.mic.isTracking, board.mic.isTouchInside, board.window != nil, !board.active else {
         return
@@ -431,11 +434,16 @@ final class Board: UIView, UIInputViewAudioFeedback {
     held = false
   }
   @objc private func unprime() {
+    micTouched = false
     if held { onRelease?(false) }
     endPress()
     onCancelPress?()
   }
   @objc private func tapMic() {
+    // Accessibility activation can arrive without touchDown. A physical release
+    // after an interruption must not open a replacement stream.
+    if !micTouched && !active { onPress?(ProcessInfo.processInfo.systemUptime) }
+    micTouched = false
     let release = held
     endPress()
     if release { onRelease?(true) } else { onKey?("mic") }
@@ -793,9 +801,10 @@ final class Board: UIView, UIInputViewAudioFeedback {
   func releaseCachedViews(keepActivePage: Bool) {
     clearTouches()
     stopErase()
-    endPress()
-    // Keep the search query and its keys together while the page is visible.
+    // A memory warning can arrive mid-hold. Keep the release/cancel gesture
+    // and the current emoji search intact while trimming inactive pages.
     if !keepActivePage {
+      endPress()
       search = nil
       panel?.removeFromSuperview()
       panel = nil
@@ -819,6 +828,12 @@ final class Board: UIView, UIInputViewAudioFeedback {
       activePageKey = nil
     }
   }
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard window != nil else { return }
+    if activePageKey == nil { resetPage() }
+    setNeedsLayout()
+  }
   override func layoutSubviews() {
     super.layoutSubviews()
     let inset = safeAreaInsets
@@ -833,7 +848,8 @@ final class Board: UIView, UIInputViewAudioFeedback {
     if compact {
       expand.isHidden = true
       let area = CGRect(x: inset.left, y: 0, width: available, height: bounds.height)
-      let row = VoiceRow(bounds: area, needsGlobe: nextKeyboard)
+      let row = VoiceRow(bounds: area, preferredHeight: preferredHeight(width: available),
+                         needsGlobe: nextKeyboard)
       for (button, slot) in [(mic, row.mic), (mode, row.toggle), (switcher, row.globe), (smile, row.emoji)]
         where !button.isHidden {
         button.place(slot: slot, face: slot.insetBy(dx: 4, dy: 5))
