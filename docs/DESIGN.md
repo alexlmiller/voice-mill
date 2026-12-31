@@ -6,3 +6,7 @@ Let the writer stay in the destination app. During setup explain the model downl
 - **Mac** — Use a configurable shortcut for both short and hands-free dictation. Hold to speak briefly or double-tap for longer passages. Show recording state, elapsed time and live text without taking focus. Keep Escape available to cancel by default.
 
 Keep personal vocabulary and calibration under the writer’s control. Let people review practice text before sharing it.
+
+## Meetings prototype
+
+Keep recording separate from dictation. Explain which sources are active before recording. Review by speaker to compare voices or in time order to follow the conversation. Play a turn from its timestamp. A small pencil changes the speaker for one line. Keep the transcript readable after review and put Copy beside Share in both the result and library.

@@ -5,16 +5,21 @@ import plistlib as pl, hashlib, json, os
 os.chdir(Path(__file__).resolve().parent.parent)
 
 def dump(path, content):
-    Path(path).write_bytes(pl.dumps(content))
+    if not lab or str(path).startswith(".local/"):
+        Path(path).write_bytes(pl.dumps(content))
 
 base = "org.example.voicemill"
 team = ""
-targets = ["App", "Keyboard", "Speech", "Mac"]
+lab = os.getenv("MILL_MEETING_LAB") == "1"
+cloud = lab and os.getenv("MILL_MEETING_ICLOUD") == "1"
+targets = ["App", "Mac"] if lab else ["App", "Keyboard", "Speech", "Mac"]
 def name(t):
+    if lab: return "MeetingLab" + t
     return "VoiceMill" + ("" if t == "App" else t)
 def product(t):
     return name(t) + (".app" if t in ("App", "Mac") else ".appex")
 
+if lab: Path(".local").mkdir(exist_ok=True)
 for t in targets:
     info = dict(
         CFBundleDisplayName="Voice Mill" + (" Speech" if t == "Speech" else ""),
@@ -91,7 +96,24 @@ for t in targets:
                     NSExtensionPrincipalClass="$(PRODUCT_MODULE_NAME)." + ("KeyboardViewController" if keyboard else "TranscriptionAUViewController"),
                 )
             )
-    dump(t + "/Info.plist", info)
+    if lab:
+        info.update(CFBundleDisplayName="Voice Mill Meetings",
+                    NSMicrophoneUsageDescription="Record this meeting for local transcription and speaker review.")
+        if t == "App":
+            info.update(UIBackgroundModes=["audio"])
+        else:
+            info.update(NSAudioCaptureUsageDescription="Include the selected browser’s audio in the meeting.")
+        if cloud:
+            info["VoiceMillMeetingCloud"] = True
+            containers = ["iCloud.$(VOICEMILL_BASE_ID).meetings"]
+            dump(".local/" + t + ".entitlements", {
+                "com.apple.developer.icloud-services": ["CloudDocuments"],
+                "com.apple.developer.icloud-container-identifiers": containers,
+                "com.apple.developer.ubiquity-container-identifiers": containers,
+            })
+        dump(".local/" + t + ".plist", info)
+    else:
+        dump(t + "/Info.plist", info)
 dump(
     "App/PrivacyInfo.xcprivacy",
     dict(
@@ -231,6 +253,11 @@ for t in targets:
             if os.getenv("MILL_APPLE_TRACE") == "1":
                 resources[".build/apple-trace.txt"] = "text"
 
+    if lab:
+        sources = [str(p) for p in sorted(Path("Meetings").glob("*.swift"))]
+        resources, frameworks = {}, {}
+        package = add("fluid", "XCLocalSwiftPackageReference", relativePath=os.environ["FLUID_AUDIO_PATH"])
+        audio = add(t+"audio", "XCSwiftPackageProductDependency", productName="FluidAudio")
     phases = []
     for kind, files in [("Sources", dict.fromkeys(sources, "sourcecode.swift")), ("Resources", resources), ("Frameworks", frameworks)]:
         items = []
@@ -238,6 +265,8 @@ for t in targets:
             if path not in refs:
                 refs[path] = add(path, "FileReference", path=path, lastKnownFileType=ft, sourceTree="<group>")
             items.append(add(t + path, "BuildFile", fileRef=refs[path]))
+        if lab and kind == "Frameworks":
+            items.append(add(t+"fluid", "BuildFile", productRef=audio))
         phases.append(add(t + kind, kind + "BuildPhase", files=items, buildActionMask=2147483647, runOnlyForDeploymentPostprocessing=0))
 
     deps = []
@@ -246,7 +275,14 @@ for t in targets:
         PRODUCT_BUNDLE_IDENTIFIER="$(VOICEMILL_BASE_ID)" + ("" if t == "App" else "." + t.lower()),
         INFOPLIST_FILE=t + "/Info.plist",
     )
-    if t == "Mac":
+    if lab:
+        settings.update(INFOPLIST_FILE=".local/" + t + ".plist", PRODUCT_BUNDLE_IDENTIFIER="org.example.voicemill.lab."+t.lower())
+        if cloud:
+            settings["CODE_SIGN_ENTITLEMENTS"] = ".local/" + t + ".entitlements"
+            settings["PRODUCT_BUNDLE_IDENTIFIER"] = "$(VOICEMILL_BASE_ID).meetings." + t.lower()
+        if t == "Mac":
+            settings.update(SDKROOT="macosx", SUPPORTED_PLATFORMS="macosx", MACOSX_DEPLOYMENT_TARGET="26.0", TARGETED_DEVICE_FAMILY="")
+    elif t == "Mac":
         settings.update(
             SDKROOT="macosx",
             SUPPORTED_PLATFORMS="macosx",
@@ -292,6 +328,7 @@ for t in targets:
         buildPhases=phases,
         buildRules=[],
         dependencies=deps,
+        **(dict(packageProductDependencies=[audio]) if lab else {}),
     )
 
 group = add("products", "Group", children=products, name="Products", sourceTree="<group>")
@@ -326,11 +363,12 @@ project = add(
     knownRegions=["en", "Base"],
     mainGroup=tree,
     productRefGroup=group,
-    projectDirPath="",
+    projectDirPath=".." if lab else "",
     projectRoot="",
     targets=list(map(uid, targets)),
+    **(dict(packageReferences=[package]) if lab else {}),
 )
-p = Path("VoiceMill.xcodeproj")
+p = Path(".local/MeetingLab.xcodeproj" if lab else "VoiceMill.xcodeproj")
 p.mkdir(exist_ok=True)
 dump(p / "project.pbxproj", dict(archiveVersion=1, classes={}, objectVersion=56, objects=objects, rootObject=project))
 pbx = p / "project.pbxproj"
