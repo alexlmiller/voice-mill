@@ -2,7 +2,7 @@
 
 Let the writer stay in the destination app. During setup explain the model download and what each platform permission enables. Keep optional model choices in Advanced.
 
-- **iPhone** — Keep dictation on the keyboard. Hold the microphone and release to insert, or tap to start and tap to finish. Keep the mic, emoji picker and keyboard switcher available when the keys collapse. Emoji search uses the letter keys temporarily and keeps the query out of the destination field. Remember the last layout across fields and show the full keyboard for typing practice.
+- **iPhone** — Keep dictation on the keyboard. Hold the microphone and release to insert, or tap to start and tap to finish. Keep the mic, emoji picker and keyboard switcher available when the keys collapse. When the collapsed keyboard opens with Full Access in a nonsecure field, prepare the selected offline recognizer in the background. Wait for a microphone press to request audio. Emoji search uses the letter keys temporarily and keeps the query out of the destination field. Remember the last layout across fields and show the full keyboard for typing practice.
 - **Mac** — Use a configurable shortcut for both short and hands-free dictation. Hold to speak briefly or double-tap for longer passages. Show recording state, elapsed time and live text without taking focus. Keep Escape available to cancel by default.
 
 Keep personal vocabulary and calibration under the writer’s control. Let people review practice text before sharing it.

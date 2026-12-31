@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreML
 import Foundation
 
 struct SpeechResult: Sendable {
@@ -48,7 +49,42 @@ private final class SpyChannel: NSObject, AUMessageChannel {
 }
 
 @main enum LifecycleTests {
+  private static func checkDecoderProjection() throws {
+    typealias Backend = ParakeetCoreMLBackend
+    let size = Backend.Constants.decoderHiddenSize
+    let special: [Float] = [-0.0, .infinity, -.infinity, .nan, 0x1p-24, -0x1p-14]
+    for sourceType: MLMultiArrayDataType in [.float32, .float16] {
+      for stride in [1, 2] {
+        let shape: [NSNumber] = [1, NSNumber(value: size), NSNumber(value: stride)]
+        let source = try MLMultiArray(shape: shape, dataType: sourceType)
+        let output = try MLMultiArray(shape: shape, dataType: .float32)
+        let reference = try MLMultiArray(shape: shape, dataType: .float32)
+        for i in 0..<source.count {
+          try Backend.setFloatValue(1, in: output, atLinearIndex: i)
+          try Backend.setFloatValue(1, in: reference, atLinearIndex: i)
+          let index = i / stride
+          let value = index < special.count ? special[index] : Float(sin(Double(i)))
+          try Backend.setFloatValue(value, in: source, atLinearIndex: i)
+          if i % stride == 0 {
+            let scalar = try Backend.floatValue(in: source, atLinearIndex: i)
+            try Backend.setFloatValue(scalar, in: reference, atLinearIndex: i)
+          }
+        }
+        try Backend.copyNormalizedDecoderProjection(source, hiddenAxis: 1, into: output)
+        precondition(memcmp(output.dataPointer, reference.dataPointer, output.count * 4) == 0)
+      }
+    }
+    print("Decoder projections match scalar copies bit for bit, including strided layouts")
+  }
+
   static func main() async throws {
+    try checkDecoderProjection()
+    for error: Error in [CancellationError(), ParakeetError.cancelled, ParakeetError.invalidFrames,
+      ParakeetError.modelNotFound] {
+      precondition(!ParakeetError.allowsCPUFallback(error))
+    }
+    precondition(ParakeetError.allowsCPUFallback(ParakeetError.initializationFailed))
+    precondition(ParakeetError.allowsCPUFallback(ParakeetError.transcriptionFailed(code: -1, message: nil)))
     // 1. SpeechLink.disconnect(unload: true) sends "unload", releases its channel,
     //    and cleanly reconnects on subsequent warm().
     var created = 0

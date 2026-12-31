@@ -240,7 +240,13 @@ final class SpeechClient {
     finishRecording(pcm)
   }
 
-  private func finishRecording(_ pcm: Data) {
+  private func finishRecording(_ pcm: Data, retry: Bool = false) {
+    #if DEBUG && targetEnvironment(simulator) && VOICE_MILL_UNAVAILABLE
+      if !retry {
+        finish(nil, "discovery · no backup")
+        return
+      }
+    #endif
     // If a short clip is stuck loading Core ML, give an installed system
     // model a chance without canceling or starting a second Parakeet load.
     if !preferApple, pcm.count < 14 * 64000 {
@@ -266,17 +272,11 @@ final class SpeechClient {
     pending = pcm
     completion = callback
     preferApple = false
-    transcribe(pcm, retry: true)
+    finishRecording(pcm, retry: true)
   }
 
-  private func transcribe(_ pcm: Data, retry: Bool = false) {
+  private func transcribe(_ pcm: Data) {
     let id = generation
-    #if DEBUG && targetEnvironment(simulator) && VOICE_MILL_UNAVAILABLE
-      if !retry {
-        finish(nil, "discovery · no backup")
-        return
-      }
-    #endif
     if preferApple {
       apple(pcm, id: id)
       // Don't let a slow or unavailable Apple extension stall an entire clip.

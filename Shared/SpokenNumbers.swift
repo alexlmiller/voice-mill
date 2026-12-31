@@ -19,8 +19,9 @@ enum SpokenNumbers {
 
   // Keep quotes, addresses, identifiers and existing numeric tokens intact.
   // Punctuation and newlines are tokens too, so a phrase cannot cross them.
+  static let domainPattern = #"(?<![\p{L}\p{N}_-])(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?![\p{L}\p{N}_-])"#
   private static let lexer = try! NSRegularExpression(
-    pattern: #"(?i)“[^”]*”?|"[^"]*"?|\x60[^\x60]*\x60?|(?:https?://|www\.)\S+|[\p{L}\p{N}_.'’+-]+@[\w.-]+|[0-9]+(?:\.[0-9]+)+|[\p{L}\p{N}_'’]+|[^ \t]"#)
+    pattern: #"(?i)“[^”]*”?|"[^"]*"?|\x60[^\x60]*\x60?|(?:https?://|www\.)\S+|[\p{L}\p{N}_.'’+-]+@[\w.-]+|\#(domainPattern)(?:[/?#]\S*)?|[0-9]+(?:\.[0-9]+)+|[\p{L}\p{N}_'’]+|[^ \t]"#)
 
   private struct Value {
     var digits: String
@@ -29,13 +30,20 @@ enum SpokenNumbers {
 
   private struct Phrase {
     let words: [String]
+    let ranges: [NSRange]
 
     subscript(_ i: Int) -> String { words.indices.contains(i) ? words[i] : "" }
 
     func pair(_ i: Int) -> (amount: Int, end: Int)? {
       if let n = small[self[i]] { return (n, i + 1) }
       guard let base = tens[self[i]] else { return nil }
-      let next = self[i + 1] == "-" ? i + 2 : i + 1
+      var next = i + 1
+      if self[next] == "-" {
+        // Only "twenty-five" is a compound. Preserve "twenty - five".
+        guard ranges.indices.contains(i + 2), NSMaxRange(ranges[i]) == ranges[next].location,
+          NSMaxRange(ranges[next]) == ranges[i + 2].location else { return (base, next) }
+        next += 1
+      }
       if let unit = small[self[next]], (1...9).contains(unit) {
         return (base + unit, next + 1)
       }
@@ -46,7 +54,9 @@ enum SpokenNumbers {
       guard let first = pair(i) else { return nil }
       guard self[first.end] == "hundred", (1...9).contains(first.amount) else { return first }
       let end = first.end + 1
-      if let rest = pair(self[end] == "and" ? end + 1 : end), rest.amount > 0 {
+      // In "one hundred and two hundred", the two starts a new number.
+      if let rest = pair(self[end] == "and" ? end + 1 : end), rest.amount > 0,
+        self[rest.end] != "hundred" {
         return (100 * first.amount + rest.amount, rest.end)
       }
       return (100 * first.amount, end)
@@ -55,14 +65,15 @@ enum SpokenNumbers {
     func integer(_ i: Int) -> Value? {
       if isDigits(self[i]) { return Value(digits: self[i], end: i + 1) }
       guard var part = group(i) else { return nil }
-      // Descending scales keep each group bounded and reject a second multiplier.
+      // Only descending scales belong to the same number.
       var total = 0
-      var previous = Int.max
-      while part.amount > 0, let scale = scales[self[part.end]], scale < previous {
+      while part.amount > 0, let scale = scales[self[part.end]] {
         total += part.amount * scale
-        previous = scale
         let end = part.end + 1
-        guard let rest = group(self[end] == "and" ? end + 1 : end), rest.amount > 0 else {
+        // Check the next scale before consuming its coefficient. Otherwise
+        // "one thousand and two thousand" would become "1002 thousand".
+        guard let rest = group(self[end] == "and" ? end + 1 : end), rest.amount > 0,
+          (scales[self[rest.end]] ?? 1) < scale else {
           return Value(digits: String(total), end: end)
         }
         part = rest
@@ -137,7 +148,7 @@ enum SpokenNumbers {
   static func apply(_ text: String, preserving dictionary: [(NSRange, String)] = []) -> String {
     let source = text as NSString
     let ranges = lexer.matches(in: text, range: NSRange(location: 0, length: source.length)).map(\.range)
-    let phrase = Phrase(words: ranges.map { source.substring(with: $0).lowercased() })
+    let phrase = Phrase(words: ranges.map { source.substring(with: $0).lowercased() }, ranges: ranges)
     var edits = dictionary
     var i = 0
     while i < ranges.count {

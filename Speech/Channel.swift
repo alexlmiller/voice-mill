@@ -116,9 +116,10 @@ actor TranscriptionRecognizer {
     guard samples.allSatisfy(\.isFinite), samples.contains(where: { abs($0) > 0.002 }) else {
       return ["status": "done", "text": ""]
     }
+    let started = generation
     do { return try await run(samples) } catch {
       try Task.checkCancellation()
-      guard !cpu else { throw error }
+      guard started == generation, !cpu, ParakeetError.allowsCPUFallback(error) else { throw error }
       model?.unload()
       model = nil
       cpu = true
@@ -161,7 +162,7 @@ final class TranscriptionAUMessageChannel: NSObject, AUMessageChannel {
   private var audio = Data()
   private var rate = 0.0
   private var job: Task<Void, Never>?
-  private var warmTask: Task<Void, Never>?
+  private var warming: (command: String, task: Task<Void, Never>)?
   private var reply = ["status": "waiting"]
 
   private func complete(_ answer: [String: String], for id: String) {
@@ -188,20 +189,29 @@ final class TranscriptionAUMessageChannel: NSObject, AUMessageChannel {
       return ok
     }
     if command == "unload" {
-      warmTask?.cancel()
-      warmTask = nil
+      warming?.task.cancel()
+      warming = nil
       reset()
       Task { [engine] in await engine.unload() }
       return ok
     }
-    if command == "warmNemotron" {
-      warmTask?.cancel()
-      warmTask = Task(priority: .userInitiated) { [engine] in try? await engine.prepareNemotron() }
-      return ok
-    }
-    if command == "warm" {
-      warmTask?.cancel()
-      warmTask = Task(priority: .userInitiated) { [engine] in _ = try? await engine.prepare() }
+    if command == "warmNemotron" || command == "warm" {
+      // A press can arrive while presentation is still loading the model.
+      // Join that load even on a slow first launch.
+      if warming?.command == command { return ok }
+      warming?.task.cancel()
+      let task = Task(priority: .userInitiated) { [weak self, engine] in
+        guard !Task.isCancelled else { return }
+        if command == "warmNemotron" {
+          try? await engine.prepareNemotron()
+        } else {
+          _ = try? await engine.prepare()
+        }
+        self?.lock.withLock {
+          if !Task.isCancelled { self?.warming = nil }
+        }
+      }
+      warming = (command, task)
       return ok
     }
     if command == "begin" {
