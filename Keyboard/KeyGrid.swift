@@ -116,10 +116,12 @@ struct VoiceRow {
   let mic: CGRect
   let toggle: CGRect
 
-  init(bounds: CGRect, needsGlobe: Bool) {
+  init(bounds: CGRect, preferredHeight: CGFloat, needsGlobe: Bool) {
     let side = min(60, bounds.width / 6)
-    let row = CGRect(x: bounds.minX, y: max(bounds.minY, bounds.maxY - Self.height),
-                     width: bounds.width, height: min(bounds.height, Self.height))
+    // The host can clip to the compact height before the old full-height bounds resize.
+    let visible = min(bounds.height, preferredHeight)
+    let row = CGRect(x: bounds.minX, y: bounds.minY + max(0, visible - Self.height),
+                     width: bounds.width, height: min(visible, Self.height))
     globe = CGRect(x: row.minX, y: row.minY, width: needsGlobe ? side : 0, height: row.height)
     toggle = CGRect(x: row.maxX - side, y: row.minY, width: side, height: row.height)
     emoji = CGRect(x: globe.maxX, y: row.minY, width: side, height: row.height)

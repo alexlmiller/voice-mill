@@ -53,7 +53,7 @@ final class KeyboardMicrophoneCapture: NSObject {
     private var pressTimeout: Task<Void, Never>?
     private var pendingMessages: [[String: Any]] = []
     private var pendingLimit = 48
-    var hasWebView: Bool { webView != nil }
+    fileprivate func owns(_ page: WKWebView?) -> Bool { page != nil && page === webView }
 
     deinit {
         pressTimeout?.cancel()
@@ -69,8 +69,8 @@ final class KeyboardMicrophoneCapture: NSObject {
     }
 
     func primePress() {
-        // Defer WKWebView creation until the user actually touches the mic key so
-        // ordinary typing pays zero WebKit memory or startup overhead.
+        // Only a mic gesture may open the stream. Buffer from the first packet
+        // until the touch resolves to either a tap, a hold, or a cancellation.
         guard captureID == nil, !startsWhenPageIsReady else { return }
         provisional = true
         captureID = UUID().uuidString
@@ -112,20 +112,13 @@ final class KeyboardMicrophoneCapture: NSObject {
         loadPageIfNeeded()
     }
 
-    func start() {
-        if provisional {
-            let messages = pendingMessages
-            clearPress()
-            for message in messages { handleMessage(message) }
-            return
-        }
-        captureID = UUID().uuidString
-        guard isPageReady else {
-            startsWhenPageIsReady = true
-            loadPageIfNeeded()
-            return
-        }
-        evaluate(startCaptureCall())
+    func commitPress() {
+        // A timed-out or interrupted press must never start a new stream
+        // halfway through the user's sentence.
+        guard provisional, captureID != nil else { onFailure?(); return }
+        let messages = pendingMessages
+        clearPress()
+        for message in messages { handleMessage(message) }
     }
 
     func stop() {
@@ -174,6 +167,7 @@ final class KeyboardMicrophoneCapture: NSObject {
 
     private func loadPageIfNeeded() {
         guard !isLoadingPage else { return }
+        Self.mark("Load capture page")
         isLoadingPage = true
         (webView ?? makeWebView()).load(URLRequest(url: KeyboardMicrophoneCaptureSchemeHandler.pageURL))
     }
@@ -253,6 +247,7 @@ final class KeyboardMicrophoneCapture: NSObject {
         }
         switch type {
         case .ready:
+            Self.mark("Capture page ready")
             isPageReady = true
             isLoadingPage = false
             if startsWhenPageIsReady {
@@ -297,7 +292,7 @@ extension KeyboardMicrophoneCapture: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
-        fail()
+        if owns(webView) { fail() }
     }
 
     func webView(
@@ -305,15 +300,14 @@ extension KeyboardMicrophoneCapture: WKNavigationDelegate {
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: any Error
     ) {
-        fail()
+        if owns(webView) { fail() }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard owns(webView) else { return }
         isPageReady = false
         fail()
-        if self.webView === webView {
-            teardown()
-        }
+        teardown()
     }
 }
 
@@ -325,7 +319,10 @@ extension KeyboardMicrophoneCapture: WKUIDelegate {
         type: WKMediaCaptureType,
         decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
     ) {
-        decisionHandler(frame.isMainFrame && webView.url == KeyboardMicrophoneCaptureSchemeHandler.pageURL && type == .microphone ? .grant : .deny)
+        Self.mark("Capture permission decision")
+        let requested = owns(webView) && captureID != nil && frame.isMainFrame
+            && webView.url == KeyboardMicrophoneCaptureSchemeHandler.pageURL && type == .microphone
+        decisionHandler(requested ? .grant : .deny)
     }
 }
 
@@ -341,6 +338,7 @@ private final class KeyboardMicrophoneCaptureMessageRelay: NSObject, WKScriptMes
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) {
-        capture?.handleMessage(message.body)
+        guard let capture, capture.owns(message.webView) else { return }
+        capture.handleMessage(message.body)
     }
 }

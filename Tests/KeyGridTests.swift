@@ -5,7 +5,12 @@ enum KeyGridTests {
     for width: CGFloat in [310, 375, 452, 655, 801] {
       for globe in [true, false] {
         for height in [VoiceRow.height, VoiceRow.height + VoiceRow.statusHeight, VoiceRow.height + VoiceRow.pickerHeight] {
-          let row = VoiceRow(bounds: CGRect(x: 12, y: 0, width: width, height: height), needsGlobe: globe)
+          let row = VoiceRow(bounds: CGRect(x: 12, y: 0, width: width, height: height),
+                             preferredHeight: height, needsGlobe: globe)
+          let restored = VoiceRow(bounds: CGRect(x: 12, y: 0, width: width, height: 267),
+                                  preferredHeight: height, needsGlobe: globe)
+          precondition([restored.globe, restored.emoji, restored.mic, restored.toggle]
+            == [row.globe, row.emoji, row.mic, row.toggle], "controls outside restored keyboard")
           precondition(row.globe.minX == 12 && row.globe.maxX == row.emoji.minX)
           precondition(row.emoji.width >= 44 && row.emoji.maxX == row.mic.minX)
           precondition(globe ? row.globe.width >= 44 : row.globe.width == 0)

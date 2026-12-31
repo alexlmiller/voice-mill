@@ -111,6 +111,13 @@ format-test:
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Tests/FormatTrialTests.swift -o "$(STORAGE)/format-tests"
 	"$(STORAGE)/format-tests"
 
+# Run against a booted simulator without requesting microphone access.
+.PHONY: capture-press-test
+capture-press-test:
+	@test -n "$(UDID)" || { echo "Set UDID to a booted iOS Simulator"; exit 1; }
+	xcrun --sdk iphonesimulator swiftc -target "$$(uname -m)-apple-ios26.0-simulator" -module-cache-path "$(STORAGE)/bridge-cache" Keyboard/KeyboardMicrophoneCapture.swift Keyboard/KeyboardMicrophoneCaptureSchemeHandler.swift Tests/CapturePressTests.swift -o "$(STORAGE)/press-tests"
+	xcrun simctl spawn "$(UDID)" "$(STORAGE)/press-tests"
+
 .PHONY: input-test
 input-test:
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" Keyboard/TapOrder.swift Tests/TapTests.swift -o "$(STORAGE)/taps"
