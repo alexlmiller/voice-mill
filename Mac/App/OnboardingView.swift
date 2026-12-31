@@ -78,7 +78,7 @@ struct OnboardingView: View {
       Text("Welcome to Voice Mill")
         .font(.largeTitle.weight(.bold))
 
-      Text("Fast, private voice writing anywhere on your Mac. Every word is transcribed and formatted right on Apple Silicon—no cloud servers, no audio uploads.")
+      Text("Fast, private voice writing anywhere on your Mac. Voice Mill transcribes on Apple Silicon. Meeting transcripts sync only if you enable iCloud.")
         .font(.body)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
@@ -96,7 +96,7 @@ struct OnboardingView: View {
         )
         featureRow(
           symbol: "lock.shield",
-          title: "100% On-Device",
+          title: "On-device recognition",
           detail: "Powered by Fluid Speech Pro, Nemotron, Edge punctuation, and Apple's on-device language model."
         )
       }
@@ -115,7 +115,7 @@ struct OnboardingView: View {
       permissionCard(
         symbol: "mic.fill",
         title: "Microphone",
-        subtitle: "Captures audio strictly in memory while recording. The mic stays off when idle.",
+        subtitle: "Dictation audio stays in memory. Meetings use temporary audio files until you finish review.",
         granted: controller.microphoneAuthorized,
         buttonTitle: "Allow Microphone"
       ) {

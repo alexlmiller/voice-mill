@@ -92,6 +92,7 @@ final class AppController {
   private var cancelledRecoveryText: String?
 
   // Core subsystems
+  @ObservationIgnored weak var meetings: MeetingSession?
   let hotkeyMonitor = HotkeyMonitor()
   let modelDownloader = MacModelDownloader()
   private let audioCapture = MacAudioCapture()
@@ -149,6 +150,10 @@ final class AppController {
   }
 
   init() {
+    if MeetingSession.isSample {
+      self.prefs = MacPreferences()
+      return
+    }
     let loaded = MacPreferencesStore.load()
     self.prefs = loaded
     self.history = TranscriptHistoryStore.load(
@@ -370,6 +375,10 @@ final class AppController {
   }
 
   private func startRecording(handsFree: Bool) {
+    if meetings?.busyRecording == true {
+      hotkeyMonitor.triggerExternal(.externalCancel)
+      return
+    }
     guard microphoneAuthorized else {
       requestMicrophonePermission()
       showToast(PillToast(

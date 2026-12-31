@@ -35,7 +35,12 @@ testflight-export:
 	python3 -B Tools/testflight.py
 privacy-check:
 	python3 -B Tools/check-privacy.py
-test: report-test telemetry-test
+.PHONY: meeting-test
+meeting-test:
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" Meetings/MeetingTurn.swift Tests/MeetingReviewTests.swift -o "$(STORAGE)/meeting-tests"
+	"$(STORAGE)/meeting-tests"
+
+test: report-test telemetry-test meeting-test
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Tests/main.swift -o "$(STORAGE)/check"
 	"$(STORAGE)/check"
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Tests/ConventionTests.swift -o "$(STORAGE)/conventions"

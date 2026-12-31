@@ -14,10 +14,24 @@ import SwiftUI
 
 @main
 struct VoiceMill: App {
+  @StateObject private var session = MeetingSession()
+  @State private var meetings = MeetingSession.isSample
+
   var body: some Scene {
     WindowGroup {
-      Dashboard()
-        .tint(
+      TabView(selection: Binding(
+        get: { meetings },
+        set: { if !session.busyRecording { meetings = $0 } }
+      )) {
+        Tab("Meetings", systemImage: "person.2", value: true) {
+          MeetingView(session: session)
+        }
+        Tab("Settings", systemImage: "gearshape", value: false) {
+          Dashboard(session: session) { meetings = true }
+        }
+      }
+      .modifier(MeetingRefresh(library: session.library))
+      .tint(
           Color(
             uiColor: .init(dynamicProvider: {
               $0.userInterfaceStyle == .dark
@@ -28,6 +42,9 @@ struct VoiceMill: App {
 }
 
 struct Dashboard: View {
+  @ObservedObject var session: MeetingSession
+  let resume: () -> Void
+
   @Environment(\.scenePhase) private var phase
   @StateObject private var models = ModelDownloader.shared
   @State private var prefs = Preferences()
@@ -83,7 +100,14 @@ struct Dashboard: View {
   var body: some View {
     NavigationStack {
       List {
-        if needsSetup {
+        if session.phase == .review {
+          Button("Resume meeting review") {
+            session.browsing = false
+            session.selectedMeeting = nil
+            resume()
+          }
+        }
+        if needsSetup && !MeetingSession.isSample {
           Section {
             setupRows
           } header: {
@@ -95,6 +119,7 @@ struct Dashboard: View {
           }
         }
 
+        MeetingSettingsSection(library: session.library)
         Section("Keyboard") {
           Toggle(
             "Autocorrect",
@@ -157,7 +182,7 @@ struct Dashboard: View {
           }
         #endif
       }
-      .navigationTitle("Voice Mill")
+      .navigationTitle("Settings")
       .onAppear { refresh() }
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
@@ -179,7 +204,7 @@ struct Dashboard: View {
     }
     .onAppear {
       refresh()
-      models.ensureDefaultModelIfNeeded()
+      if !MeetingSession.isSample { models.ensureDefaultModelIfNeeded() }
       if loaded, prefs.layoutBias?.isEmpty == false,
         let history = Vault.read(PracticeRound.historyKey, initial: PracticeBook())
       {
@@ -355,6 +380,7 @@ struct Dashboard: View {
   }
 
   func refresh() {
+    guard !MeetingSession.isSample else { return }
     models.refresh()
     mic = AVAudioApplication.shared.recordPermission == .granted
     let keyboardID = AppIdentity.base + ".keyboard"
@@ -654,7 +680,7 @@ struct Dashboard: View {
     List {
       Section("Full Access") {
         Text(
-          "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. Speech models are downloaded once over HTTPS from Voice Mill’s Cloudflare R2 CDN (with pinned Hugging Face fallback), verified by SHA-256 on device, and stored in the shared App Group container so app updates do not re-download them. After download, all dictation runs offline on this iPhone. If Apple is preferred, Fluid Speech also starts after half a second or on failure. The first successful result wins. Nemotron streams locally and falls back to Fluid Speech if needed. For Fluid Speech, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Voice Mill sends no audio or text to a server."
+          "The keyboard uses a bundled WebKit page for microphone access and a local audio extension for recognition. Speech models are downloaded once over HTTPS from Voice Mill’s Cloudflare R2 CDN (with pinned Hugging Face fallback), verified by SHA-256 on device, and stored in the shared App Group container so app updates do not re-download them. After download, all dictation runs offline on this iPhone. If Apple is preferred, Fluid Speech also starts after half a second or on failure. The first successful result wins. Nemotron streams locally and falls back to Fluid Speech if needed. For Fluid Speech, installed Apple speech can help on failure or after a 1.25-second wait on a short clip. An unsuccessful recording stays in memory for retry for up to two minutes while this keyboard and field stay open. Dictation audio and text stay on this device. Meetings use temporary local audio until review ends. Saved meeting titles, speakers and transcripts sync only if you turn on iCloud."
         )
         Text(
           "Audio starts on mic press and stops on release outside, cancellation, dismissal or stop. The limit is one minute. Playback resumption depends on iOS and the player."

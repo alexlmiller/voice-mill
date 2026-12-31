@@ -22,8 +22,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Voice Mill records audio from the selected browser for meeting transcription on this Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Voice Mill records when you press your dictation hotkey and transcribes locally on this Mac.</string>
+	<string>Voice Mill uses your microphone for dictation and meetings you start. Speech is transcribed on this device.</string>
 	<key>VoiceMillBaseID</key>
 	<string>$(VOICEMILL_BASE_ID)</string>
 	<key>VoiceMillModelBaseURL</key>

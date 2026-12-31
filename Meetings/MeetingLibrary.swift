@@ -5,6 +5,7 @@ struct SavedMeeting: Codable, Identifiable, Sendable {
   let id: UUID
   let date: Date
   let transcript: String
+  let title: String?
 }
 
 // Transcripts are immutable. A separate deletion marker takes precedence over
@@ -63,7 +64,7 @@ private struct TranscriptFolder: Sendable {
   @Published private(set) var status = ""
   @Published private(set) var syncing = false
   private let local: TranscriptFolder
-  private let sample = CommandLine.arguments.contains("--sample")
+  private let sample = MeetingSession.isSample
   private let preference = "MeetingSyncAccount"
   private let cloud = TranscriptSync()
   private var pending: Task<Void, Never>?
@@ -78,9 +79,11 @@ private struct TranscriptFolder: Sendable {
     refresh()
   }
 
-  func save(id: UUID, date: Date, transcript: String) throws {
+  func save(id: UUID, date: Date, transcript: String, title: String) throws {
     try local.prepare(local: true)
-    let item = SavedMeeting(id: id, date: date, transcript: transcript)
+    let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let item = SavedMeeting(
+      id: id, date: date, transcript: transcript, title: name.isEmpty ? nil : name)
     guard !FileManager.default.fileExists(atPath: local.file(id, deleted: true).path) else {
       throw CocoaError(.fileWriteFileExists)
     }

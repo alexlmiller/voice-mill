@@ -1,6 +1,14 @@
 # Voice Mill Privacy Policy
 
-Voice Mill is an on-device iOS keyboard and macOS voice-writing app. It sends no audio, keystrokes, typed text, transcripts, or dictionary entries to any server.
+Voice Mill transcribes speech on your iPhone or Mac. Dictation audio, keystrokes, typed text and dictionary entries stay on your device. Meeting transcripts stay local unless you enable iCloud sync or share them.
+
+## Meetings
+
+- Voice Mill records your microphone and, for a Mac browser call, audio from all tabs of the selected browser. The microphone records independently of the mute button in your call. No screen video is saved.
+- Meeting audio and imported working copies stay in temporary local files for playback and transcription. Finishing review or discarding the meeting deletes those files. If the app quits unexpectedly, it attempts cleanup on the next launch. Imported originals remain unchanged.
+- Speaker labels apply to one meeting. Voice Mill saves the title, date and timestamped transcript with speaker names in a local library separate from dictation history. Swipe or use the context menu in the list of saved transcripts to delete one.
+- In iCloud-enabled builds, opting in syncs existing and future saved meetings and deletions through your iCloud account. Audio never syncs. Turning sync off leaves existing copies in place. A deletion marker containing the meeting ID prevents an offline copy from restoring deleted text.
+- Copy puts text on the system clipboard, which may be available on your other devices. The first meeting transcription downloads separate speech and speaker models from Hugging Face.
 
 ## Data processed on your device
 
@@ -12,7 +20,7 @@ Voice Mill is an on-device iOS keyboard and macOS voice-writing app. It sends no
 - **Dictionary, snippets & learned words:** Custom replacements, snippets, and learned words stay strictly local on your device. You can delete entries anytime in **Dictionary** or **Snippets**.
 - **Typing calibration (iOS):** Up to 32 practice results and per-layout key patterns are stored locally on your device. You can delete all calibration data anytime in **Typing calibration → Reset calibration**.
 - **Local diagnostics (optional):** Off by default. If you enable local tracking under **Advanced**, Voice Mill stores only aggregate counts and timing samples locally—never typed text, audio, or dictionary words.
-- **Sharing:** Voice Mill never shares data automatically. Calibration and diagnostic exports happen only when you tap a Share button.
+- **Sharing:** Sharing a transcript with other people requires an explicit action. Calibration and diagnostic exports happen only when you tap a Share button.
 
 ## Contact
 

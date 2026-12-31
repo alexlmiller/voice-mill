@@ -9,4 +9,4 @@ Keep personal vocabulary and calibration under the writer’s control. Let peopl
 
 ## Meetings prototype
 
-Keep recording separate from dictation. Explain which sources are active before recording. Review by speaker to compare voices or in time order to follow the conversation. Play a turn from its timestamp. A small pencil changes the speaker for one line. Keep the transcript readable after review and put Copy beside Share in both the result and library.
+Keep recording separate from dictation. Explain which sources are active before recording. Start with one speaker’s examples. Name the speaker once, then advance or read the full conversation in time order. The Mac sidebar and iPhone tabs keep Settings in reach without losing the active review. Play a turn from its timestamp. A small pencil changes the speaker for one line. Keep the transcript readable after review and put Copy beside Share in both the result and library.
