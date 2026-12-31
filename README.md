@@ -23,7 +23,8 @@ Open **Personalization → Typing calibration** for each layout. Results stay on
 ## Try it with an agent
 
 ```text
-In the Voice Mill checkout, read AGENTS.md first.
+Open https://api.github.com/repositories/1504630088 and use its clone_url
+to check out Voice Mill if needed. Read AGENTS.md first.
 On my Mac, explain the downloads and build Voice Mill locally. Show me onboarding.
 Stop before installation or permission changes and tell me how to quit.
 ```
