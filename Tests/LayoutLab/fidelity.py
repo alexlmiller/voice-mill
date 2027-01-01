@@ -3,6 +3,7 @@ import re
 
 from benchmark import preserves_words, quantities, repairs, words
 from flow import flow
+from lists import _MARKER, _ORDINALS, _value
 from rules_v2 import improve
 
 
@@ -49,7 +50,19 @@ def layout(text):
     source = text
     if ordered:
         source = re.sub(r"\b(I|We) number (?:1|one) (?=want to )", r"\1 ", source, count=1)
-        source = re.sub(r"(?i)(?:^|(?<=[.!?:] ))(?:first|second|third|fourth|fifth)[,:] ", "", source)
+        # Use the list parser's marker vocabulary and verify the sequence.
+        chunks = re.split(r"(?<=[.!?:]) +", source)
+        expected = 1
+        for i, chunk in enumerate(chunks):
+            marker = _MARKER.fullmatch(chunk)
+            if marker:
+                label = marker[1].lower()
+                value = _value(label[7:]) if label.startswith("number ") else _ORDINALS.index(label) + 1
+                if value != expected:
+                    return text
+                chunks[i] = marker[2]
+                expected += 1
+        source = " ".join(chunks)
     # Only allow a missing connector immediately before an actual item.
     parts = re.split(r"(?m)^(?:\d+\. |- )", proposed)
     if len(parts) < 3:
@@ -83,9 +96,9 @@ def clean(raw, ask, entries=()):
     for match in re.finditer(r"\b([a-z]+)(?:,? +)\1\b", raw, re.I):
         if match[1].lower() not in {"i", "we", "the", "a", "it"}:
             return raw, "protected"
-    if re.search(r"(?i)\bbullet\b(?! point\b)", raw) and not re.search(
-            r"(?i)\b(?:next|new) bullet\b", raw):
-        return raw, "protected"
+    for hit in re.finditer(r"\bbullet\b(?! point\b)", raw, re.I):
+        if not re.search(r"\b(?:next|new) $", raw[:hit.start()], re.I):
+            return raw, "protected"
     text = repairs(ask("commands", raw))
     if "\n" in text:
         return text, "commands"

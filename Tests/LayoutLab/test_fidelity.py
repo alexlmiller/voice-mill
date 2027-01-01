@@ -23,7 +23,8 @@ class FidelityTests(unittest.TestCase):
         def destructive(*args):
             self.fail("Should not call command cleanup")
         for text in ("That's very very important.", "Type the words new paragraph.",
-                     "It says ‘new line’ here.", "I need bulleted formatting.", "She said scratch that.", "Take the bullet train."):
+                     "It says ‘new line’ here.", "I need bulleted formatting.", "She said scratch that.", "Take the bullet train.",
+                     "We traveled by bullet train. Next bullet call Pat."):
             self.assertEqual(clean(text, destructive)[0], text)
 
     def test_keep_qualifiers(self):
@@ -34,6 +35,11 @@ class FidelityTests(unittest.TestCase):
             self.assertEqual(clean(text, passthrough)[0], text)
         self.assertEqual(clean("I could just, like, be walking.", passthrough)[0],
                          "I could just be walking.")
+
+    def test_ordinal_markers(self):
+        self.assertEqual(layout("Number 1, test. Number 2, verify."), "1. Test.\n2. Verify.")
+        self.assertTrue(layout("First, go. Second, stop. Third, listen. Fourth, jump. Fifth, look. "
+                               "Sixth, wait.").endswith("\n6. Wait."))
 
     def test_layout_cannot_rewrite(self):
         for out in ("I agree.", "I don't agree to pay 25%.", "1. I agree.\n2. Pay 2.5%."):
