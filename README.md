@@ -37,6 +37,8 @@ Stop before installation or permission changes and tell me how to quit.
 
 On macOS 26 or later with the [build tools](#build), run `make model mac-format-model`, then `make mac-run`. This opens the local build. **Microphone** and **Accessibility** let Voice Mill hear you and insert text. Once enabled, hold **Right Option** to dictate and release to insert. Press **Esc** to cancel.
 
+With **Fast Smart Clean** on, Voice Mill gives the optional AI pass up to 650 ms during final formatting, or 2.4 seconds for dictations of 28 words or more and possible spoken corrections. If it runs late, you still get local punctuation, dictionary replacements and spoken commands. Turn Fast Smart Clean off to wait for the full AI pass.
+
 `make mac-install` replaces the copy in Applications. In Settings, enable **Zero-Retention Privacy Mode** to keep transcripts off disk.
 
 ## Build

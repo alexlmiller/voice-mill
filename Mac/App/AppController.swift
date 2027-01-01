@@ -627,7 +627,8 @@ final class AppController {
             cursor: finalCursor,
             pauseMSAfterWord: pauseMap,
             enableScratchThat: scratchThat,
-            fastPathCleanBlocks: fastPath
+            fastPathCleanBlocks: fastPath,
+            liveBudget: fastPath ? LiveFormattingBudget() : nil
           )
         }
 
@@ -679,7 +680,11 @@ final class AppController {
     outcome: TextInserter.Outcome
   ) {
     lastTranscript = formatted.finalText
-    let formatKind = formatted.stats.blocksLLMFormatted > 0 ? "AI format" : "Fast format"
+    let formatKind: String
+    if formatted.stats.reachedDeadline { formatKind = "AI timeout · local cleanup" }
+    else if formatted.stats.blocksLLMFormatted > 0 { formatKind = "AI format" }
+    else if formatted.stats.blocksFallback > 0 { formatKind = "Local fallback" }
+    else { formatKind = "Fast format" }
     lastStatusMessage = "\(engineName) \(asrMS) ms · \(formatKind) \(formatted.stats.elapsedMS) ms · \(formatted.stats.wordCount) words"
 
     stats.record(words: formatted.stats.wordCount, durationSeconds: duration)
@@ -760,7 +765,8 @@ final class AppController {
             snippets: prefs.snippets,
             cursor: ctx,
             enableScratchThat: prefs.enableScratchThat,
-            fastPathCleanBlocks: prefs.usesFastPathCleanBlocks
+            fastPathCleanBlocks: prefs.usesFastPathCleanBlocks,
+            liveBudget: prefs.usesFastPathCleanBlocks ? LiveFormattingBudget() : nil
           )
           let text = formatted.finalText.isEmpty ? draft : formatted.finalText
           lastTranscript = text
