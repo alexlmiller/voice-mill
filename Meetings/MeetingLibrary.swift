@@ -322,20 +322,17 @@ private actor TranscriptSync {
     for id in remote.subtracting(local).subtracting(deleted).subtracting(markers) {
       try Task.checkCancellation()
       let path = folder.file(id)
-      if folder.isEvicted(id) {
-        do {
+      do {
+        if try folder.isEvicted(id)
+          || path.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+            .ubiquitousItemDownloadingStatus == .notDownloaded
+        {
           try FileManager.default.startDownloadingUbiquitousItem(at: path)
           result.downloading = true
-        } catch {
-          result.downloadFailed = true
+          continue
         }
-        continue
-      }
-      if try path.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-        .ubiquitousItemDownloadingStatus == .notDownloaded
-      {
-        try FileManager.default.startDownloadingUbiquitousItem(at: path)
-        result.downloading = true
+      } catch {
+        result.downloadFailed = true
         continue
       }
       var error: NSError?
