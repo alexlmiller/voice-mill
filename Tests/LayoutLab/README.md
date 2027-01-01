@@ -54,14 +54,14 @@ Counts measure changes. Check the actual item boundaries and meaning before judg
 
 ## Time the three candidates
 
-Use a Mac with an available Apple system model and the macOS 26 SDK. Input is a JSON array of objects with unique string `id` and `rawText`. Use invented samples or a private file outside Git. **The new output file contains formatted transcripts.** Keep it private and delete it when finished.
+Use a Mac with an available Apple system model and the macOS 26 SDK. Input is a JSON array of objects with unique string `id` and `rawText`. Set `privateDir` to an existing private directory. Use invented samples or a private file outside Git. **The new output file contains formatted transcripts.** Keep it private and delete it when finished.
 
 ```sh
 runner=$(bash Tests/LayoutLab/build-bench.sh) &&
 python3 -B Tests/LayoutLab/benchmark.py "$runner" --out "$privateDir/results.jsonl" < "$privateDir/input.json"
 ```
 
-Set `privateDir` to your existing private directory first. The runner creates the output with owner-only permissions. It prints progress and aggregate times.
+The runner creates the output with owner-only permissions. It prints progress and aggregate times.
 
 All candidates apply Mac spoken commands, a default product name rule and narrow correction rules. Existing line breaks bypass the next stage.
 
@@ -69,6 +69,6 @@ All candidates apply Mac spoken commands, a default product name rule and narrow
 - Apple formats the whole passage on device.
 - Hybrid runs Rules first and asks Apple to format only the longest remaining block if it contains at least 55 words and no internal line break.
 
-Both model paths fall back on errors or changes to the sequence of words ignoring case. This check permits punctuation changes and cannot guarantee meaning or correct formatting. The rules also make assumptions about spoken commands, restarts and list structure.
+Both model paths fall back on errors or changes to words or numeric quantities. The check allows case changes, sequential numbered list prefixes and other punctuation edits and cannot guarantee meaning or correct formatting. The rules also make assumptions about spoken commands, restarts and list structure.
 
 The script warms each path and shuffles three passes. Timings include the local Swift process round trip, formatting, validation and fallbacks. They exclude startup, speech recognition, insertion and file writes. Compare median and nearest-rank p95 on the same inputs. Live dictation can process segments while recording, so recorded app times measure a different interval.

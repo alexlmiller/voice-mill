@@ -1,6 +1,6 @@
 import unittest
 
-from benchmark import candidate, repairs
+from benchmark import candidate, repairs, preserves_words
 
 
 class BenchmarkTests(unittest.TestCase):
@@ -15,6 +15,13 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(repairs(text), "I want to go to the bank at 6 o'clock.")
         changed = text.replace("bank at 6", "park at 6")
         self.assertEqual(repairs(changed), changed)
+
+    def test_numeric_guard(self):
+        self.assertTrue(preserves_words("Check. Send.", "1. Check.\n2. Send."))
+        self.assertFalse(preserves_words("Check. Send.", "1. Check.\n3. Send."))
+        self.assertFalse(preserves_words("A 2.5% return.", "A 2-5% return."))
+        self.assertFalse(preserves_words("Pay $9.", "Pay 9."))
+        self.assertFalse(preserves_words("1. Check. 2. Send.", "Check. Send."))
 
     def test_model(self):
         def fake(mode, text):

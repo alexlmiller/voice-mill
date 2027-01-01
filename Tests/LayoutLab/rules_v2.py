@@ -79,6 +79,8 @@ def _shopping(parts):
     items = []
     for body in (first[1], extra[1]):
         items.extend(re.split(r", (?:and )?| and (?=(?:a|an|some|two|three|\d+) )", body.rstrip(".")))
+    if any(item.casefold() in {"too", "also", "as well", "please", "thanks", "though"} for item in items):
+        return None
     if any(not item.strip() or len(item.split()) > 6 or re.search(
             r"(?i)\b(?:to|then|when|if|but|or|you|we|I)\b|[?!]", item) for item in items):
         return None

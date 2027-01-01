@@ -33,7 +33,8 @@ class RulesTests(unittest.TestCase):
         self.assertEqual(improve(text), text.replace("headed.", "headed").replace(" But", "\n\nBut"))
 
     def test_abstain(self):
-        for text in ("The number 1 thing I want to fix is the leak.",
+        for text in ("Please buy ham, milk, onions. Need tomatoes, too.",
+                     "The number 1 thing I want to fix is the leak.",
                      "I want to stay and I want to leave.", "Buy pie, nuts and jam.",
                      "Please buy tea, jam, figs. Need to head home.",
                      "Go to https://example.org. with care and bring the documents.",

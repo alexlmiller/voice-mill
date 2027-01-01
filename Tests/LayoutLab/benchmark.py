@@ -34,6 +34,19 @@ def words(text):
     return re.findall(r"\w+(?:['’]\w+)*", text.casefold().replace("’", "'"))
 
 
+def preserves_words(source, proposal):
+    # Only discount new list markers when they form one complete sequence.
+    # Never discount numbers already present in the source.
+    marks = list(re.finditer(r"(?m)^([0-9]{1,3})[.)] +", proposal))
+    if len(marks) >= 2 and all(int(m[1]) == i for i, m in enumerate(marks, 1)):
+        stripped = re.sub(r"(?m)^[0-9]{1,3}[.)] +", "", proposal)
+        if words(source) == words(stripped):
+            proposal = stripped
+    quantities = r"[$€£¥+-]?\d+(?:[.,:/–-]\d+)*%?"
+    return (words(source) == words(proposal)
+            and re.findall(quantities, source) == re.findall(quantities, proposal))
+
+
 def candidate(method, text, ask, improve):
     base = repairs(ask("commands", text))
     if "\n" in base:
@@ -48,7 +61,7 @@ def candidate(method, text, ask, improve):
     result = ask("format", blocks[target])
     if not result:
         return fallback, "error"
-    if words(result) != words(blocks[target]):
+    if not preserves_words(blocks[target], result):
         return fallback, "rejected"
     blocks[target] = result.strip()
     return "\n\n".join(blocks), "accepted"
