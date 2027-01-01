@@ -1,0 +1,155 @@
+[
+  {
+    "id": "dessert",
+    "kind": "control",
+    "parts": [
+      "There were three pies on the counter when I went out to walk the dog.",
+      "By the time I got back there was half a slice of apple left.",
+      "I guess everybody liked them."
+    ],
+    "gaps": ["space", "space"],
+    "pauses": [940, 1440]
+  },
+  {
+    "id": "apartment",
+    "kind": "prose",
+    "parts": [
+      "I think we've seen enough places at this point to know we're going to keep coming back to the one over the bakery.",
+      "The kitchen's a little dark but you can walk to the station in about five minutes and the rent includes heat.",
+      "Do you still have that letter from our old landlord?",
+      "We're supposed to attach it to the application and I can't find my copy anywhere."
+    ],
+    "gaps": ["space", "paragraph", "space"],
+    "pauses": [1750, 420, 220]
+  },
+  {
+    "id": "pool",
+    "kind": "lines",
+    "parts": [
+      "Hello folks,",
+      "The pool will open an hour late tomorrow while we replace a pump.",
+      "Morning swim lessons will start at the usual time in the shallow end.",
+      "Thanks for your patience,",
+      "The aquatics staff"
+    ],
+    "gaps": ["line", "space", "paragraph", "line"],
+    "pauses": [290, 1120, 340, 430]
+  },
+  {
+    "id": "proposal",
+    "kind": "list",
+    "parts": [
+      "I have a couple of questions before I sign off on the proposal.",
+      "Who's going to staff the front desk on Sundays?",
+      "Where are we going to store the rental bikes overnight?",
+      "If we can sort those out today I can bring the paperwork to the meeting."
+    ],
+    "gaps": ["bullet", "bullet", "paragraph"],
+    "pauses": [630, 910, 270]
+  },
+  {
+    "id": "audio",
+    "kind": "prose",
+    "parts": [
+      "I've been listening to the rough cut on a little speaker in the kitchen.",
+      "For the most part I can hear everybody just fine.",
+      "There's one spot right before the break where the music gets pretty loud and I miss the last few words of the interview.",
+      "Are we still calling this episode the long way home?",
+      "I need a title to give the illustrator before she starts on the cover.",
+      "I can get the credits over to you tonight.",
+      "I'm just waiting on the spelling of the drummer's last name."
+    ],
+    "gaps": ["space", "space", "paragraph", "space", "paragraph", "space"],
+    "pauses": [310, 2100, 710, 150, 1330, 420]
+  },
+  {
+    "id": "ticket",
+    "kind": "control",
+    "parts": [
+      "First of all, I didn't even know you needed a ticket to get into the garden.",
+      "Second, the booth was closed by the time we got there.",
+      "How was I supposed to buy one?"
+    ],
+    "gaps": ["space", "space"],
+    "pauses": [630, 1270]
+  },
+  {
+    "id": "tables",
+    "kind": "list",
+    "parts": [
+      "Here's the order that seems to work best.",
+      "First, spread the legs out until you hear a click.",
+      "You might have to wiggle the left one a little.",
+      "Second, slide the shelf onto the rails.",
+      "Third, flip the whole thing over and tighten the screws.",
+      "That should be it.",
+      "Mine took about ten minutes."
+    ],
+    "gaps": ["number", "space", "number", "number", "paragraph", "space"],
+    "pauses": [195, 820, 990, 310, 490, 260]
+  },
+  {
+    "id": "weather",
+    "kind": "control",
+    "parts": [
+      "The rain had pretty much stopped by the time we got to the trail.",
+      "Anyway, we figured we'd give it a shot and turn around if it started up again.",
+      "We made it all the way to the lookout and back without getting wet."
+    ],
+    "gaps": ["space", "space"],
+    "pauses": [2350, 570]
+  },
+  {
+    "id": "print",
+    "kind": "prose",
+    "parts": [
+      "When I print the calendar in landscape the weekends end up on a page of their own.",
+      "If I set the scale to ninety percent the whole week fits but then the room numbers are too small to read from across the desk.",
+      "Take a look at how wide we're making the column with the times in it.",
+      "I bet we could cut that in half and leave the type alone.",
+      "Please send me a sample with a couple of long event names so I can try it on the office printer."
+    ],
+    "gaps": ["space", "paragraph", "space", "space"],
+    "pauses": [780, 340, 170, 1680]
+  },
+  {
+    "id": "auction",
+    "kind": "lines",
+    "parts": [
+      "Dear neighbors,",
+      "The silent auction brought in enough money to pay for the new benches.",
+      "We couldn't have done it without all the people who donated their time and their work.",
+      "With gratitude,",
+      "Your garden committee"
+    ],
+    "gaps": ["line", "space", "paragraph", "line"],
+    "pauses": [540, 720, 1930, 130]
+  },
+  {
+    "id": "donations",
+    "kind": "list",
+    "parts": [
+      "They put up a new wish list at the shelter today.",
+      "Here's what was on it.",
+      "Unopened bags of dry cat food.",
+      "Old blankets without any holes.",
+      "Paper towels.",
+      "Small plastic carriers.",
+      "I'm heading over there at lunch if anybody wants me to take something."
+    ],
+    "gaps": ["space", "bullet", "bullet", "bullet", "bullet", "paragraph"],
+    "pauses": [400, 1150, 230, 1250, 660, 360]
+  },
+  {
+    "id": "violin",
+    "kind": "prose",
+    "parts": [
+      "Your violin is ready.",
+      "The shop closes at five.",
+      "I'm going to be late for dinner.",
+      "Go ahead and eat without me."
+    ],
+    "gaps": ["space", "paragraph", "space"],
+    "pauses": [350, 460, 390]
+  }
+]

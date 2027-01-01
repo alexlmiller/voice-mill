@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Mill · Layout comparison</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0 auto; padding:clamp(18px,4vw,52px); max-width:1150px; color:#172a30; background:#f4f6f4; font:16px/1.5 system-ui,sans-serif }
+header, footer { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+header { color:#136358; font-weight:650 }
+progress { display:block; width:100%; height:8px; accent-color:#136358; margin:12px 0 32px }
+h1 { font-size:clamp(24px,4vw,36px); line-height:1.2; letter-spacing:-.035em; margin-bottom:10px }
+p { margin:0 0 22px; color:#4f6067 }
+#cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
+button,textarea { font:inherit; border-radius:12px; border:1px solid #ccd7d4; background:white; color:inherit; padding:11px 18px }
+button { cursor:pointer; font-weight:600 }
+#cards button { text-align:left; padding:clamp(16px,2vw,26px); display:flex; flex-direction:column; gap:12px; color:#136358 }
+span { white-space:pre-wrap; overflow-wrap:anywhere; width:100%; font-weight:400; color:#172a30 }
+button:enabled:hover { border-color:#136358 }
+button[aria-pressed=true] { background:#e2f4ee; box-shadow:inset 0 0 0 2px #136358 }
+button:disabled { opacity:.45; cursor:default }
+.primary { background:#136358; color:white }
+#other { display:flex; gap:10px; margin:16px 0 24px; flex-wrap:wrap }
+textarea { width:100%; min-height:240px; margin-bottom:18px }
+small { display:block; color:#4f6067; margin-top:22px }
+@media (max-width:720px) { #cards { grid-template-columns:1fr } }
+</style>
+<header>Voice Mill · Layout lab <b id="step"></b></header>
+<progress aria-label="Completed comparisons"></progress>
+<main>
+  <h1 tabindex="-1"></h1>
+  <p></p>
+  <div id="cards"></div>
+  <div id="other"></div>
+  <textarea readonly hidden aria-label="Comparison results"></textarea>
+  <footer></footer>
+  <small>Private to this page. Reloading clears your choices.</small>
+</main>
+<script>
+const data = __DATA__;
+const $ = selector => document.querySelector(selector);
+function shuffle(items) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+const rounds = shuffle(data.map(({id, outputs}) => {
+  const groups = new Map();
+  for (const [method, text] of Object.entries(outputs)) {
+    if (!groups.has(text)) groups.set(text, []);
+    groups.get(text).push(method);
+  }
+  return {id, choices:shuffle([...groups])};
+}).filter(round => round.choices.length > 1));
+const answers = [];
+const total = rounds.length;
+const report = $('textarea');
+let index = 0;
+function button(parent, label, action) {
+  const el = document.createElement('button');
+  el.textContent = label;
+  el.onclick = action;
+  $(parent).append(el);
+  return el;
+}
+function option(parent, label, answer) {
+  const el = button(parent, label, () => {
+    answers[index] = answer;
+    document.querySelectorAll('[aria-pressed]').forEach(b => b.setAttribute('aria-pressed', b === el));
+    $('.primary').disabled = false;
+  });
+  el.setAttribute('aria-pressed', answers[index] === answer);
+  return el;
+}
+function show() {
+  for (const area of ['#cards', '#other', 'footer']) $(area).replaceChildren();
+  $('#step').textContent = index === total ? 'Complete' : (index + 1) + ' of ' + total;
+  $('progress').max = total || 1;
+  $('progress').value = total ? index : 1;
+  if (index === total) return results();
+  $('h1').textContent = 'Which version would you send?';
+  $('p').textContent = 'Choose the layout you’d use with the fewest edits. Identical versions appear once.';
+  rounds[index].choices.forEach(([text], i) => {
+    const card = option('#cards', 'Version ' + String.fromCharCode(65+i), i);
+    const body = document.createElement('span');
+    body.textContent = text;
+    card.append(body);
+  });
+  option('#other', 'Tie', 'Tie');
+  option('#other', 'None work', 'None');
+  button('footer', 'Back', () => move(-1)).disabled = !index;
+  const next = button('footer', index + 1 === total ? 'Reveal results' : 'Next', () => move(1));
+  next.className = 'primary';
+  next.disabled = answers[index] === undefined;
+}
+function move(delta) {
+  index += delta;
+  show();
+  $('h1').focus({preventScroll:true});
+  window.scrollTo(0,0);
+}
+function results() {
+  const wins = new Map(data.flatMap(row => Object.keys(row.outputs).map(name => [name, 0])));
+  const details = rounds.map(({id, choices}, i) => {
+    const choice = choices[answers[i]];
+    if (!choice) return id + ' — ' + answers[i];
+    for (const method of choice[1]) wins.set(method, wins.get(method) + 1);
+    return id + ' — ' + choice[1].join(' + ');
+  });
+  $('h1').textContent = 'Your layout preferences';
+  $('p').textContent = 'Each method behind a chosen version gets one win. Totals can exceed the number of comparisons. Ties and rejected versions earn no wins.';
+  report.value = [
+    total + ' compared · ' + (data.length - total) + ' identical cases skipped',
+    ...[...wins].sort((a,b) => b[1]-a[1]).map(([name,n]) => name + ' — ' + n + ' wins'),
+    'Ties — ' + answers.filter(a => a === 'Tie').length,
+    'None work — ' + answers.filter(a => a === 'None').length,
+    '', ...details
+  ].join('\n');
+  report.hidden = false;
+  button('footer', 'Start over', () => location.reload());
+  const copy = button('footer', 'Copy results', async () => {
+    try {
+      await navigator.clipboard.writeText(report.value);
+      copy.textContent = 'Copied';
+    } catch {
+      report.focus();
+      report.select();
+      copy.textContent = 'Use your device’s Copy command';
+    }
+  });
+  copy.className = 'primary';
+}
+show();
+</script>
+</html>

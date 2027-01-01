@@ -1,0 +1,245 @@
+[
+  {
+    "id": "draft-loss",
+    "kind": "prose",
+    "parts": [
+      "I can still get the editor to lose a draft if I close the lid while the little saving indicator is spinning.",
+      "When I open it back up, the title is there but the last couple of sentences are gone.",
+      "I tried the exact same thing with a document that was already saved and that one was fine.",
+      "Can you trace what happens to a brand new document when the computer goes to sleep?",
+      "Start with a failing test and hold off on changing the storage format until we know what's going on."
+    ],
+    "gaps": ["space", "space", "paragraph", "space"],
+    "pauses": [380, 740, 1130, 240]
+  },
+  {
+    "id": "potluck",
+    "kind": "prose",
+    "parts": [
+      "We're still on for dinner at six.",
+      "I've got a big pot of chili going so just bring something to drink.",
+      "Oh, and the front steps are getting redone.",
+      "Come around through the alley and I'll leave the gate open."
+    ],
+    "gaps": ["space", "paragraph", "space"],
+    "pauses": [150, 290, 340]
+  },
+  {
+    "id": "report",
+    "kind": "prose",
+    "parts": [
+      "I read through the whole report on the train this morning and I think the opening works really well.",
+      "You can tell pretty quickly why we picked this neighborhood and what the families here actually need.",
+      "The part I'm still struggling with is the budget.",
+      "We're asking people to pay for a second site before we've said how many kids are on the waiting list at the first one.",
+      "Could you move that chart up a page and see how it reads?",
+      "I'd love to get this out to the board by Friday."
+    ],
+    "gaps": ["space", "paragraph", "space", "paragraph", "space"],
+    "pauses": [310, 1920, 410, 730, 390]
+  },
+  {
+    "id": "search",
+    "kind": "prose",
+    "parts": [
+      "Search feels pretty quick now once you've used it a couple of times.",
+      "It's that first search after you launch the app that still takes forever.",
+      "What I'd like you to do is measure how much time we're spending opening the index and how much we're spending on the query itself.",
+      "Try it with a nearly empty library too.",
+      "Separately, the clear button is clipping the last letter when I use a larger text size.",
+      "Let's track that as a different issue."
+    ],
+    "gaps": ["space", "paragraph", "space", "paragraph", "space"],
+    "pauses": [450, 640, 230, 1250, 160]
+  },
+  {
+    "id": "keys",
+    "kind": "prose",
+    "parts": [
+      "Found your keys.",
+      "They were in the pocket of my raincoat.",
+      "By the way, did the plumber ever call you back?"
+    ],
+    "gaps": ["space", "paragraph"],
+    "pauses": [205, 2180]
+  },
+  {
+    "id": "workshop",
+    "kind": "prose",
+    "parts": [
+      "We had about twice as many people show up for the afternoon workshop as we did in the morning.",
+      "It got a little crowded in the back but everybody got a chance to try the wheel.",
+      "I think we should keep the same hours next month.",
+      "As far as supplies go, we're down to half a bag of clay and the last box of sponges.",
+      "I'll swing by the shop on my way home."
+    ],
+    "gaps": ["space", "space", "paragraph", "space"],
+    "pauses": [420, 1820, 570, 185]
+  },
+  {
+    "id": "release",
+    "kind": "list",
+    "parts": [
+      "Here's how I'd like to handle the release.",
+      "First, check that the installer works on a clean machine.",
+      "Second, make sure the sample files still open.",
+      "Third, send the download link to the testers.",
+      "Let me know how it goes."
+    ],
+    "gaps": ["number", "number", "number", "paragraph"],
+    "pauses": [690, 320, 450, 1040]
+  },
+  {
+    "id": "camp",
+    "kind": "list",
+    "parts": [
+      "We still need a few things for camp.",
+      "A flashlight with fresh batteries.",
+      "A towel that can get muddy.",
+      "An extra pair of socks.",
+      "I think we can get all of that at the store by the lake."
+    ],
+    "gaps": ["bullet", "bullet", "bullet", "paragraph"],
+    "pauses": [810, 780, 610, 320]
+  },
+  {
+    "id": "walkthrough",
+    "kind": "list",
+    "parts": [
+      "I wrote down three things during the walkthrough.",
+      "The window by the sink won't stay open.",
+      "The light in the hallway flickers when you turn on the fan.",
+      "The basement door needs a new latch.",
+      "Can you give me a rough idea of what all that would cost?",
+      "There's no rush."
+    ],
+    "gaps": ["bullet", "bullet", "bullet", "paragraph", "space"],
+    "pauses": [420, 1370, 720, 910, 245]
+  },
+  {
+    "id": "reconnect",
+    "kind": "list",
+    "parts": [
+      "There are two steps to reconnect the speaker.",
+      "First, hold down the little round button on the bottom until the light blinks blue.",
+      "Second, tap the name of the speaker when it shows up on your phone.",
+      "If that doesn't work, give me a call when you're home."
+    ],
+    "gaps": ["number", "number", "paragraph"],
+    "pauses": [530, 1990, 390]
+  },
+  {
+    "id": "open-house",
+    "kind": "list",
+    "parts": [
+      "Here's what's left for the open house.",
+      "Move the folding tables into the gym.",
+      "Put a stack of maps by each entrance.",
+      "Check the batteries in the microphones.",
+      "Set out the name tags.",
+      "Thanks for taking care of this while I'm away."
+    ],
+    "gaps": ["bullet", "bullet", "bullet", "bullet", "paragraph"],
+    "pauses": [280, 440, 330, 530, 1320]
+  },
+  {
+    "id": "literal",
+    "kind": "control",
+    "parts": [
+      "Does the editor support bulleted formatting yet?",
+      "I was trying to figure out how to indent the second bullet point."
+    ],
+    "gaps": ["space"],
+    "pauses": [540]
+  },
+  {
+    "id": "groceries",
+    "kind": "control",
+    "parts": [
+      "Could you pick up milk, eggs and bread on your way home?",
+      "I want to make French toast in the morning."
+    ],
+    "gaps": ["space"],
+    "pauses": [320]
+  },
+  {
+    "id": "race",
+    "kind": "control",
+    "parts": [
+      "First place went to the team in the red shirts.",
+      "Second place was a tie.",
+      "Third place didn't get announced until almost everyone had left."
+    ],
+    "gaps": ["space", "space"],
+    "pauses": [490, 650]
+  },
+  {
+    "id": "hesitation",
+    "kind": "control",
+    "parts": [
+      "I think I left the tickets in the car.",
+      "Wait, hang on a second.",
+      "Yeah, they're right here in the glove box."
+    ],
+    "gaps": ["space", "space"],
+    "pauses": [940, 2740]
+  },
+  {
+    "id": "train",
+    "kind": "control",
+    "parts": [
+      "The first train out of town was so packed that a bunch of us decided to wait for the next one.",
+      "We were standing there for maybe ten minutes when the conductor leaned out and said there was a whole empty car at the back.",
+      "It turns out the door on the platform side was stuck.",
+      "We walked through from the car in front and had the whole place to ourselves."
+    ],
+    "gaps": ["space", "space", "space"],
+    "pauses": [850, 1890, 470]
+  },
+  {
+    "id": "directions",
+    "kind": "control",
+    "parts": [
+      "You know the little coffee shop on the corner?",
+      "It's the building right behind that.",
+      "The other thing to look for is a big blue awning over the door."
+    ],
+    "gaps": ["space", "space"],
+    "pauses": [630, 590]
+  },
+  {
+    "id": "question",
+    "kind": "control",
+    "parts": [
+      "Can you send me the photo from yesterday when you get a chance?"
+    ],
+    "gaps": [],
+    "pauses": []
+  },
+  {
+    "id": "invoice",
+    "kind": "lines",
+    "parts": [
+      "Hi there,",
+      "Could you send over a copy of the invoice for last week's delivery?",
+      "The one in the box got soaked in the rain.",
+      "Thanks,",
+      "The kitchen crew"
+    ],
+    "gaps": ["line", "space", "paragraph", "line"],
+    "pauses": [430, 150, 720, 220]
+  },
+  {
+    "id": "volunteers",
+    "kind": "lines",
+    "parts": [
+      "Good morning everyone,",
+      "We're moving Saturday's cleanup to the east end of the park.",
+      "Look for the green tent next to the tennis courts.",
+      "See you there,",
+      "The volunteer team"
+    ],
+    "gaps": ["line", "space", "paragraph", "line"],
+    "pauses": [830, 410, 560, 395]
+  }
+]
