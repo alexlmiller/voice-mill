@@ -28,7 +28,10 @@ struct MeetingReviewTests {
     precondition(review.name("Speaker 2") == "Speaker 2")
     precondition(MeetingReview([first]).name(first.speaker) == "Speaker 1")
     let legacy = review.transcript
-    precondition(MeetingReview(transcript: legacy)?.transcript == legacy)
+    let imported = MeetingReview(transcript: legacy)
+    precondition(imported?.transcript == legacy)
+    precondition(imported == MeetingReview(transcript: legacy))
+    precondition(Set(imported!.turns.map(\.id)).count == 3)
     precondition(MeetingReview(transcript: "[105:12] Pat: Time: noon")?.turns.first?.start == 6312)
     precondition(MeetingReview(transcript: legacy + "\nMalformed") == nil)
     review.merge("Speaker 2", into: "Speaker 1")

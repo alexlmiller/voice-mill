@@ -1,7 +1,7 @@
 import Foundation
 
 struct MeetingTurn: Identifiable, Codable, Sendable, Equatable {
-  private(set) var id = UUID()
+  fileprivate(set) var id = UUID()
   var speaker: String
   let start: Double
   let end: Double
@@ -45,6 +45,10 @@ struct MeetingReview: Codable, Sendable, Equatable {
         MeetingTurn(
           speaker: speaker, start: start, end: start,
           text: String(line[colon.upperBound...]), track: 0))
+      // An immutable legacy record has stable line positions across library refreshes.
+      let ordinal = String(format: "%012llX", UInt64(lines.count))
+      guard let id = UUID(uuidString: "00000000-0000-4000-8000-" + ordinal) else { return nil }
+      lines[lines.count - 1].id = id
     }
     self.init(lines)
     guard self.transcript == transcript else { return nil }

@@ -49,6 +49,14 @@ private struct TranscriptFolder: Sendable {
       })
   }
 
+  // The logical URL may be missing until iCloud materializes the hidden placeholder.
+  func isEvicted(_ id: UUID) -> Bool {
+    let path = file(id)
+    let placeholder = url.appendingPathComponent("." + path.lastPathComponent + ".icloud")
+    return !FileManager.default.fileExists(atPath: path.path)
+      && FileManager.default.fileExists(atPath: placeholder.path)
+  }
+
   func read(_ id: UUID) throws -> SavedMeeting {
     let value = try JSONDecoder().decode(SavedMeeting.self, from: Data(contentsOf: file(id)))
     guard value.id == id else { throw CocoaError(.fileReadCorruptFile) }
@@ -86,7 +94,8 @@ private struct TranscriptFolder: Sendable {
     refresh()
     do {
       if FileManager.default.fileExists(atPath: draftFile.path) {
-        let restored = try JSONDecoder().decode(SavedMeeting.self, from: Data(contentsOf: draftFile))
+        let restored = try JSONDecoder().decode(
+          SavedMeeting.self, from: Data(contentsOf: draftFile))
         guard restored.review != nil else { throw CocoaError(.fileReadCorruptFile) }
         // A quit between saving and cleanup must not re-open a finished or deleted meeting.
         if items.contains(where: { $0.id == restored.id })
@@ -148,7 +157,9 @@ private struct TranscriptFolder: Sendable {
     else { throw CocoaError(.fileReadNoSuchFile) }
     if item.transcript == transcript && (item.title ?? "") == trimmed,
       item.structuredReview == nil || item.structuredReview == review
-    { return item }
+    {
+      return item
+    }
     let replacement = try store(
       id: UUID(), date: item.date, transcript: transcript,
       title: trimmed, review: review)
@@ -294,11 +305,23 @@ private actor TranscriptSync {
       if !markers.contains(id) {
         try write(folder.file(id, deleted: true), data: Data())
       }
-      if remote.contains(id) { try write(folder.file(id), data: nil) }
+      if remote.contains(id) {
+        if folder.isEvicted(id) {
+          // The marker already prevents import. Coordinate removal once the file is available.
+          try? FileManager.default.startDownloadingUbiquitousItem(at: folder.file(id))
+        } else {
+          try write(folder.file(id), data: nil)
+        }
+      }
     }
     for id in remote.subtracting(local).subtracting(deleted).subtracting(markers) {
       try Task.checkCancellation()
       let path = folder.file(id)
+      if folder.isEvicted(id) {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: path)
+        result.downloading = true
+        continue
+      }
       if try path.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
         .ubiquitousItemDownloadingStatus == .notDownloaded
       {

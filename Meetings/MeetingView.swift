@@ -98,8 +98,10 @@ struct MeetingView: View {
             if session.canRetry {
               Button("Retry transcription") { Task { await session.retry() } }
                 .buttonStyle(.borderedProminent)
+              Button("Discard temporary audio", role: .destructive) { discarding = true }
+            } else {
+              Button("Back to meetings") { session.finish(keepText: false) }
             }
-            Button("Discard temporary audio", role: .destructive) { discarding = true }
           case .finished:
             Button("Retry temporary file deletion") { session.finish(keepText: false) }
           default: EmptyView()
