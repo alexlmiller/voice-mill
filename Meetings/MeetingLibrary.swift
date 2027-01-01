@@ -251,9 +251,13 @@ private struct TranscriptFolder: Sendable {
           }
           self.items = (items.filter { !changes.removed.contains($0.id) } + changes.added)
             .sorted { $0.date > $1.date }
-          self.status =
-            changes.downloading
-            ? "Downloading from iCloud. Refresh to check again." : "iCloud enabled"
+          if changes.downloadFailed {
+            self.status = "Some transcripts couldn’t download. Check iCloud and refresh."
+          } else {
+            self.status =
+              changes.downloading
+              ? "Downloading from iCloud. Refresh to check again." : "iCloud enabled"
+          }
         } catch {
           if !Task.isCancelled {
             self?.status = "iCloud sync paused. Local transcripts remain available."
@@ -269,6 +273,7 @@ private actor TranscriptSync {
     var added = [SavedMeeting]()
     var removed = Set<UUID>()
     var downloading = false
+    var downloadFailed = false
   }
 
   nonisolated static func account() -> Data? {
@@ -318,8 +323,12 @@ private actor TranscriptSync {
       try Task.checkCancellation()
       let path = folder.file(id)
       if folder.isEvicted(id) {
-        try? FileManager.default.startDownloadingUbiquitousItem(at: path)
-        result.downloading = true
+        do {
+          try FileManager.default.startDownloadingUbiquitousItem(at: path)
+          result.downloading = true
+        } catch {
+          result.downloadFailed = true
+        }
         continue
       }
       if try path.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
