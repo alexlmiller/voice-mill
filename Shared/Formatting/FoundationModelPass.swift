@@ -99,8 +99,7 @@ struct AppleFoundationModelBackend: TextFormatterBackend {
     case .smartClean:
       rules.append("""
         You are an offline dictation editor. Clean up the English voice transcript inside <transcript> tags.
-        - Remove spoken fillers ("um", "uh", "like", "you know", "I mean" when filler), false starts, stutters, and accidental word repetitions.
-        - Resolve explicit spoken self-corrections in favor of the speaker's final intent (for example, "meet at 3, actually make it 4" -> "meet at 4").
+        - Keep all words in order, including hedges, repetitions and correction cues. A separate pass handles explicit corrections and lists.
         - Repair punctuation, capitalization, and run-on or pause-split sentences.
         - Preserve every fact, name, number, date, URL, code identifier, negation, uncertainty, and the speaker's meaning. Never summarize or invent new information.
         """)
@@ -118,10 +117,6 @@ struct AppleFoundationModelBackend: TextFormatterBackend {
       rules.append("- Insert one blank line between paragraphs on clear shifts in topic or thought.")
     } else {
       rules.append("- Keep the text as a single paragraph unless line breaks already exist.")
-    }
-
-    if style.autoLists && style.depth == .smartClean {
-      rules.append("- Format clear spoken sequences or enumerations (like \"first... second... third...\" or itemized action items) as clean markdown bullet (- ) or numbered (1. ) lists.")
     }
 
     switch style.tone {
@@ -299,11 +294,6 @@ enum FormattingGuard {
     case rejected(String)
   }
 
-  private static let selfCorrectionCues = [
-    "actually", "wait no", "wait, no", "no wait", "no, wait", "make that", "make it", "i mean",
-    "sorry", "rather", "instead", "scratch that", "never mind", "nevermind",
-  ]
-
   private static let assistantPrefixes = [
     "sure,", "sure!", "here is", "here's the", "certainly", "i cannot",
     "i can't", "i'm sorry", "as an ai", "formatted transcript:",
@@ -338,7 +328,7 @@ enum FormattingGuard {
 
     let beforeWords = lexicalTokens(input)
     let afterWords = lexicalTokens(cleaned)
-    guard !beforeWords.isEmpty else { return .accepted(cleaned) }
+    guard !beforeWords.isEmpty else { return .accepted(input) }
 
     switch depth {
     case .literal:
@@ -352,41 +342,32 @@ enum FormattingGuard {
       return .accepted(cleaned)
 
     case .smartClean:
-      // 1. Length-ratio guard (prevents accidental summarization or hallucinated expansion).
-      let hasSelfCorrection = selfCorrectionCues.contains { lowerInput.contains($0) }
-      let minRatio = hasSelfCorrection ? 0.45 : 0.62
-      let minAllowed = max(1, Int(Double(beforeWords.count) * minRatio) - 4)
-      let maxAllowed = Int(Double(beforeWords.count) * 1.15) + 4
-      if afterWords.count < minAllowed {
-        return .rejected("Output shrank too much (\(afterWords.count) vs \(beforeWords.count) words).")
+      // A model may punctuate speech, but only deterministic repairs can remove words.
+      let repaired = SpokenRepair.apply(input)
+      guard afterWords == lexicalTokens(repaired) else {
+        return .rejected("Smart Clean must preserve wording.")
       }
-      if afterWords.count > maxAllowed {
-        return .rejected("Output expanded too much (\(afterWords.count) vs \(beforeWords.count) words).")
-      }
-
-      // 2. Protected entity audit (URLs, emails, paths, code tokens, dictionary terms, snippets).
+      let source = repaired
+      guard SpanProtector.extractNumbers(from: source) == SpanProtector.extractNumbers(from: cleaned),
+            significantTokens(source) == significantTokens(cleaned)
+      else { return .rejected("Changed a quantity or symbol.") }
       let critical = SpanProtector.extractCriticalEntities(
         from: input, rules: rules, expandedSnippets: expandedSnippets
       )
       for entity in critical {
-        if !lowerProposal.contains(entity.lowercased()) {
+        if !cleaned.contains(entity) || cleaned.components(separatedBy: entity).count < input.components(separatedBy: entity).count {
           return .rejected("Missing protected entity: \(entity)")
-        }
-      }
-
-      // 3. Number preservation audit (relaxed only if the speaker used an explicit self-correction cue).
-      if !hasSelfCorrection {
-        let inputNumbers = SpanProtector.extractNumbers(from: input)
-        for number in inputNumbers {
-          let digits = number.filter(\.isNumber)
-          if !digits.isEmpty && !cleaned.contains(digits) {
-            return .rejected("Missing numeric literal: \(number)")
-          }
         }
       }
 
       return .accepted(cleaned)
     }
+  }
+
+  // Keep operators in place. Counting minus signs alone would allow a sign
+  // to move from one quantity to another.
+  private static func significantTokens(_ text: String) -> [String] {
+    text.lowercased().matches(of: /[\p{L}\p{N}]+|[%$€£+#=<>\/@_−-]/).map { String($0.output) }
   }
 
   private static func lexicalTokens(_ text: String) -> [String] {

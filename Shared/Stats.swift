@@ -20,6 +20,7 @@ struct Preferences: Codable, Equatable {
   var period: Bool?
   var suggestions: Bool?
   var smart: Bool?
+  var smartClean: Bool?
   var replacements: Bool?
   var hand: Int?
   // Optional so existing settings survive the upgrade.

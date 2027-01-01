@@ -220,6 +220,11 @@ func runFormattingPipelineTests() async {
   )
   expectEqual(stats.joins, 1, "expected 1 join")
 
+  let repeated = "We could use a car. A car would let us explore."
+  let (separate, _) = await EdgeBoundaryPass.run(
+    repeated, context: context, voteProvider: { words in Array(repeating: "", count: words.count) })
+  expectEqual(separate, repeated, "Keep repeated subjects separate")
+
   // 2. Long pause (>1800ms) vetoes false-period join and inserts paragraph break
   let (keptWithLongPause, _) = await EdgeBoundaryPass.run(
     "They had the other. Things we needed on the shelf.",
@@ -273,6 +278,18 @@ func runFormattingPipelineTests() async {
       expandedSnippets: []
     )
     if case .rejected = v2 {} else { expect(false, "Guard must reject assistant preamble") }
+
+    for (input, proposal) in [
+      ("We might not finish today.", "We might finish today."),
+      ("Use -2 and 4.", "Use 2 and -4."),
+      ("Set it to -5.", "Set it to 5."),
+      ("Run fooBar with --verbose.", "Run foobar with --verbose."),
+      ("Meet at 3, actually make it 4.", "Meet at 3. Actually, make it 4."),
+      ("Actually, charge $25.", "Actually, charge $250."),
+    ] {
+      if case .accepted = FormattingGuard.validate(input: input, proposal: proposal, depth: .smartClean,
+        rules: [], expandedSnippets: []) { expect(false, "Unsafe proposal accepted: \(proposal)") }
+    }
 
     // Rejects summarization shrinkage
     let longIn = Array(repeating: "We need to finish the migration before Friday afternoon.", count: 8).joined(separator: " ")
@@ -491,6 +508,12 @@ func runLiveFormatTests() async {
   let finished = await early.finish(finalTail: "Thanks.", cursor: CursorContext())
   expectEqual(finished.finalText, longSentence + " Thanks.", "Early pass preserves the tail")
 
+  let list = IncrementalFormatter(
+    pipeline: pipeline, style: .formalDefault, category: .other, rules: [], snippets: [])
+  await list.appendSegment("First, dry it. Second, paint it. Third, seal it.", trailingPauseMS: 2000)
+  let listed = await list.finish(finalTail: "Thanks.", cursor: CursorContext())
+  expectEqual(listed.finalText, "1. Dry it.\n2. Paint it.\n3. Seal it.\n\nThanks.", "List before long pause")
+
   let undo = IncrementalFormatter(
     pipeline: pipeline, style: .formalDefault, category: .other, rules: [], snippets: [])
   await undo.appendSegment(longSentence, trailingPauseMS: 250)
@@ -530,6 +553,10 @@ func runLiveFormatTests() async {
     first + "\n\n" + second, style: .formalDefault, liveBudget: LiveFormattingBudget(limit: .zero))
   expect(expired.stats.reachedDeadline && expired.stats.blocksLLMFormatted == 0,
          "No model request after the deadline")
+  let tasks = "First, check the supply closet. Second, make sure we have the new brushes, you know, for painting. Third, return the tools."
+  let fastList = await pipeline.format(tasks, style: .formalDefault, liveBudget: LiveFormattingBudget(limit: .zero))
+  expect(fastList.finalText.contains("\n2. Make sure") && !fastList.stats.reachedDeadline,
+         "Fast Smart Clean should not wait on the model for clear lists")
   let full = await pipeline.format("This is already clean.", style: .formalDefault, fastPathCleanBlocks: false)
   expectEqual(full.stats.blocksLLMFormatted, 1, "Full formatting still runs")
   let fast = await pipeline.format(second, style: .formalDefault, liveBudget: LiveFormattingBudget())

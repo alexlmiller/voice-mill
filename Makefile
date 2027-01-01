@@ -2,6 +2,7 @@
 UDID ?=
 SIM_DEST = $(if $(UDID),platform=iOS Simulator$(comma)id=$(UDID),generic/platform=iOS Simulator)
 comma := ,
+SMART = Shared/SmartClean.swift Shared/SmartLists.swift Shared/SmartProse.swift Keyboard/SpokenRepair.swift
 CORRECTION = Shared/Correction.swift Shared/SpokenNumbers.swift
 RELEASE_XCCONFIG = $(if $(wildcard .local/release.xcconfig),-xcconfig .local/release.xcconfig,)
 EXPORT_PLIST ?= $(if $(wildcard .local/Export-TestFlight.plist),.local/Export-TestFlight.plist,Tools/Export.plist)
@@ -48,10 +49,16 @@ meeting-test:
 dictation-test: check-context
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Keyboard/SpokenRepair.swift Tests/SpokenRepairTests.swift -o "$(STORAGE)/repair-tests"
 	"$(STORAGE)/repair-tests"
-	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Keyboard/EnglishContext.swift Keyboard/SpokenRepair.swift Keyboard/DictationCleanup.swift Tests/DictationCleanupTests.swift -o "$(STORAGE)/dictation-tests"
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Keyboard/EnglishContext.swift $(SMART) Shared/Formatting/FormattingStyle.swift Shared/Formatting/SpokenCommands.swift Keyboard/DictationCleanup.swift Tests/DictationCleanupTests.swift -o "$(STORAGE)/dictation-tests"
 	"$(STORAGE)/dictation-tests"
 
-test: report-test telemetry-test meeting-test dictation-test
+.PHONY: smart-test
+smart-test: | storage-check
+	for name in SmartLists SmartProse; do \
+	  swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/$$name.swift Tests/$${name}Tests.swift -o "$(STORAGE)/$$name" && "$(STORAGE)/$$name" || exit 1; \
+	done
+
+test: smart-test report-test telemetry-test meeting-test dictation-test
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Tests/main.swift -o "$(STORAGE)/check"
 	"$(STORAGE)/check"
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Tests/ConventionTests.swift -o "$(STORAGE)/conventions"
@@ -108,7 +115,7 @@ format-model:
 mac-format-model:
 	bash Tools/format-model-mac.sh
 mac-test: context-assets mac-audit-test
-	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift Shared/Formatting/*.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Engine/IncrementalSegmenter.swift Mac/Storage/MacPreferences.swift Mac/Storage/TranscriptHistory.swift Tests/Mac/MacCoreTests.swift -o "$(STORAGE)/mac-tests"
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Keyboard/EnglishContext.swift Shared/FormatTrial.swift $(SMART) Shared/Formatting/*.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Engine/IncrementalSegmenter.swift Mac/Storage/MacPreferences.swift Mac/Storage/TranscriptHistory.swift Tests/Mac/MacCoreTests.swift -o "$(STORAGE)/mac-tests"
 	"$(STORAGE)/mac-tests"
 mac-build:
 	xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMillMac -jobs 5 -derivedDataPath "$(DERIVED_DATA)" -configuration Debug -destination 'platform=macOS' CODE_SIGN_IDENTITY='-' CODE_SIGNING_REQUIRED=NO build

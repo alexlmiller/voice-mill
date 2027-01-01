@@ -167,6 +167,10 @@ for t in targets:
     )
 
 mac_shared_files = [
+    "Shared/SmartClean.swift",
+    "Shared/SmartLists.swift",
+    "Shared/SmartProse.swift",
+    "Keyboard/SpokenRepair.swift",
     "Shared/Correction.swift",
     "Shared/SpokenNumbers.swift",
     "Shared/Personal.swift",
@@ -245,6 +249,8 @@ for t in targets:
             resources[".build/formatter/FormatNotices.txt"] = "text"
             sources.extend(["Keyboard/EnglishContext.swift", "Speech/Channel.swift",
                             "Speech/Nemotron.swift", "Speech/QuietWindows.swift"])
+        if t == "Keyboard":
+            sources.extend(["Shared/Formatting/FormattingStyle.swift", "Shared/Formatting/SpokenCommands.swift"])
         if t == "Keyboard" and os.getenv("MILL_AUDIO_FIXTURE") == "1":
             resources[".build/audio-test.wav"] = "audio.wav"
             if os.getenv("MILL_APPLE_TRACE") == "1":

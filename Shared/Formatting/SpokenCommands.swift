@@ -35,7 +35,7 @@ enum SpokenCommands {
   /// Collapse accidental spoken word stutters ("we we should" -> "we should", "I, I think" -> "I think")
   /// while preserving legitimate English doubles ("that that", "had had", "is is", "do do").
   private static func collapseAccidentalRepeats(_ input: String) -> String {
-    let validDoubles: Set<String> = ["that", "had", "is", "do", "can", "will", "her", "in", "very", "really", "so", "ha", "no"]
+    let validDoubles: Set<String> = ["that", "had", "is", "do", "can", "will", "her", "in", "very", "really", "so", "ha", "no", "never", "yes", "please", "more"]
     guard
       let rx = try? NSRegularExpression(
         pattern: #"(?i)\b([A-Za-z]+)(?:,\s+|\s+)\1\b"#)
@@ -113,10 +113,10 @@ enum SpokenCommands {
     return text
   }
 
-  private static func applyBulletCommands(_ input: String) -> String {
+  static func applyBulletCommands(_ input: String) -> String {
     guard
       let rx = try? NSRegularExpression(
-        pattern: #"(?i)(?<![\p{L}\p{N}_'’/-])(?:new|next)?[ \t]*bullet(?:[ \t]+point)?[.,!?:]?"#)
+        pattern: #"(?i)(?<![\p{L}\p{N}_'’/-])(?:(?:new|next)[ \t]+bullet(?:[ \t]+point)?|bullet[ \t]+point)\b[.,!?:]?"#)
     else { return input }
     var output = input
     for match in rx.matches(in: input, range: NSRange(input.startIndex..., in: input)).reversed() {

@@ -12,6 +12,23 @@ struct DictationCleanupTests {
       let result = clean(text)
       precondition(result == Cleanup.apply(text, rules: []), "\(text) -> \(result)")
     }
+    func smart(_ text: String, rules: [Rule] = []) -> String {
+      DictationCleanup.apply(text, rules: rules, context: context, smartClean: true)
+    }
+    let tasks = "First, dry it. Second, paint it. Third, seal it."
+    precondition(clean(tasks) == tasks)
+    precondition(smart(tasks) == "1. Dry it.\n2. Paint it.\n3. Seal it.")
+    precondition(smart("Supplies. New line. Bullet point pens, next bullet ink.") == "Supplies.\n- Pens\n- Ink.")
+    for literal in ["Use the earlier period. Next week we compare.", "Discuss bulleted formatting.",
+                    "Take the bullet train.", "I want to go to the park at 2 o'clock today. Actually no, I might stay home."] {
+      precondition(smart(literal) == literal, smart(literal))
+    }
+    precondition(smart("I want to head to the store at 2 o'clock today. Actually no, I want to go to the store at 5 o'clock today.") ==
+      "I want to go to the store at 5 o'clock today.")
+    precondition(smart("I was talking to Sam and Joe about sorry, not Joe, Jane. I was talking to Sam and Jane about books.") ==
+      "I was talking to Sam and Jane about books.")
+    precondition(smart("I sent it yesterday period. Next we wait.") == "I sent it yesterday. Next we wait.")
+    precondition(smart("Packing.", rules: [Rule(heard: "packing", intended: "First, dry it. Second, paint it. Third, seal it")]) == tasks)
     let messages = try String(contentsOfFile: "Tests/FormatLab/messages.txt", encoding: .utf8)
     var fixed = 0
     for line in messages.split(separator: "\n") {

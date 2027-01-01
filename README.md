@@ -35,11 +35,17 @@ On my Mac, explain the downloads and build Voice Mill locally. Show me onboardin
 Stop before installation or permission changes and tell me how to quit.
 ```
 
+## Smart Clean
+
+On iPhone, enable **Settings → Dictation → Smart Clean** in Voice Mill. On Mac, choose **Smart Clean** for the destination app. Try saying “First, wash the brushes. Second, dry them. Third, put them away.” You’ll get three numbered steps. For explicit bullets, say “bullet point” and “next bullet.”
+
+Smart Clean runs when you finish dictating. It keeps your phrasing, separates clear topic changes and resolves narrow corrections like “meet at three, actually make it four.” For recurring recognition errors, add a phrase to your dictionary. For example, replacing “printer cue” with “printer queue” leaves “my cue” alone.
+
 ## Setup (macOS)
 
 On macOS 26 or later with the [build tools](#build), run `make model mac-format-model`, then `make mac-run`. This opens the local build. **Microphone** and **Accessibility** let Voice Mill hear you and insert text. Once enabled, hold **Right Option** to dictate and release to insert. Press **Esc** to cancel.
 
-With **Fast Smart Clean** on, Voice Mill gives the optional AI pass up to 650 ms during final formatting, or 2.4 seconds for dictations of 28 words or more and possible spoken corrections. If it runs late, you still get local punctuation, dictionary replacements and spoken commands. Turn Fast Smart Clean off to wait for the full AI pass.
+With **Fast Smart Clean** on, Voice Mill skips AI when local rules already found a clear layout. Otherwise it gives the optional AI pass up to 650 ms during final formatting, or 2.4 seconds for dictations of 28 words or more and possible spoken corrections. If it runs late, you still get local punctuation, dictionary replacements and spoken commands. Turn Fast Smart Clean off to wait for the full AI pass.
 
 `make mac-install` replaces the copy in Applications. In Settings, enable **Zero-Retention Privacy Mode** to keep transcripts off disk.
 

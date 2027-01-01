@@ -2,12 +2,15 @@ import Foundation
 
 /// Final transcripts only. Preview and recognition remain verbatim.
 enum DictationCleanup {
-  static func apply(_ raw: String, rules: [Rule], context: EnglishContext? = .bundled) -> String {
+  static func apply(_ raw: String, rules: [Rule], context: EnglishContext? = .bundled, smartClean: Bool = false) -> String {
     let cleaned = Cleanup.apply(raw, rules: rules)
-    guard !cleaned.contains(/["“”‘\x60]|(?:^|\s)['’]|['’](?:\s|$)/)
+    let literalCheck = smartClean ? cleaned.replacing(/(?:^|\s)['’]cause\b/, with: "because") : cleaned
+    guard !literalCheck.contains(/["“”‘\x60]|(?:^|\s)['’]|['’](?:\s|$)/)
     else { return cleaned }
-    let repaired = SpokenRepair.apply(cleaned)
-    let result = repaired.contains(". ") ? context.map { joinPauses(repaired, context: $0) } ?? repaired : repaired
+    let commands = smartClean ? SpokenCommands.applyBulletCommands(cleaned) : cleaned
+    let repaired = SpokenRepair.apply(commands)
+    let joined = repaired.contains(". ") ? context.map { joinPauses(repaired, context: $0) } ?? repaired : repaired
+    let result = smartClean ? SmartClean.apply(joined) : joined
     guard result != cleaned else { return cleaned }
     // An expansion may contain punctuation or a repair command. Preserve
     // every occurrence, but allow unrelated edits in the same utterance.

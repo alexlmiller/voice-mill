@@ -141,7 +141,8 @@ struct FormatterPipeline: Sendable {
       body.text,
       style: style,
       cursor: cursor,
-      protectedTerms: protectedTerms
+      protectedTerms: protectedTerms,
+      protectedPhrases: rules.map(\.intended) + snippets.map(\.expansion)
     )
 
     var stats = body.stats
@@ -264,7 +265,7 @@ struct FormatterPipeline: Sendable {
       voteProvider: edgeProvider
     )
 
-    let stage2Text = style.autoLists
+    let stage2Text = style.autoLists && style.depth != .smartClean
       ? SpokenCommands.formatSpokenEnumerations(stage2Raw)
       : stage2Raw
 
@@ -280,8 +281,17 @@ struct FormatterPipeline: Sendable {
     var priorContext = initialContext
 
     for block in blocks {
-      let shouldRunLLM = !Task.isCancelled && !stats.reachedDeadline
+      var shouldRunLLM = !Task.isCancelled && !stats.reachedDeadline
         && Self.shouldEscalateToLLM(block: block.text, style: style, fastPathCleanBlocks: fastPathCleanBlocks)
+        && (style.depth != .smartClean || (!SmartClean.hasRestart(block.text) && SpokenRepair.apply(block.text) == block.text))
+
+      // On the fast path, avoid waiting for another layout proposal when
+      // the local pass already found structure. Render after reassembly so
+      // a closing thought in the next segment stays outside the list.
+      if shouldRunLLM && fastPathCleanBlocks && style.depth == .smartClean {
+        let preview = SmartClean.apply(block.text, lists: style.autoLists, paragraphs: style.paragraphBreaks)
+        shouldRunLLM = !preview.contains("\n")
+      }
 
       if shouldRunLLM {
         let prefix = liveBudget != nil && s1.expandedSnippets.isEmpty
@@ -342,10 +352,19 @@ struct FormatterPipeline: Sendable {
     _ input: String,
     style: StyleProfile,
     cursor: CursorContext,
-    protectedTerms: Set<String> = []
+    protectedTerms: Set<String> = [],
+    protectedPhrases: [String] = []
   ) -> String {
     var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return "" }
+
+    if style.depth == .smartClean {
+      let candidate = SmartClean.apply(SpokenRepair.apply(text), lists: style.autoLists, paragraphs: style.paragraphBreaks)
+      if !protectedPhrases.contains(where: { phrase in
+        !phrase.isEmpty && text.contains(phrase) &&
+          candidate.components(separatedBy: phrase).count < text.components(separatedBy: phrase).count
+      }) { text = candidate }
+    }
 
     // 1. Straight ASCII quotes & dashes in Code & Technical style.
     if style.straightQuotesOnly {
@@ -595,7 +614,8 @@ actor IncrementalFormatter {
       combined,
       style: style,
       cursor: cursor,
-      protectedTerms: protectedTerms
+      protectedTerms: protectedTerms,
+      protectedPhrases: rules.map(\.intended) + snippets.map(\.expansion)
     )
     finalStats.wordCount = polished.split(whereSeparator: \.isWhitespace).count
     finalStats.elapsedMS = Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded())
