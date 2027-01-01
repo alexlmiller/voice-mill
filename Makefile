@@ -16,7 +16,7 @@ else
 DERIVED_DATA = $(STORAGE)/dd
 endif
 BUILD = xcodebuild -quiet -project VoiceMill.xcodeproj -scheme VoiceMill -jobs 5 -derivedDataPath "$(DERIVED_DATA)"
-.PHONY: sim archive personal-archive export duo-export testflight-export test privacy-check
+.PHONY: sim archive personal-archive export duo-export duo-verify testflight-export test privacy-check
 sim:
 	$(BUILD) -configuration Debug -destination '$(SIM_DEST)' build
 archive: check-context
@@ -25,12 +25,16 @@ archive: check-context
 personal-archive: check-context
 	@test -f .local/personal.xcconfig || { echo "Create .local/personal.xcconfig first (see README.md)"; exit 1; }
 	@! grep -Eq 'audio-test\.wav|apple-trace\.txt' VoiceMill.xcodeproj/project.pbxproj || { echo "Regenerate the project without the audio fixture"; exit 1; }
-	$(BUILD) -xcconfig .local/personal.xcconfig -configuration Release -destination 'generic/platform=iOS' -archivePath .build/VoiceMill.xcarchive archive
+	$(BUILD) -xcconfig .local/personal.xcconfig -configuration Release -destination 'generic/platform=iOS' -archivePath .build/VoiceMillPersonal.xcarchive archive
 export:
 	xcodebuild -exportArchive -archivePath .build/VoiceMill.xcarchive -exportPath .build/export -exportOptionsPlist $(EXPORT_PLIST)
 duo-export:
 	@test -f "$(DUO_EXPORT_PLIST)" || { echo "Missing $(DUO_EXPORT_PLIST)"; exit 1; }
-	xcodebuild -exportArchive -archivePath .build/VoiceMill.xcarchive -exportPath .build/duo-export -exportOptionsPlist "$(DUO_EXPORT_PLIST)"
+	python3 -B Tools/verify-duo.py .build/VoiceMillPersonal.xcarchive --options "$(DUO_EXPORT_PLIST)"
+	xcodebuild -exportArchive -archivePath .build/VoiceMillPersonal.xcarchive -exportPath .build/duo-export -exportOptionsPlist "$(DUO_EXPORT_PLIST)"
+	$(MAKE) duo-verify
+duo-verify:
+	python3 -B Tools/verify-duo.py .build/duo-export/VoiceMill.ipa
 testflight-export:
 	python3 -B Tools/testflight.py
 privacy-check:
@@ -60,6 +64,7 @@ test: report-test telemetry-test meeting-test dictation-test
 	"$(STORAGE)/lifecycle-tests"
 	node Tests/capture.mjs
 	python3 -B Tests/cleanup_test.py
+	python3 -B Tests/duo_export_test.py
 	python3 -B Tests/model_storage_test.py
 
 .PHONY: check cleanup model package-models fixture

@@ -21,7 +21,7 @@ def configured_app():
 APP = configured_app()
 PRESERVED = ("formatter", "formatter-macos", "models")
 CACHES = ("dd", "mac-cache", "English", "export", "duo-export",
-          "VoiceMill.xcarchive", "VoiceMillMac.xcarchive", "model-releases")
+          "VoiceMill.xcarchive", "VoiceMillPersonal.xcarchive", "VoiceMillMac.xcarchive", "model-releases")
 DISPOSABLE_FILES = ("TestFlight.plist",)
 TESTS = ("check", "conventions", "drafts", "lifecycle-tests", "model-input", "model-store-tests",
          "practice", "report-tests", "routing-tests", "format-tests", "mac-tests", "taps",

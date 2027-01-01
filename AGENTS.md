@@ -17,4 +17,8 @@ Read the [product requirements](docs/PRD.md) and [design](docs/DESIGN.md) before
 
 For signed device, Mac, or TestFlight builds, put local signing overrides in gitignored `.local/release.xcconfig` (`VOICEMILL_BASE_ID`, `DEVELOPMENT_TEAM`, `VOICEMILL_MODEL_BASE_URL` using `https:/$()/...` so `//` isn't treated as a comment, and optional `VOICEMILL_PROFILE_{APP,KEYBOARD,SPEECH}`).
 
-Run `make package-models` for release archives. For TestFlight use `make archive`, never `make personal-archive`. Verify with `make testflight-export` before any approved upload.
+Run `make package-models` for release archives.
+
+Always use the personal variant for direct installs on the owner's iPhone Duo, including releases that also go to TestFlight. Run `make personal-archive` with `.local/personal.xcconfig`, then `make duo-export`. Install only the verified `.build/duo-export/VoiceMill.ipa` in place. Stop if personal signing or trace checks fail. Preserve existing capabilities and logging preferences. Verify the build and launch after installation.
+
+For TestFlight use `make archive`, never `make personal-archive`. Verify with `make testflight-export` before any approved upload.
