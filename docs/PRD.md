@@ -6,3 +6,7 @@ Help people write US English in the app they’re already using on iPhone or Mac
 - Keep speech, typing and personalization on the device. Never save dictation audio to disk. Apply the [privacy policy](../PRIVACY.md) to history, diagnostics and explicit exports.
 - On Mac, cancelling must leave the original text untouched. With Zero-Retention Privacy Mode enabled, completing a dictation must leave no transcript on disk.
 - On iPhone, people must be able to switch back to typing and reset calibration without sharing their practice text.
+
+## Meetings
+
+After a browser call on Mac or an in-person meeting on iPhone, produce a timestamped transcript on device. Group turns by voice within that meeting only. Let people name each speaker once, correct assignments, save and copy the whole transcript, and optionally sync saved text through iCloud. Allow pausing, searching, merging duplicate speakers and editing saved transcripts. Recover unfinished transcript drafts locally. Keep temporary meeting audio local and delete it when review ends.

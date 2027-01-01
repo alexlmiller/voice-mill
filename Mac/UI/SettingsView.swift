@@ -2,20 +2,35 @@ import SwiftUI
 
 struct SettingsView: View {
   @Bindable var controller: AppController
+  @ObservedObject var session: MeetingSession
+  let resume: () -> Void
   @State private var showingFormatLab = false
   @State private var confirmClearHistory = false
 
   var body: some View {
-    Form {
-      hotkeySection
-      audioSection
-      pillAndAppSection
-      modelsAndFormattingSection
-      privacyAndPermissionsSection
+    NavigationStack {
+      Form {
+        if session.phase == .review {
+          Button(action: resume) {
+            Label("Resume meeting review", systemImage: "chevron.left").fontWeight(.semibold)
+          }
+          .buttonStyle(.link)
+        }
+        MeetingSettingsSection(library: session.library)
+        Section("Dictation") {
+          NavigationLink("Hotkey & Recording") { Form { hotkeySection } }
+          NavigationLink("Microphone & Audio") { Form { audioSection } }
+          NavigationLink("App & Appearance") { Form { pillAndAppSection } }
+          NavigationLink("Models & Formatting") { Form { modelsAndFormattingSection } }
+          NavigationLink("Privacy & Permissions") { Form { privacyAndPermissionsSection } }
+        }
+        .disabled(MeetingSession.isSample)
+      }
+      .navigationTitle("Settings")
     }
     .formStyle(.grouped)
-    .navigationTitle("Settings")
     .onAppear {
+      guard !MeetingSession.isSample else { return }
       controller.refreshSystemStatus()
       controller.startPermissionPolling()
     }
@@ -200,7 +215,7 @@ struct SettingsView: View {
         }
       }
 
-      Toggle("Zero-Retention Privacy Mode", isOn: $controller.prefs.privacyMode)
+      Toggle("Zero-Retention Privacy Mode for dictation", isOn: $controller.prefs.privacyMode)
 
       Picker("Local dictation history", selection: $controller.prefs.historyRetention) {
         ForEach(HistoryRetention.allCases) { option in

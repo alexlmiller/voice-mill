@@ -16,6 +16,10 @@ Tap the smiley to browse emoji, then the magnifying glass to search. Pick an emo
 
 Choose optional Fluid Speech Pro or Nemotron downloads in **Advanced**.
 
+### Meetings in local builds
+
+Open [Meetings](Meetings/README.md) for speaker identification, transcription and saved meetings. On iPhone, keyboard setup and personalization are under **Settings**.
+
 ### Calibrate and share results
 
 Open **Personalization → Typing calibration** for each layout. Results stay on the phone unless you share them. Review practice text before sharing.

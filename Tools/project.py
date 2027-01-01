@@ -9,6 +9,7 @@ def dump(path, content):
 
 base = "org.example.voicemill"
 team = ""
+cloud = os.getenv("MILL_MEETING_ICLOUD") == "1"
 targets = ["App", "Keyboard", "Speech", "Mac"]
 def name(t):
     return "VoiceMill" + ("" if t == "App" else t)
@@ -32,7 +33,7 @@ for t in targets:
     if t == "Mac":
         info.update(
             LSMinimumSystemVersion="$(MACOSX_DEPLOYMENT_TARGET)",
-            NSMicrophoneUsageDescription="Voice Mill records when you press your dictation hotkey and transcribes locally on this Mac.",
+            NSAudioCaptureUsageDescription="Voice Mill records audio from the selected browser for meeting transcription on this Mac.",
         )
         dump(
             "Mac/Shared.entitlements",
@@ -91,6 +92,21 @@ for t in targets:
                     NSExtensionPrincipalClass="$(PRODUCT_MODULE_NAME)." + ("KeyboardViewController" if keyboard else "TranscriptionAUViewController"),
                 )
             )
+    if t == "App":
+        info["UIBackgroundModes"] = ["audio"]
+    if t in ("App", "Mac"):
+        info["NSMicrophoneUsageDescription"] = "Voice Mill uses your microphone for dictation and meetings you start. Speech is transcribed on this device."
+        if cloud:
+            info["VoiceMillMeetingCloud"] = True
+            path = t + "/Shared.entitlements"
+            capabilities = pl.loads(Path(path).read_bytes())
+            containers = ["iCloud.$(VOICEMILL_BASE_ID).meetings"]
+            capabilities.update({
+                "com.apple.developer.icloud-services": ["CloudDocuments"],
+                "com.apple.developer.icloud-container-identifiers": containers,
+                "com.apple.developer.ubiquity-container-identifiers": containers,
+            })
+            dump(path, capabilities)
     dump(t + "/Info.plist", info)
 dump(
     "App/PrivacyInfo.xcprivacy",
@@ -133,6 +149,9 @@ def config(t, settings):
         items.append(add(t + c, "XCBuildConfiguration", name=c, buildSettings=s))
     return add(t + "config", "XCConfigurationList", buildConfigurations=items, defaultConfigurationIsVisible=0, defaultConfigurationName="Release")
 
+fluid = add("fluid", "XCRemoteSwiftPackageReference",
+            repositoryURL="https://github.com/FluidInference/FluidAudio.git",
+            requirement=dict(kind="revision", revision="07346bf506b60968f88054d58d21e2e0fd66417a"))
 refs = {}
 products = []
 for t in targets:
@@ -231,6 +250,10 @@ for t in targets:
             if os.getenv("MILL_APPLE_TRACE") == "1":
                 resources[".build/apple-trace.txt"] = "text"
 
+    host = t in ("App", "Mac")
+    if host:
+        sources.extend(str(p) for p in sorted(Path("Meetings").glob("*.swift")))
+        audio = add(t+"audio", "XCSwiftPackageProductDependency", package=fluid, productName="FluidAudio")
     phases = []
     for kind, files in [("Sources", dict.fromkeys(sources, "sourcecode.swift")), ("Resources", resources), ("Frameworks", frameworks)]:
         items = []
@@ -238,6 +261,8 @@ for t in targets:
             if path not in refs:
                 refs[path] = add(path, "FileReference", path=path, lastKnownFileType=ft, sourceTree="<group>")
             items.append(add(t + path, "BuildFile", fileRef=refs[path]))
+        if host and kind == "Frameworks":
+            items.append(add(t+"fluid", "BuildFile", productRef=audio))
         phases.append(add(t + kind, kind + "BuildPhase", files=items, buildActionMask=2147483647, runOnlyForDeploymentPostprocessing=0))
 
     deps = []
@@ -292,6 +317,7 @@ for t in targets:
         buildPhases=phases,
         buildRules=[],
         dependencies=deps,
+        **(dict(packageProductDependencies=[audio]) if host else {}),
     )
 
 group = add("products", "Group", children=products, name="Products", sourceTree="<group>")
@@ -307,7 +333,7 @@ settings = dict(
     CODE_SIGN_STYLE="Automatic",
     DEVELOPMENT_TEAM=team,
     MARKETING_VERSION="1.0",
-    CURRENT_PROJECT_VERSION="65",
+    CURRENT_PROJECT_VERSION="66",
     ENABLE_USER_SCRIPT_SANDBOXING="YES",
     VOICEMILL_BASE_ID=base,
     VOICEMILL_MODEL_BASE_URL="",
@@ -329,6 +355,7 @@ project = add(
     projectDirPath="",
     projectRoot="",
     targets=list(map(uid, targets)),
+    packageReferences=[fluid],
 )
 p = Path("VoiceMill.xcodeproj")
 p.mkdir(exist_ok=True)

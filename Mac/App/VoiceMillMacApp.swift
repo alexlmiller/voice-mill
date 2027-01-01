@@ -7,7 +7,7 @@ final class VoiceMillMacDelegate: NSObject, NSApplicationDelegate {
   var reopenMainWindow: (() -> Void)?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    controller.start()
+    if !MeetingSession.isSample { controller.start() }
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -22,7 +22,7 @@ final class VoiceMillMacDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
-    controller.shutdown()
+    if !MeetingSession.isSample { controller.shutdown() }
   }
 }
 
@@ -31,22 +31,31 @@ struct VoiceMillMacApp: App {
   @NSApplicationDelegateAdaptor(VoiceMillMacDelegate.self) private var delegate
   @Environment(\.openWindow) private var openWindow
 
+  @StateObject private var session = MeetingSession()
+  @State private var selectedTab: SidebarTab = MeetingSession.isSample ? .meetings : .home
+
+  private func showWindow() {
+    NSApp.activate(ignoringOtherApps: true)
+    openWindow(id: "main")
+  }
+
   var body: some Scene {
     Window("Voice Mill", id: "main") {
-      MainWindowView(controller: delegate.controller)
+      MainWindowView(controller: delegate.controller, session: session, selectedTab: $selectedTab)
         .onAppear {
-          delegate.reopenMainWindow = {
-            NSApp.activate(ignoringOtherApps: true)
-            openWindow(id: "main")
-          }
+          delegate.reopenMainWindow = showWindow
+          delegate.controller.meetings = session
+          session.dictation = delegate.controller
         }
     }
-    .defaultSize(width: 900, height: 620)
+    .defaultSize(width: 992, height: 698)
 
-    MenuBarExtra {
-      MenuBarContentView(controller: delegate.controller) {
-        NSApp.activate(ignoringOtherApps: true)
-        openWindow(id: "main")
+    MenuBarExtra(isInserted: .constant(!MeetingSession.isSample)) {
+      MenuBarContentView(controller: delegate.controller, session: session, openMainWindow: showWindow) {
+        selectedTab = .meetings
+        session.browsing = false
+        session.selectedMeeting = nil
+        showWindow()
       }
     } label: {
       Image(systemName: menuBarSymbol)
@@ -68,7 +77,9 @@ struct VoiceMillMacApp: App {
 
 struct MenuBarContentView: View {
   @Bindable var controller: AppController
+  @ObservedObject var session: MeetingSession
   let openMainWindow: () -> Void
+  let openMeetings: () -> Void
 
   var body: some View {
     Text("Hold \(controller.prefs.hotkey.binding.displayName) · Double-tap hands-free")
@@ -88,7 +99,10 @@ struct MenuBarContentView: View {
 
     Button(controller.hotkeyMonitor.machine.isRecording ? "Stop Dictating" : "Start Hands-Free Dictation") {
       controller.toggleHandsFreeManually()
-    }
+    }.disabled(session.busyRecording)
+
+    Button(session.phase == .recording ? "Show Meeting Recording…" : "Open Meetings…", action: openMeetings)
+      .keyboardShortcut("m", modifiers: [.command, .shift])
 
     if let last = controller.lastTranscript, !last.isEmpty {
       Button("Paste Last Transcript") {
