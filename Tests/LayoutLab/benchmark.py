@@ -34,6 +34,10 @@ def words(text):
     return re.findall(r"\w+(?:['’]\w+)*", text.casefold().replace("’", "'"))
 
 
+def quantities(text):
+    return re.findall(r"[$€£¥+-]?\d+(?:[.,:/–-]\d+)*%?", text)
+
+
 def preserves_words(source, proposal):
     # Only discount new list markers when they form one complete sequence.
     # Never discount numbers already present in the source.
@@ -42,9 +46,7 @@ def preserves_words(source, proposal):
         stripped = re.sub(r"(?m)^[0-9]{1,3}[.)] +", "", proposal)
         if words(source) == words(stripped):
             proposal = stripped
-    quantities = r"[$€£¥+-]?\d+(?:[.,:/–-]\d+)*%?"
-    return (words(source) == words(proposal)
-            and re.findall(quantities, source) == re.findall(quantities, proposal))
+    return words(source) == words(proposal) and quantities(source) == quantities(proposal)
 
 
 def candidate(method, text, ask, improve):
@@ -67,8 +69,7 @@ def candidate(method, text, ask, improve):
     return "\n\n".join(blocks), "accepted"
 
 
-def run(runner, rows, rounds, improve, output):
-    methods = ["Rules", "Apple", "Hybrid"]
+def run(runner, rows, rounds, methods, output):
     rng = random.Random(17)
     with subprocess.Popen([runner], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as proc:
@@ -83,13 +84,13 @@ def run(runner, rows, rounds, improve, output):
             raise RuntimeError("System model unavailable")
         # Warm identical runtime machinery before the timed, interleaved passes.
         for method in methods:
-            candidate(method, "Our order arrived. Please check the box.", ask, improve)
+            methods[method]("Our order arrived. Please check the box.", ask)
         for trial in range(rounds):
             jobs = [(row, method) for row in rows for method in methods]
             rng.shuffle(jobs)
             for row, method in jobs:
                 start = perf_counter()
-                result, route = candidate(method, row["rawText"], ask, improve)
+                result, route = methods[method](row["rawText"], ask)
                 ms = (perf_counter() - start) * 1000
                 print(json.dumps(dict(id=row["id"], trial=trial, method=method, route=route,
                                       ms=ms, text=result)), file=output, flush=True)
@@ -105,14 +106,26 @@ def main():
     parser.add_argument("runner", type=Path)
     parser.add_argument("--out", type=Path, required=True, help="New private output file containing text")
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--fidelity", action="store_true", help="Compare Rules with guarded cleanup")
+    parser.add_argument("--vocabulary", type=Path, help="Optional private context vocabulary for --fidelity")
     args = parser.parse_args()
+    methods = {m: (lambda text, ask, m=m: candidate(m, text, ask, improve))
+               for m in ("Rules", "Apple", "Hybrid")}
+    if args.fidelity:
+        from fidelity import clean
+        methods = {"Rules": methods["Rules"], "Clean": clean}
+        if args.vocabulary:
+            entries = json.loads(args.vocabulary.read_text())
+            methods["Context"] = lambda text, ask: clean(text, ask, entries)
+    elif args.vocabulary:
+        parser.error("--vocabulary requires --fidelity")
     rows = json.load(sys.stdin)
     if not rows or args.rounds < 1 or len({r["id"] for r in rows}) != len(rows):
         parser.error("Provide unique input IDs and at least one pass")
     with os.fdopen(os.open(args.out, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
-        run(args.runner.resolve(), rows, args.rounds, improve, out)
+        run(args.runner.resolve(), rows, args.rounds, methods, out)
     data = [json.loads(line) for line in args.out.read_text().splitlines()]
-    for method in ("Rules", "Apple", "Hybrid"):
+    for method in methods:
         ms = sorted(d["ms"] for d in data if d["method"] == method)
         print(method, "median and p95 ms", round(median(ms), 2), round(ms[math.ceil(.95*len(ms))-1], 2))
 

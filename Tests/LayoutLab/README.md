@@ -72,3 +72,20 @@ All candidates apply Mac spoken commands, a default product name rule and narrow
 Both model paths fall back on errors or changes to words or numeric quantities. The check allows case changes, sequential numbered list prefixes and other punctuation edits and cannot guarantee meaning or correct formatting. The rules also make assumptions about spoken commands, restarts and list structure.
 
 The script warms each path and shuffles three passes. Timings include the local Swift process round trip, formatting, validation and fallbacks. They exclude startup, speech recognition, insertion and file writes. Compare median and nearest-rank p95 on the same inputs. Live dictation can process segments while recording, so recorded app times measure a different interval.
+
+## Compare cleanup without rewriting
+
+Run the same benchmark with `--fidelity`. It compares the previous Rules prototype with Clean, which checks the layout against the cleaned words and numbers. Neither candidate requests model inference. Use the same runner and a new output path.
+
+```sh
+python3 -B Tests/LayoutLab/benchmark.py "$runner" --fidelity --rounds 10 \
+  --out "$privateDir/fidelity.jsonl" < "$privateDir/input.json"
+```
+
+Add `--vocabulary "$privateDir/context.json"` to include Context. Each entry needs one unambiguous occurrence of the heard phrase and all cue phrases in the same dictation. For example, a private vocabulary could contain
+
+```json
+[{"heard":"signal","write":"Signal","cues":["chat","messages"]}]
+```
+
+The checks start after spoken commands, explicit correction rules and optional vocabulary. List markers and connectors at item boundaries may change. Quoted or repeated speech can bypass cleanup. Inspect wording, especially uncertainty, names and numbers, before judging readability. A matching word sequence alone cannot establish that the intended meaning survived.
