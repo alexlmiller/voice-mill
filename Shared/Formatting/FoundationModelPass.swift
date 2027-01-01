@@ -49,10 +49,6 @@ private actor FoundationSessionPool {
     } else {
       session = LanguageModelSession(model: model, instructions: instructions)
     }
-    // Replenish a fresh prewarmed session in the background for the next block or dictation.
-    Task(priority: .utility) { [instructions] in
-      await FoundationSessionPool.shared.prewarm(instructions: instructions)
-    }
     return session
   }
 }
@@ -81,6 +77,12 @@ struct AppleFoundationModelBackend: TextFormatterBackend {
   ) async throws -> String {
     let instructions = Self.instructions(for: style)
     let session = try await FoundationSessionPool.shared.takeOrCreate(instructions: instructions)
+    // Do not prefill another session while the current one is generating.
+    defer {
+      Task(priority: .utility) {
+        await FoundationSessionPool.shared.prewarm(instructions: instructions)
+      }
+    }
     let prompt = Self.prompt(block: block, priorContext: priorContext)
     let wordCount = block.split(whereSeparator: \.isWhitespace).count
     let maxTokens = min(1024, max(128, Int(Double(wordCount) * 1.6) + 48))
@@ -298,7 +300,7 @@ enum FormattingGuard {
   }
 
   private static let selfCorrectionCues = [
-    "actually", "wait no", "no wait", "make that", "make it", "i mean",
+    "actually", "wait no", "wait, no", "no wait", "no, wait", "make that", "make it", "i mean",
     "sorry", "rather", "instead", "scratch that", "never mind", "nevermind",
   ]
 

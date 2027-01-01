@@ -13,10 +13,64 @@ struct FormattedResult: Sendable, Equatable {
     var blocksTotal = 0
     var blocksLLMFormatted = 0
     var blocksFallback = 0
+    var reachedDeadline = false
     var edgeJoins = 0
     var edgeStops = 0
     var elapsedMS = 0
   }
+}
+
+/// One optional AI wait per live dictation. Work done while recording is free.
+/// The pipeline processes blocks serially, so only one request can be pending.
+actor LiveFormattingBudget {
+  private let limit: Duration?
+  private var deadline: ContinuousClock.Instant?
+  private var pending: AsyncStream<String>.Continuation?
+
+  init(limit: Duration? = nil) { self.limit = limit }
+
+  func startFinishing(text: String) {
+    guard deadline == nil else { return }
+    // Preserve useful semantic repairs while keeping ordinary punctuation responsive.
+    let longForm = text.split(whereSeparator: \.isWhitespace).count >= FormatterPipeline.runOnWords
+    let allowance = limit ?? (longForm || FormatterPipeline.hasCorrectionCue(text)
+      ? .milliseconds(2400) : .milliseconds(650))
+    let end = ContinuousClock.now + allowance
+    deadline = end
+    Task { [weak self] in
+      try? await Task.sleep(until: end, clock: .continuous)
+      await self?.pending?.finish()
+    }
+  }
+
+  private var expired: Bool { deadline.map { .now >= $0 } ?? false }
+
+  func run(_ operation: @escaping @Sendable () async throws -> String) async throws -> String {
+    try Task.checkCancellation()
+    guard !expired else { throw Timeout() }
+    // A task group would still wait for an uncooperative model after cancellation.
+    // Closing this one-shot stream releases the caller and ignores any late reply.
+    let (stream, continuation) = AsyncStream<String>.makeStream()
+    pending = continuation
+    let work = Task.detached(priority: Task.currentPriority) {
+      defer { continuation.finish() }
+      guard !Task.isCancelled, let text = try? await operation() else { return }
+      continuation.yield(text)
+    }
+    defer {
+      work.cancel()
+      continuation.finish()
+      pending = nil
+    }
+    var iterator = stream.makeAsyncIterator()
+    let reply = await iterator.next()
+    try Task.checkCancellation()
+    guard !expired else { throw Timeout() }
+    guard let reply else { throw FormattingError.backendUnavailable }
+    return reply
+  }
+
+  struct Timeout: Error {}
 }
 
 /// Multi-stage, long-form-safe on-device formatting pipeline:
@@ -57,9 +111,11 @@ struct FormatterPipeline: Sendable {
     cursor: CursorContext = CursorContext(),
     pauseMSAfterWord: [Int: Int] = [:],
     enableScratchThat: Bool = true,
-    fastPathCleanBlocks: Bool = true
+    fastPathCleanBlocks: Bool = true,
+    liveBudget: LiveFormattingBudget? = nil
   ) async -> FormattedResult {
     let start = ProcessInfo.processInfo.systemUptime
+    await liveBudget?.startFinishing(text: raw)
     let trimmedRaw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmedRaw.isEmpty else {
       return FormattedResult(
@@ -76,7 +132,8 @@ struct FormatterPipeline: Sendable {
       snippets: snippets,
       pauseMSAfterWord: pauseMSAfterWord,
       enableScratchThat: enableScratchThat,
-      fastPathCleanBlocks: fastPathCleanBlocks
+      fastPathCleanBlocks: fastPathCleanBlocks,
+      liveBudget: liveBudget
     )
 
     let protectedTerms = Set(rules.map { $0.intended.lowercased() }.filter { !$0.isEmpty })
@@ -123,43 +180,54 @@ struct FormatterPipeline: Sendable {
       return style.paragraphBreaks && wordCount >= 65 && sentences >= 4 && !hasParagraphs
     }
 
-    // Smart Clean fast-path escalation triggers:
-    let lower = block.lowercased()
+    if hasCorrectionCue(block) { return true }
 
-    // 1. Explicit spoken self-correction cues ("meet at 2, actually make it 3:30").
-    let selfCorrectionMarkers = [
-      "actually", "wait no", "no wait", "make that", "make it", "i mean",
-      "sorry", "rather", "instead", "never mind", "nevermind", "or wait",
-    ]
-    if selfCorrectionMarkers.contains(where: { containsPhrase(lower, phrase: $0) }) {
-      return true
-    }
+    // Require a pause for ambiguous fillers. "Do you know" and "what kind
+    // of" are ordinary speech, whereas "we should, you know, go" is not.
+    if block.contains(fillerCue) { return true }
 
-    // 2. Conversational fillers / verbal disfluencies needing semantic cleanup.
-    let disfluencyMarkers = [
-      "you know", "basically", "literally", "sort of", "kind of", ", like,",
-    ]
-    if disfluencyMarkers.contains(where: { lower.contains($0) }) {
-      return true
-    }
-
-    // 3. Long unparagraphed block needing semantic topic-shift breaks.
+    // Long unparagraphed block needing semantic topic-shift breaks.
     if style.paragraphBreaks && wordCount >= 65 && sentences >= 4 && !hasParagraphs {
       return true
     }
 
-    // 4. Long run-on sentence lacking internal punctuation.
+    // Preserve the semantic pass on long stretches without a sentence boundary.
     let hasInternalStop = block.dropLast().contains(where: { ".!?".contains($0) })
-    if wordCount >= 28 && !hasInternalStop {
+    if wordCount >= runOnWords && !hasInternalStop {
       return true
     }
 
     return false
   }
 
-  private static func containsPhrase(_ text: String, phrase: String) -> Bool {
-    let escaped = NSRegularExpression.escapedPattern(for: phrase)
-    return text.range(of: #"(?<![\p{L}\p{N}_])"# + escaped + #"(?![\p{L}\p{N}_])"#, options: .regularExpression) != nil
+  static let runOnWords = 28
+
+  // A pivot after a pause can be a revision. A modal question or a
+  // sentence ending in "instead" alone does not revoke anything.
+  static func hasCorrectionCue(_ text: String) -> Bool {
+    text.contains(/(?i)\b(?:wait,? no|no,? wait|i mean|never mind|nevermind|or wait|actually|make that)\b/)
+      || text.contains(/(?i)\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+day|today|tomorrow)\s+(?:make it|sorry)\s+\w/)
+      || text.contains(/(?i)[,;.!?—-]\s*(?:sorry|rather|instead|make it)\b/)
+  }
+
+  private static var fillerCue: Regex<Substring> {
+    /(?i)(?:\b(?:basically|literally)\b|(?:^|[,;—])\s*(?:you know|sort of|kind of|like)\s*[,;—])/
+  }
+
+  // For a self-contained final correction, avoid making the model regenerate
+  // earlier sentences. Keep the whole block when paragraphing or earlier
+  // repairs are needed, or the correction refers back across the boundary.
+  static func correctionPrefix(_ block: String, style: StyleProfile) -> String {
+    guard style.depth == .smartClean, hasCorrectionCue(block),
+          !block.contains("\n"), block.split(whereSeparator: \.isWhitespace).count < 65,
+          let stop = block.matches(of: /[.!?] +/).last else { return "" }
+    let prefix = String(block[..<stop.range.upperBound])
+    let tail = String(block[stop.range.upperBound...])
+    guard prefix.split(whereSeparator: \.isWhitespace).count >= 12,
+          !hasCorrectionCue(prefix), !prefix.contains(fillerCue),
+          tail.contains(/(?i)\b(?:at|on|by|for|to)\s+\S+\s*,?\s+(?:actually|make it|make that|sorry|wait,? no)\b/)
+    else { return "" }
+    return prefix
   }
 
   /// Runs Stages 1–3 on a transcript segment without Stage 4 cursor/single-sentence polish.
@@ -171,7 +239,8 @@ struct FormatterPipeline: Sendable {
     snippets: [VoiceSnippet],
     pauseMSAfterWord: [Int: Int] = [:],
     enableScratchThat: Bool = true,
-    fastPathCleanBlocks: Bool = true
+    fastPathCleanBlocks: Bool = true,
+    liveBudget: LiveFormattingBudget?
   ) async -> (text: String, stage2Text: String, stats: FormattedResult.Stats) {
     // Stage 1: Deterministic cleanup, commands, dictionary, snippets, numbers.
     let s1 = SpokenCommands.apply(
@@ -211,31 +280,41 @@ struct FormatterPipeline: Sendable {
     var priorContext = initialContext
 
     for block in blocks {
-      let shouldRunLLM = llmBackend.isAvailable
+      let shouldRunLLM = !Task.isCancelled && !stats.reachedDeadline
         && Self.shouldEscalateToLLM(block: block.text, style: style, fastPathCleanBlocks: fastPathCleanBlocks)
 
       if shouldRunLLM {
+        let prefix = liveBudget != nil && s1.expandedSnippets.isEmpty
+          ? Self.correctionPrefix(block.text, style: style) : ""
+        let input = String(block.text.dropFirst(prefix.count))
+        let firstWord = block.wordRange.lowerBound + prefix.split(whereSeparator: \.isWhitespace).count
         let localPauseIndices = pauseMSAfterWord
-          .filter { block.wordRange.contains($0.key) && $0.value >= 1200 }
-          .map { $0.key - block.wordRange.lowerBound }
+          .filter { (firstWord..<block.wordRange.upperBound).contains($0.key) && $0.value >= 1200 }
+          .map { $0.key - firstWord }
           .sorted()
         do {
-          let candidate = try await llmBackend.format(
-            block: block.text,
-            priorContext: priorContext,
-            style: style,
-            pauseCuesWordIndices: localPauseIndices
-          )
+          let request: @Sendable () async throws -> String = { [llmBackend, priorContext] in
+            guard llmBackend.isAvailable else { throw FormattingError.backendUnavailable }
+            return try await llmBackend.format(
+              block: input, priorContext: prefix.isEmpty ? priorContext : nil, style: style,
+              pauseCuesWordIndices: localPauseIndices)
+          }
+          let candidate: String
+          if let liveBudget {
+            candidate = try await liveBudget.run(request)
+          } else {
+            candidate = try await request()
+          }
           switch FormattingGuard.validate(
-            input: block.text,
+            input: input,
             proposal: candidate,
             depth: style.depth,
             rules: rules,
             expandedSnippets: s1.expandedSnippets
           ) {
           case .accepted(let accepted):
-            formattedBlocks.append(block.leadingSeparator + accepted)
-            priorContext = LongFormChunker.tailContext(of: accepted)
+            formattedBlocks.append(block.leadingSeparator + prefix + accepted)
+            priorContext = LongFormChunker.tailContext(of: prefix + accepted)
             stats.blocksLLMFormatted += 1
           case .rejected:
             formattedBlocks.append(block.leadingSeparator + block.text)
@@ -243,6 +322,7 @@ struct FormatterPipeline: Sendable {
             stats.blocksFallback += 1
           }
         } catch {
+          if error is LiveFormattingBudget.Timeout { stats.reachedDeadline = true }
           formattedBlocks.append(block.leadingSeparator + block.text)
           priorContext = LongFormChunker.tailContext(of: block.text)
           stats.blocksFallback += 1
@@ -336,6 +416,7 @@ actor IncrementalFormatter {
   private let snippets: [VoiceSnippet]
   private let enableScratchThat: Bool
   private let fastPathCleanBlocks: Bool
+  private let liveBudget: LiveFormattingBudget?
 
   private var rawSegments = [(text: String, trailingPauseMS: Int)]()
   private var formattedBlocks = [(text: String, paragraphBreakAfter: Bool)]()
@@ -351,8 +432,10 @@ actor IncrementalFormatter {
     rules: [Rule],
     snippets: [VoiceSnippet],
     enableScratchThat: Bool = true,
-    fastPathCleanBlocks: Bool = true
+    fastPathCleanBlocks: Bool = true,
+    budget: LiveFormattingBudget = LiveFormattingBudget()
   ) {
+    self.liveBudget = fastPathCleanBlocks ? budget : nil
     self.pipeline = pipeline
     self.style = style
     self.category = category
@@ -375,7 +458,12 @@ actor IncrementalFormatter {
     // so long runs finish formatting *while* the user is still speaking.
     let endsSentence = trimmed.last.map({ ".!?".contains($0) }) == true
     let hasLongPause = trailingPauseMS >= 1800
-    if hasLongPause || (pendingWords >= 55 && (trailingPauseMS >= 600 || endsSentence)) || pendingWords >= 100 {
+    // Start the semantic pass on a complete, eligible sentence while the
+    // next audio chunk is recording, without splitting at arbitrary words.
+    let readyForModel = endsSentence && pendingWords >= FormatterPipeline.runOnWords
+      && fastPathCleanBlocks && FormatterPipeline.shouldEscalateToLLM(
+        block: pendingText, style: style, fastPathCleanBlocks: true)
+    if readyForModel || hasLongPause || (pendingWords >= 55 && (trailingPauseMS >= 600 || endsSentence)) || pendingWords >= 100 {
       let blockToFormat = pendingText
       pendingText = ""
       pendingWords = 0
@@ -388,7 +476,7 @@ actor IncrementalFormatter {
   private func enqueueFormat(block: String, appendParagraphBreak: Bool) {
     let previousTask = inFlightTask
     inFlightTask = Task {
-      await previousTask?.value
+      await Self.waitForBlock(previousTask)
       guard !Task.isCancelled else { return }
       let body = await pipeline.formatBody(
         block,
@@ -397,7 +485,8 @@ actor IncrementalFormatter {
         rules: rules,
         snippets: snippets,
         enableScratchThat: enableScratchThat,
-        fastPathCleanBlocks: fastPathCleanBlocks
+        fastPathCleanBlocks: fastPathCleanBlocks,
+        liveBudget: liveBudget
       )
       guard !Task.isCancelled else { return }
       let text = body.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -405,11 +494,21 @@ actor IncrementalFormatter {
         formattedBlocks.append((text, appendParagraphBreak && style.paragraphBreaks))
         lastTailContext = LongFormChunker.tailContext(of: text)
       }
+      if body.stats.reachedDeadline { accumulatedStats.reachedDeadline = true }
       accumulatedStats.blocksTotal += body.stats.blocksTotal
       accumulatedStats.blocksLLMFormatted += body.stats.blocksLLMFormatted
       accumulatedStats.blocksFallback += body.stats.blocksFallback
       accumulatedStats.edgeJoins += body.stats.edgeJoins
       accumulatedStats.edgeStops += body.stats.edgeStops
+    }
+  }
+
+  // Propagate cancellation up the chain, including the block currently generating.
+  private static func waitForBlock(_ task: Task<Void, Never>?) async {
+    await withTaskCancellationHandler {
+      await task?.value
+    } onCancel: {
+      task?.cancel()
     }
   }
 
@@ -428,13 +527,17 @@ actor IncrementalFormatter {
       pendingText += tailTrimmed
     }
 
-    await inFlightTask?.value
+    let rawJoined = rawSegments.map(\.text).joined(separator: " ")
+    await liveBudget?.startFinishing(text: rawJoined)
+    // A spoken undo may revoke a sentence already formatted in the background.
+    // Replay the original segments together, sharing the existing deadline.
+    let replay = enableScratchThat && rawJoined.contains(/(?i)\bscratch[ \t]+that\b/)
+    if replay { inFlightTask?.cancel() }
+    await Self.waitForBlock(inFlightTask)
     inFlightTask = nil
 
-    let rawJoined = rawSegments.map(\.text).joined(separator: " ")
-
     // If nothing was pre-formatted (typical short Hold recording), run full single pass directly.
-    if formattedBlocks.isEmpty {
+    if replay || formattedBlocks.isEmpty {
       return await pipeline.format(
         rawJoined,
         style: style,
@@ -443,7 +546,8 @@ actor IncrementalFormatter {
         snippets: snippets,
         cursor: cursor,
         enableScratchThat: enableScratchThat,
-        fastPathCleanBlocks: fastPathCleanBlocks
+        fastPathCleanBlocks: fastPathCleanBlocks,
+        liveBudget: liveBudget
       )
     }
 
@@ -468,7 +572,8 @@ actor IncrementalFormatter {
         rules: rules,
         snippets: snippets,
         enableScratchThat: enableScratchThat,
-        fastPathCleanBlocks: fastPathCleanBlocks
+        fastPathCleanBlocks: fastPathCleanBlocks,
+        liveBudget: liveBudget
       )
       let tailFormatted = tailBody.text.trimmingCharacters(in: .whitespacesAndNewlines)
       if !tailFormatted.isEmpty {
@@ -477,6 +582,7 @@ actor IncrementalFormatter {
         }
         combined += tailFormatted
       }
+      if tailBody.stats.reachedDeadline { finalStats.reachedDeadline = true }
       finalStats.blocksTotal += tailBody.stats.blocksTotal
       finalStats.blocksLLMFormatted += tailBody.stats.blocksLLMFormatted
       finalStats.blocksFallback += tailBody.stats.blocksFallback

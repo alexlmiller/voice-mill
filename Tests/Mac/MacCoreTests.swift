@@ -433,6 +433,109 @@ func runFormattingPipelineTests() async {
   }
 }
 
+// Deliberately ignore cancellation until released. Stop must never have to wait
+// for the model service to acknowledge cancellation or deliver a late response.
+private actor DelayedModel: TextFormatterBackend {
+  nonisolated let name = "Delayed"
+  nonisolated let isAvailable = true
+  private(set) var calls = 0
+  private var waiting: [CheckedContinuation<Void, Never>] = []
+  private var released = false
+
+  func format(block: String, priorContext: String?, style: StyleProfile,
+              pauseCuesWordIndices: [Int]) async throws -> String {
+    calls += 1
+    if !released { await withCheckedContinuation { waiting.append($0) } }
+    return block
+  }
+
+  func release() {
+    released = true
+    for reply in waiting { reply.resume() }
+    waiting.removeAll()
+  }
+}
+
+func runLiveFormatTests() async {
+  for phrase in [
+    "Can we meet tomorrow instead?", "Do you know the answer?", "What kind of soup is that?",
+    "Would you rather go on Monday?", "I'm sorry for the delay.", "Can we make it on time?",
+  ] {
+    expect(!FormatterPipeline.shouldEscalateToLLM(
+      block: phrase, style: .formalDefault, fastPathCleanBlocks: true), phrase)
+  }
+  for phrase in ["Meet at 3 make it 4", "Friday sorry Saturday", "Meet at three, make it four.", "Friday, sorry, Saturday.", "Wait, no, tomorrow."] {
+    expect(FormatterPipeline.hasCorrectionCue(phrase), phrase)
+  }
+  expectEqual(FormattingGuard.validate(input: "Meet at 3, wait, no, 4.", proposal: "Meet at 4.",
+    depth: .smartClean, rules: [], expandedSnippets: []), .accepted("Meet at 4."), "Punctuated correction")
+  let prefix = "We have finished the first draft and will send it to the team for review. "
+  let correction = "Meet me at three, actually make it four."
+  expectEqual(FormatterPipeline.correctionPrefix(prefix + correction, style: .formalDefault), prefix,
+              "Keep clean sentences out of the model request")
+  for text in [prefix + "Actually make it four.", "Actually, " + prefix + correction,
+               String(repeating: prefix, count: 5) + correction] {
+    expectEqual(FormatterPipeline.correctionPrefix(text, style: .formalDefault), "", "Needs full context")
+  }
+  let model = DelayedModel()
+  let pipeline = FormatterPipeline(edgeProvider: { _ in nil }, llmBackend: model, context: nil)
+  let longSentence = "I checked the schedule this morning and we have a few more days to finish the report so please take a look at the first section when you get back from lunch."
+  let early = IncrementalFormatter(
+    pipeline: pipeline, style: .formalDefault, category: .other, rules: [], snippets: [])
+  await early.appendSegment(longSentence, trailingPauseMS: 250)
+  let earlyLimit = ContinuousClock.now + .seconds(2)
+  while await model.calls == 0 && ContinuousClock.now < earlyLimit { await Task.yield() }
+  let beforeStop = await model.calls
+  expectEqual(beforeStop, 1, "Complete run-on starts formatting before Stop")
+  await model.release()
+  let finished = await early.finish(finalTail: "Thanks.", cursor: CursorContext())
+  expectEqual(finished.finalText, longSentence + " Thanks.", "Early pass preserves the tail")
+
+  let undo = IncrementalFormatter(
+    pipeline: pipeline, style: .formalDefault, category: .other, rules: [], snippets: [])
+  await undo.appendSegment(longSentence, trailingPauseMS: 250)
+  let revised = await undo.finish(finalTail: "Scratch that. Use Friday.", cursor: CursorContext())
+  expectEqual(revised.finalText, "Use Friday.", "Spoken undo can revoke a preformatted sentence")
+
+  let stalled = DelayedModel()
+  let slowPipeline = FormatterPipeline(edgeProvider: { _ in nil }, llmBackend: stalled, context: nil)
+  let first = "Actually, schedule voice mill for tomorrow."
+  let second = "Actually, make that Friday."
+  let tail = "We should, you know, bring coffee."
+  let inc = IncrementalFormatter(
+    pipeline: slowPipeline, style: .formalDefault, category: .other,
+    rules: [Rule(heard: "voice mill", intended: "Voice Mill")], snippets: [],
+    budget: LiveFormattingBudget(limit: .milliseconds(60)))
+  // Bound the test itself if the production deadline regresses.
+  let watchdog = Task {
+    try? await Task.sleep(for: .seconds(3))
+    await stalled.release()
+  }
+  await inc.appendSegment(first, trailingPauseMS: 2000)
+  let startDeadline = ContinuousClock.now + .seconds(2)
+  while await stalled.calls == 0 && ContinuousClock.now < startDeadline { await Task.yield() }
+  let started = await stalled.calls
+  expectEqual(started, 1, "Background formatting started before Stop")
+  await inc.appendSegment(second, trailingPauseMS: 2000)
+  let result = await inc.finish(finalTail: tail, cursor: CursorContext())
+  let calls = await stalled.calls
+  await stalled.release()
+  watchdog.cancel()
+  expect(result.stats.reachedDeadline && result.stats.elapsedMS < 1500,
+         "Stop must release an in-flight noncooperative model")
+  expectEqual(calls, 1, "Queued blocks and the tail share one deadline")
+  expectEqual(result.finalText, "Actually, schedule Voice Mill for tomorrow.\n\n" + second + "\n\n" + tail,
+              "Timeout retains dictionary edits, paragraph boundaries and tail")
+  let expired = await pipeline.format(
+    first + "\n\n" + second, style: .formalDefault, liveBudget: LiveFormattingBudget(limit: .zero))
+  expect(expired.stats.reachedDeadline && expired.stats.blocksLLMFormatted == 0,
+         "No model request after the deadline")
+  let full = await pipeline.format("This is already clean.", style: .formalDefault, fastPathCleanBlocks: false)
+  expectEqual(full.stats.blocksLLMFormatted, 1, "Full formatting still runs")
+  let fast = await pipeline.format(second, style: .formalDefault, liveBudget: LiveFormattingBudget())
+  expectEqual(fast.stats.blocksLLMFormatted, 1, "Prompt response accepted within budget")
+}
+
 func runHistoryAndStatsTests() {
   let now = Date()
   let recent = TranscriptEntry(
@@ -483,6 +586,7 @@ struct MacCoreTests {
     runSegmenterTests()
     runSpokenCommandsAndSpanProtectorTests()
     await runFormattingPipelineTests()
+    await runLiveFormatTests()
     runHistoryAndStatsTests()
 
     if failures > 0 {
