@@ -1742,7 +1742,7 @@ final class KeyboardViewController: UIInputViewController {
       failForChangedField()
       return
     }
-    let text = DictationCleanup.apply(words, rules: prefs.rules)
+    let text = DictationCleanup.apply(words, rules: prefs.rules, smartClean: prefs.smartClean == true)
     guard !text.isEmpty else {
       fail("Nothing heard")
       return

@@ -144,8 +144,12 @@ enum EdgeBoundaryPass {
       let edgeEnds = [".", "!", "?"].contains(votes[i])
       let pauseMS = pauseMSAfterWord[globalWordOffset + i] ?? 0
 
+      // Repeating the last noun phrase as the next subject is a real boundary.
+      // A local four-word context can otherwise favor joining "a car. A car ...".
+      let repeatsPhrase = i > 0 && i + 2 < lowerWords.count
+        && lowerWords[i - 1] == lowerWords[i + 1] && lowerWords[i] == lowerWords[i + 2]
       // Never join across a very long intentional pause (> 1,800 ms).
-      if source[i].mark == ".", !edgeEnds, pauseMS < 1800,
+      if source[i].mark == ".", !edgeEnds, !repeatsPhrase, pauseMS < 1800,
         !source[i].isProtected, i > 0, i + 2 < lowerWords.count,
         context?.supportsJoin(lowerWords[i - 1], lowerWords[i], lowerWords[i + 1], lowerWords[i + 2]) == true
       {

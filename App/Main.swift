@@ -135,11 +135,14 @@ struct Dashboard: View {
         }
 
         Section {
+          Toggle("Smart Clean", isOn: Binding(
+            get: { prefs.smartClean == true }, set: { prefs.smartClean = $0 }))
           Toggle("Live preview", isOn: livePreviewOn)
           Toggle("Pause media while dictating", isOn: $prefs.interruptPlayback)
         } header: {
           Text("Dictation")
         } footer: {
+          Text("Smart Clean fixes clear restarts and adds punctuation, paragraphs and lists on device when you finish dictating.")
           if prefs.activePreview != nil {
             Text("Live preview inserts drafts as you speak; the receiving app may retain them if you cancel.")
           }
