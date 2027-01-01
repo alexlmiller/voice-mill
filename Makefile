@@ -40,7 +40,14 @@ meeting-test:
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" Meetings/MeetingTurn.swift Tests/MeetingReviewTests.swift -o "$(STORAGE)/meeting-tests"
 	"$(STORAGE)/meeting-tests"
 
-test: report-test telemetry-test meeting-test
+.PHONY: dictation-test
+dictation-test: check-context
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Keyboard/SpokenRepair.swift Tests/SpokenRepairTests.swift -o "$(STORAGE)/repair-tests"
+	"$(STORAGE)/repair-tests"
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex -D FORMAT_CONTEXT_ONLY Shared/Feedback.swift $(CORRECTION) Keyboard/EnglishContext.swift Keyboard/SpokenRepair.swift Keyboard/DictationCleanup.swift Tests/DictationCleanupTests.swift -o "$(STORAGE)/dictation-tests"
+	"$(STORAGE)/dictation-tests"
+
+test: report-test telemetry-test meeting-test dictation-test
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/Personal.swift Shared/Stats.swift Tests/main.swift -o "$(STORAGE)/check"
 	"$(STORAGE)/check"
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Keyboard/Conventions.swift Tests/ConventionTests.swift -o "$(STORAGE)/conventions"
