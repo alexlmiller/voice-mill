@@ -1,12 +1,14 @@
 # Meetings
 
-Open **Meetings** in the Mac sidebar or iPhone app. The first transcription downloads about 250 MB of speech and speaker models from Hugging Face. Import a short WAV before going offline. The original stays untouched.
+Open **Meetings** in the Mac sidebar or iPhone app. The first transcription downloads about 250 MB of speech and speaker models from Hugging Face. Use the More menu to import a short WAV before going offline. The original stays untouched.
 
 Ask everyone before recording. For a browser call, close other audible tabs and use headphones. macOS may request Screen & System Audio Recording. Voice Mill captures **the entire selected browser** and a separate microphone track. Muting in Meet leaves this microphone on. For a room meeting, use the iPhone app or choose **In person** on Mac.
 
-Stop recording and keep the app open for transcription. Listen to an example and name the speaker. Choose **Next speaker** or **View transcript**. Use the pencil to move one line to another speaker or add a new speaker. Settings → Resume meeting review brings you back to the same speaker.
+Choose **Pause** to leave a section out of the recording. On a browser call, both tracks pause together. The system capture indicator can stay on. Choose **Stop & transcribe** and keep the app open until speaker review appears.
 
-Edit the title before finishing. Copy uses the entire transcript in time order. **Finish** saves the text and deletes the temporary recording. Discard removes both. Quitting before you finish loses the review. For deletion and sync details, see [privacy](../PRIVACY.md).
+Listen to each voice. Choose **Another clip** if the first sample is unclear. Name each speaker once or use **Merge with** for duplicate voices. In the transcript, select a timestamp to listen, a name to rename that speaker throughout the meeting, or the pencil to correct one line. Copy includes the entire conversation even during a search.
+
+**Finish review** saves the transcript and deletes temporary audio. Discard removes the draft and audio. If you quit during review, Voice Mill recovers the draft locally without audio. Reopen saved meetings to search or correct them. See [privacy](../PRIVACY.md) for sync and deletion details.
 
 ## Local verification
 

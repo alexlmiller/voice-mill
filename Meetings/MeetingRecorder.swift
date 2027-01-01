@@ -15,10 +15,53 @@ private let waveSettings: [String: Any] = [
   AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
 ]
 
+// Use the same -60 dB floor and headroom on room and call meters.
+private func meterLevel(_ decibels: Double) -> Double {
+  max(0, min(1, (decibels + 60) / 60))
+}
+
 @MainActor final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
   var onFailure: ((String) -> Void)?
   private var room: AVAudioRecorder?
   private var active = false
+  private var segmentStart: TimeInterval?
+  private var recorded: TimeInterval = 0
+  private(set) var isPaused = false
+
+  var elapsed: TimeInterval {
+    recorded + (segmentStart.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0)
+  }
+
+  func levels() -> (mic: Double, browser: Double) {
+    guard active, !isPaused else { return (0, 0) }
+    #if os(macOS)
+      if let output { return output.levels() }
+    #endif
+    guard let room else { return (0, 0) }
+    room.updateMeters()
+    return (meterLevel(Double(room.averagePower(forChannel: 0))), 0)
+  }
+
+  func setPaused(_ paused: Bool) {
+    guard active, isPaused != paused else { return }
+    if let room {
+      if paused {
+        room.pause()
+      } else if !room.record() {
+        failed("Couldn’t resume microphone recording.")
+        return
+      }
+    }
+    #if os(macOS)
+      if let output, let stream {
+        output.setPaused(paused, clock: stream.synchronizationClock ?? CMClockGetHostTimeClock())
+      }
+    #endif
+    recorded = elapsed
+    segmentStart = paused ? nil : ProcessInfo.processInfo.systemUptime
+    isPaused = paused
+  }
+
   #if os(macOS)
     static let browsers: [(name: String, id: String)] = [
       ("Google Chrome", "com.google.Chrome"), ("Safari", "com.apple.Safari"),
@@ -35,6 +78,8 @@ private let waveSettings: [String: Any] = [
   func start(in directory: URL, call: Bool) async throws {
     guard !active else { throw RecordingFailure("Already recording.") }
     active = true
+    recorded = 0
+    isPaused = false
     do {
       #if os(macOS)
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
@@ -42,6 +87,7 @@ private let waveSettings: [String: Any] = [
         }
         if call {
           try await startCall(in: directory)
+          segmentStart = ProcessInfo.processInfo.systemUptime
           return
         }
       #else
@@ -65,8 +111,10 @@ private let waveSettings: [String: Any] = [
       let mic = try AVAudioRecorder(
         url: directory.appendingPathComponent("mic.wav"), settings: waveSettings)
       mic.delegate = self
+      mic.isMeteringEnabled = true
       room = mic
       guard mic.record() else { throw RecordingFailure("Couldn’t start microphone recording.") }
+      segmentStart = ProcessInfo.processInfo.systemUptime
     } catch {
       _ = try? await stop()
       throw error
@@ -89,6 +137,8 @@ private let waveSettings: [String: Any] = [
 
   func stop() async throws -> [URL] {
     active = false
+    recorded = elapsed
+    segmentStart = nil
     #if os(macOS)
       if let stream, let output {
         self.stream = nil
@@ -157,6 +207,31 @@ private let waveSettings: [String: Any] = [
     private let microphone: AudioTrack
     private var origin: CMTime?
     private var closed = false
+    private var paused = false
+    private var segmentOffset: TimeInterval = 0
+    private var resumeTime: CMTime?
+
+    // Both outputs run on this same queue. Drop paused audio before conversion
+    // and start the next segment at the longer track’s end. Late buffers that
+    // contain any paused samples are excluded using the stream clock.
+    func setPaused(_ value: Bool, clock: CMClock) {
+      queue.sync {
+        paused = value
+        if paused {
+          microphone.resetMeterAndConverter()
+          remote.resetMeterAndConverter()
+        } else {
+          resumeTime = CMClockGetTime(clock)
+          origin = resumeTime
+          segmentOffset =
+            Double(max(microphone.file.framePosition, remote.file.framePosition)) / 16_000
+        }
+      }
+    }
+
+    func levels() -> (Double, Double) {
+      queue.sync { (microphone.takeLevel(), remote.takeLevel()) }
+    }
 
     init(_ directory: URL, failure: @escaping (String) -> Void) throws {
       self.failure = failure
@@ -171,12 +246,14 @@ private let waveSettings: [String: Any] = [
     func stream(
       _ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType
     ) {
-      guard !closed, buffer.isValid, buffer.numSamples > 0 else { return }
+      guard !closed, !paused, buffer.isValid, buffer.numSamples > 0 else { return }
       let pts = buffer.presentationTimeStamp
       let start = origin ?? pts
       origin = start
+      if let resumeTime, pts < resumeTime { return }
       do {
-        try (type == .audio ? remote : microphone).write(buffer, offset: (pts - start).seconds)
+        try (type == .audio ? remote : microphone).write(
+          buffer, offset: segmentOffset + (pts - start).seconds)
       } catch {
         closed = true
         failure(error.localizedDescription)
@@ -202,6 +279,17 @@ private let waveSettings: [String: Any] = [
     let file: AVAudioFile
     private var converter: AVAudioConverter?
     private(set) var received = false
+    private var peak: Double = 0
+
+    func takeLevel() -> Double {
+      defer { peak = 0 }
+      return peak
+    }
+
+    func resetMeterAndConverter() {
+      converter = nil
+      peak = 0
+    }
 
     init(_ url: URL) throws {
       file = try AVAudioFile(forWriting: url, settings: waveSettings)
@@ -250,6 +338,10 @@ private let waveSettings: [String: Any] = [
       guard status != .error else { throw invalid }
       if pcm.frameLength > 0 {
         try file.write(from: pcm)
+        let count = Int(pcm.frameLength)
+        let samples = UnsafeBufferPointer(start: pcm.floatChannelData![0], count: count)
+        let power = samples.reduce(Float.zero) { $0 + $1 * $1 } / Float(count)
+        peak = max(peak, meterLevel(10 * log10(Double(max(power, 1e-6)))))
         received = true
       }
     }
@@ -276,7 +368,10 @@ func importMeetingAudio(from source: URL, to destination: URL) async throws {
       let result = converter.convert(to: chunk, error: &error) { count, state in
         do {
           let remaining = input.length - input.framePosition
-          guard remaining > 0 else { state.pointee = .endOfStream; return nil }
+          guard remaining > 0 else {
+            state.pointee = .endOfStream
+            return nil
+          }
           let requested = min(count, buffer.frameCapacity, UInt32(clamping: remaining))
           try input.read(into: buffer, frameCount: requested)
           guard buffer.frameLength > 0 else {

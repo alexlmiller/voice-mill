@@ -72,10 +72,12 @@ struct MainWindowView: View {
   }
 
   private func tab(_ tab: SidebarTab) -> some View {
-    let selected = selectedTab == tab && (tab != .meetings ||
-      (session.selectedMeeting == nil && (session.browsing || session.phase != .review)))
+    let selected = selectedTab == tab
     return Button {
-      if tab == .meetings { openMeeting() } else { selectedTab = tab }
+      if tab == .meetings {
+        openMeeting()
+        session.browsing = session.phase == .review
+      } else { selectedTab = tab }
     } label: {
       Label {
         Text(tab.title).font(.body.weight(.semibold))
@@ -99,14 +101,18 @@ struct MainWindowView: View {
             .font(.title3.bold())
             .padding(10)
           ForEach(SidebarTab.allCases.filter { $0 != .settings }) { tab($0) }
-          RecentMeetings(session: session, library: session.library,
-            showingMeetings: selectedTab == .meetings, open: openMeeting)
+          if session.phase == .review && selectedTab != .meetings && selectedTab != .settings {
+            Button { openMeeting() } label: {
+              Label("Resume review", systemImage: "play.circle").padding(10)
+            }.foregroundStyle(VoiceMillTheme.accent)
+          }
         }
       }
-      if session.phase == .idle || (session.phase == .finished && !session.canRetry) {
+      if selectedTab != .meetings && (session.phase == .idle || (session.phase == .finished && !session.canRetry)) {
         Button {
           if session.phase == .finished { session.finish(keepText: false) }
           openMeeting()
+          session.showingSetup = true
         } label: {
           Label("New meeting", systemImage: "plus")
             .frame(maxWidth: .infinity)
@@ -156,40 +162,4 @@ struct MainWindowView: View {
       await session.verifySample()
     }
   #endif
-}
-
-private struct RecentMeetings: View {
-  @ObservedObject var session: MeetingSession
-  @ObservedObject var library: MeetingLibrary
-  let showingMeetings: Bool
-  let open: (SavedMeeting?) -> Void
-
-  var body: some View {
-    if session.phase == .review || !library.items.isEmpty {
-      Divider().padding(10)
-      Text("Recent meetings").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-        .padding(.horizontal, 10).padding(.bottom, 5)
-      if session.phase == .review {
-        row(session.title.isEmpty ? "Untitled meeting" : session.title, "Review in progress", nil)
-      }
-      ForEach(library.items.prefix(4)) { item in
-        row(item.title ?? "Untitled meeting", item.date.formatted(date: .abbreviated, time: .shortened), item)
-      }
-    }
-  }
-
-  private func row(_ title: String, _ subtitle: String, _ item: SavedMeeting?) -> some View {
-    let selected = showingMeetings && (!session.browsing || item != nil) && session.selectedMeeting?.id == item?.id
-    return Button { open(item) } label: {
-      VStack(alignment: .leading, spacing: 3) {
-        Text(title).fontWeight(.medium).lineLimit(1)
-        Text(subtitle).font(.caption).foregroundStyle(.secondary)
-      }
-      .padding(9)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(VoiceMillTheme.accent.opacity(selected ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 9))
-      .contentShape(Rectangle())
-    }
-    .accessibilityAddTraits(selected ? .isSelected : [])
-  }
 }

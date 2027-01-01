@@ -15,7 +15,7 @@ import SwiftUI
 @main
 struct VoiceMill: App {
   @StateObject private var session = MeetingSession()
-  @State private var meetings = MeetingSession.isSample
+  @State private var meetings = MeetingSession.isSample || UserDefaults.standard.bool(forKey: "LastTabMeetings")
 
   var body: some Scene {
     WindowGroup {
@@ -30,6 +30,10 @@ struct VoiceMill: App {
           Dashboard(session: session) { meetings = true }
         }
       }
+      .onChange(of: meetings) {
+        if !MeetingSession.isSample { UserDefaults.standard.set(meetings, forKey: "LastTabMeetings") }
+      }
+      .onAppear { if session.phase == .review { meetings = true } }
       .modifier(MeetingRefresh(library: session.library))
       .tint(
           Color(

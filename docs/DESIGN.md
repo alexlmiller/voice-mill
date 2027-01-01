@@ -7,6 +7,6 @@ Let the writer stay in the destination app. During setup explain the model downl
 
 Keep personal vocabulary and calibration under the writer’s control. Let people review practice text before sharing it.
 
-## Meetings prototype
+## Meetings
 
-Keep recording separate from dictation. Explain which sources are active before recording. Start with one speaker’s examples. Name the speaker once, then advance or read the full conversation in time order. The Mac sidebar and iPhone tabs keep Settings in reach without losing the active review. Play a turn from its timestamp. A small pencil changes the speaker for one line. Keep the transcript readable after review and put Copy beside Share in both the result and library.
+Open Meetings to a searchable library grouped by date. Show a preview beside the list where space allows. Keep recording separate from dictation. Explain which sources are active before recording. Show elapsed time and live levels, with pause and stop controls. Start review with one voice sample and a speaker list. Keep initials and colors consistent in the transcript. Name the speaker once, then advance or read the full conversation in time order. The Mac sidebar and iPhone tabs keep Settings in reach without losing the active review. Play a turn from its timestamp. A small pencil changes the speaker for one line. Keep the transcript readable after review and put Copy beside Share in both the result and library.

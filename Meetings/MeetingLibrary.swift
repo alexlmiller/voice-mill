@@ -6,10 +6,15 @@ struct SavedMeeting: Codable, Identifiable, Sendable {
   let date: Date
   let transcript: String
   let title: String?
+  private(set) var structuredReview: MeetingReview? = nil
+
+  var review: MeetingReview? {
+    structuredReview ?? MeetingReview(transcript: transcript)
+  }
 }
 
-// Transcripts are immutable. A separate deletion marker takes precedence over
-// any delayed upload from an offline device. Absence alone never means delete.
+// Each edit writes a new immutable file and retires only its predecessor.
+// Concurrent edits keep both copies. Absence alone never means delete.
 private struct TranscriptFolder: Sendable {
   let url: URL
 
@@ -61,6 +66,8 @@ private struct TranscriptFolder: Sendable {
 
 @MainActor final class MeetingLibrary: ObservableObject {
   @Published private(set) var items: [SavedMeeting] = []
+  private(set) var recoveryWarning: String?
+  @Published private(set) var draft: SavedMeeting?
   @Published private(set) var status = ""
   @Published private(set) var syncing = false
   private let local: TranscriptFolder
@@ -77,24 +84,101 @@ private struct TranscriptFolder: Sendable {
     local = TranscriptFolder(url: directory)
     syncing = !sample && UserDefaults.standard.data(forKey: preference) != nil
     refresh()
+    do {
+      if FileManager.default.fileExists(atPath: draftFile.path) {
+        let restored = try JSONDecoder().decode(SavedMeeting.self, from: Data(contentsOf: draftFile))
+        guard restored.review != nil else { throw CocoaError(.fileReadCorruptFile) }
+        // A quit between saving and cleanup must not re-open a finished or deleted meeting.
+        if items.contains(where: { $0.id == restored.id })
+          || FileManager.default.fileExists(atPath: local.file(restored.id, deleted: true).path)
+        {
+          try clearDraft()
+        } else {
+          draft = restored
+        }
+      }
+    } catch {
+      // Preserve unreadable text locally without blocking every future recovery save.
+      let backup = local.url.appendingPathComponent(UUID().uuidString + ".unreadable-draft")
+      do {
+        try FileManager.default.moveItem(at: draftFile, to: backup)
+        recoveryWarning = "An unfinished transcript couldn’t be opened. A local copy was kept."
+      } catch {
+        recoveryWarning = "Couldn’t open the last draft. Finish review before closing Voice Mill."
+      }
+    }
   }
 
-  func save(id: UUID, date: Date, transcript: String, title: String) throws {
+  // Only UUID.json and UUID.deleted files participate in sync.
+  private var draftFile: URL { local.url.appendingPathComponent("recovery.draft") }
+
+  func saveDraft(id: UUID, date: Date, review: MeetingReview, title: String) throws {
+    try local.prepare(local: true)
+    if FileManager.default.fileExists(atPath: draftFile.path), draft?.id != id {
+      throw CocoaError(.fileWriteFileExists)
+    }
+    let item = SavedMeeting(
+      id: id, date: date, transcript: review.transcript, title: title,
+      structuredReview: review)
+    try JSONEncoder().encode(item).write(to: draftFile, options: .atomic)
+    draft = item
+  }
+
+  func clearDraft() throws {
+    if FileManager.default.fileExists(atPath: draftFile.path) {
+      try FileManager.default.removeItem(at: draftFile)
+    }
+    draft = nil
+  }
+
+  func save(
+    id: UUID, date: Date, transcript: String, title: String,
+    review: MeetingReview? = nil
+  ) throws {
+    try store(id: id, date: date, transcript: transcript, title: title, review: review)
+    refresh()
+  }
+
+  @discardableResult
+  func update(_ item: SavedMeeting, review: MeetingReview, title: String) throws -> SavedMeeting {
+    let transcript = review.transcript
+    let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !FileManager.default.fileExists(atPath: local.file(item.id, deleted: true).path),
+      FileManager.default.fileExists(atPath: local.file(item.id).path)
+    else { throw CocoaError(.fileReadNoSuchFile) }
+    if item.transcript == transcript && (item.title ?? "") == trimmed,
+      item.structuredReview == nil || item.structuredReview == review
+    { return item }
+    let replacement = try store(
+      id: UUID(), date: item.date, transcript: transcript,
+      title: trimmed, review: review)
+    defer { refresh() }
+    try local.remove(item.id)
+    return replacement
+  }
+
+  @discardableResult
+  private func store(
+    id: UUID, date: Date, transcript: String, title: String,
+    review: MeetingReview?
+  ) throws -> SavedMeeting {
     try local.prepare(local: true)
     let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
     let item = SavedMeeting(
-      id: id, date: date, transcript: transcript, title: name.isEmpty ? nil : name)
+      id: id, date: date, transcript: transcript, title: name.isEmpty ? nil : name,
+      structuredReview: review)
     guard !FileManager.default.fileExists(atPath: local.file(id, deleted: true).path) else {
       throw CocoaError(.fileWriteFileExists)
     }
     if FileManager.default.fileExists(atPath: local.file(id).path) {
-      guard try local.read(id).transcript == transcript else {
+      let existing = try local.read(id)
+      guard existing.transcript == transcript, existing.title == item.title else {
         throw CocoaError(.fileWriteFileExists)
       }
-    } else {
-      try JSONEncoder().encode(item).write(to: local.file(id), options: .atomic)
+      return existing
     }
-    refresh()
+    try JSONEncoder().encode(item).write(to: local.file(id), options: .atomic)
+    return item
   }
 
   func delete(_ item: SavedMeeting) {
@@ -202,14 +286,15 @@ private actor TranscriptSync {
     let remote = try folder.ids(deleted: false)
     let markers = try folder.ids(deleted: true)
     result.removed = local.intersection(markers)
+    // Stage replacements before retiring any previous version.
+    for item in items where !remote.contains(item.id) && !markers.contains(item.id) {
+      try write(folder.file(item.id), data: JSONEncoder().encode(item))
+    }
     for id in deleted.union(markers) {
       if !markers.contains(id) {
         try write(folder.file(id, deleted: true), data: Data())
       }
       if remote.contains(id) { try write(folder.file(id), data: nil) }
-    }
-    for item in items where !remote.contains(item.id) && !markers.contains(item.id) {
-      try write(folder.file(item.id), data: JSONEncoder().encode(item))
     }
     for id in remote.subtracting(local).subtracting(deleted).subtracting(markers) {
       try Task.checkCancellation()

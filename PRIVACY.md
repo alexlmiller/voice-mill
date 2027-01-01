@@ -6,8 +6,9 @@ Voice Mill transcribes speech on your iPhone or Mac. Dictation audio, keystrokes
 
 - Voice Mill records your microphone and, for a Mac browser call, audio from all tabs of the selected browser. The microphone records independently of the mute button in your call. No screen video is saved.
 - Meeting audio and imported working copies stay in temporary local files for playback and transcription. Finishing review or discarding the meeting deletes those files. If the app quits unexpectedly, it attempts cleanup on the next launch. Imported originals remain unchanged.
+- Once transcription completes, Voice Mill keeps a local recovery draft until you save or discard it. Drafts do not sync. If recovery fails, an unreadable draft may remain in local storage.
 - Speaker labels apply to one meeting. Voice Mill saves the title, date and timestamped transcript with speaker names in a local library separate from dictation history. Swipe or use the context menu in the list of saved transcripts to delete one.
-- In iCloud-enabled builds, opting in syncs existing and future saved meetings and deletions through your iCloud account. Audio never syncs. Turning sync off leaves existing copies in place. A deletion marker containing the meeting ID prevents an offline copy from restoring deleted text.
+- In iCloud-enabled builds, opting in syncs existing and future saved meetings and deletions through your iCloud account. Audio never syncs. Editing the same transcript offline on two devices may produce two copies so both edits survive. Turning sync off leaves existing copies in place. A deletion marker containing the meeting ID prevents an offline copy from restoring deleted text.
 - Copy puts text on the system clipboard, which may be available on your other devices. The first meeting transcription downloads separate speech and speaker models from Hugging Face.
 
 ## Data processed on your device
