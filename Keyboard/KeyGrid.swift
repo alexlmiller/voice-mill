@@ -114,17 +114,23 @@ struct VoiceRow {
   let emoji: CGRect
   let globe: CGRect
   let mic: CGRect
+  let backspace: CGRect
+  let enter: CGRect
   let toggle: CGRect
 
   init(bounds: CGRect, preferredHeight: CGFloat, needsGlobe: Bool) {
-    let side = min(60, bounds.width / 6)
+    // Give Talk three shares and each side key one. Keep the edit keys in
+    // place when the system supplies its own globe, giving Talk the extra room.
+    let side = min(bounds.width / 6, 60, max(44, (bounds.width / 8).rounded()))
     // The host can clip to the compact height before the old full-height bounds resize.
     let visible = min(bounds.height, preferredHeight)
     let row = CGRect(x: bounds.minX, y: bounds.minY + max(0, visible - Self.height),
                      width: bounds.width, height: min(visible, Self.height))
     globe = CGRect(x: row.minX, y: row.minY, width: needsGlobe ? side : 0, height: row.height)
     toggle = CGRect(x: row.maxX - side, y: row.minY, width: side, height: row.height)
+    enter = CGRect(x: toggle.minX - side, y: row.minY, width: side, height: row.height)
+    backspace = CGRect(x: enter.minX - side, y: row.minY, width: side, height: row.height)
     emoji = CGRect(x: globe.maxX, y: row.minY, width: side, height: row.height)
-    mic = CGRect(x: emoji.maxX, y: row.minY, width: toggle.minX - emoji.maxX, height: row.height)
+    mic = CGRect(x: emoji.maxX, y: row.minY, width: backspace.minX - emoji.maxX, height: row.height)
   }
 }

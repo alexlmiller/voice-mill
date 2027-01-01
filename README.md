@@ -10,7 +10,7 @@ Dictate in US English on iPhone or Mac. Speech recognition and formatting run on
 2. In **Settings → General → Keyboard → Keyboards → Add New Keyboard**, add Voice Mill and enable **Allow Full Access** so the keyboard can use the local speech extension and shared models.
 3. Switch keyboards with the globe key. Hold the mic while speaking and release to insert text. You can also tap to start and stop.
 
-Tap the keyboard icon at the right of the suggestions to collapse the keys. In URL fields, look beside the mic. Tap **Talk** to dictate or the keyboard icon to type again. Voice Mill remembers your choice.
+Tap the keyboard icon at the right of the suggestions to collapse the keys. In URL fields, look beside the mic. Tap **Talk** to dictate. Backspace and Return work without expanding the keyboard. Hold Backspace to keep deleting. Tap the far-right keyboard icon to type again. Voice Mill remembers your choice.
 
 Tap the smiley to browse emoji, then the magnifying glass to search. Pick an emoji or tap × to return to **Talk**.
 
