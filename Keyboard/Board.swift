@@ -151,6 +151,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
                    displayWidth: max(size.width, width), available: width,
                    toolbar: !web || showsDetails || search != nil || !choices.isHidden, height: height)
   }
+  private weak var deleteKey: BoardKey?
   private weak var returnKey: BoardKey?
   private var returnEnabled = true
   private func styleReturn() {
@@ -235,6 +236,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
   private struct PageKey: Hashable {
     let page: Int
     let nextKeyboard: Bool
+    let compactEmoji: Bool
     let searching: Bool
     let variant: Int // 0 = normal, 1 = web, 2 = email, 3 = twitter
   }
@@ -242,13 +244,15 @@ final class Board: UIView, UIInputViewAudioFeedback {
     let rows: [[(BoardKey, CGFloat)]]
     let letters: [Letter]
     let shiftKey: BoardKey?
+    let deleteKey: BoardKey?
     let returnKey: BoardKey?
   }
   private var pageCache = [PageKey: CachedPage]()
   private var activePageKey: PageKey?
   private var currentPageKey: PageKey {
     let variant = kind == .twitter ? 3 : kind == .emailAddress ? 2 : web ? 1 : 0
-    return PageKey(page: page, nextKeyboard: nextKeyboard, searching: search != nil, variant: variant)
+    return PageKey(page: page, nextKeyboard: nextKeyboard, compactEmoji: browsing,
+                   searching: search != nil, variant: variant)
   }
   private var keys = [[(BoardKey, CGFloat)]]()
   private var repeating: Timer?
@@ -554,6 +558,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
       keys = cached.rows
       letters = cached.letters
       shiftKey = cached.shiftKey
+      deleteKey = cached.deleteKey
       returnKey = cached.returnKey
       for row in keys {
         for (button, _) in row {
@@ -576,6 +581,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
     }
     letters.removeAll()
     shiftKey = nil
+    deleteKey = nil
     returnKey = nil
     var glyphs = [
       "shift": caps ? "capslock.fill" : shifted ? "shift.fill" : "shift",
@@ -610,6 +616,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
     if nextKeyboard { bottom.append(("globe", 1)) }
     if page == 3 {
       bottom += [("search", 1), ("space", 0), ("mic", 1), ("delete", 1.5)]
+      if browsing { bottom.append(("return", 1.5)) }
     } else if search != nil {
       bottom += [("emoji", 1), ("space", 0), ("exit", 1.5)]
     } else {
@@ -693,6 +700,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
         if b is Letter || b is GestureKey {
           b.accessibilityTraits = .keyboardKey
         } else if text == "delete" {
+          deleteKey = b
           b.addTarget(self, action: #selector(startErase(_:event:)), for: .touchDown)
           b.addTarget(
             self, action: #selector(moveErase(_:event:)),
@@ -708,7 +716,8 @@ final class Board: UIView, UIInputViewAudioFeedback {
         return (b, width)
       }
     }
-    pageCache[targetKey] = CachedPage(rows: keys, letters: letters, shiftKey: shiftKey, returnKey: returnKey)
+    pageCache[targetKey] = CachedPage(rows: keys, letters: letters, shiftKey: shiftKey,
+                                      deleteKey: deleteKey, returnKey: returnKey)
     activePageKey = targetKey
     updatePanel()
     styleReturn()
@@ -824,6 +833,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
       keys.removeAll(keepingCapacity: false)
       letters.removeAll(keepingCapacity: false)
       shiftKey = nil
+      deleteKey = nil
       returnKey = nil
       activePageKey = nil
     }
@@ -842,7 +852,7 @@ final class Board: UIView, UIInputViewAudioFeedback {
     switcher.isHidden = !nextKeyboard
     mic.isHidden = search != nil
     for button in currentRows where button !== mic && button !== switcher {
-      button.isHidden = compact
+      button.isHidden = compact && button !== deleteKey && button !== returnKey
     }
     choices.alpha = compact && !active ? 0 : 1
     if compact {
@@ -850,8 +860,12 @@ final class Board: UIView, UIInputViewAudioFeedback {
       let area = CGRect(x: inset.left, y: 0, width: available, height: bounds.height)
       let row = VoiceRow(bounds: area, preferredHeight: preferredHeight(width: available),
                          needsGlobe: nextKeyboard)
-      for (button, slot) in [(mic, row.mic), (mode, row.toggle), (switcher, row.globe), (smile, row.emoji)]
-        where !button.isHidden {
+      // Reuse the current page's editing keys, including repeat, drag and field-specific Return.
+      let controls: [(BoardKey?, CGRect)] = [
+        (switcher, row.globe), (smile, row.emoji), (mic, row.mic),
+        (deleteKey, row.backspace), (returnKey, row.enter), (mode, row.toggle),
+      ]
+      for case let (button?, slot) in controls where !button.isHidden {
         button.place(slot: slot, face: slot.insetBy(dx: 4, dy: 5))
       }
       let details = CGRect(x: area.minX, y: 0, width: available, height: row.mic.minY)
