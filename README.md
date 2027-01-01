@@ -14,6 +14,8 @@ Tap the keyboard icon at the right of the suggestions to collapse the keys. In U
 
 Tap the smiley to browse emoji, then the magnifying glass to search. Pick an emoji or tap × to return to **Talk**.
 
+The keyboard can join a sentence split by a pause. To correct a time, weekday or small count, say “Meet at three, actually make it four” or “Bring three tickets, make that five.” Keep the correction at the end. The keyboard leaves uncertain changes, such as replacing a name or address, for you to edit.
+
 Choose optional Fluid Speech Pro or Nemotron downloads in **Advanced**.
 
 ### Meetings in local builds

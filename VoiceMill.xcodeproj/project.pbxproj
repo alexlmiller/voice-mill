@@ -923,6 +923,13 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>34605F548E7A6AC7F0243770</key>
+		<dict>
+			<key>fileRef</key>
+			<string>E8241DB78EAEAECEAED3DFD8</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>349706322641BD87990C98D9</key>
 		<dict>
 			<key>isa</key>
@@ -2473,6 +2480,7 @@
 				<string>D51F8FFB4035D7B0EA3DB2F0</string>
 				<string>8DDAD727EFCE04C447212396</string>
 				<string>37E6F2049DCAC35FF4AA91AE</string>
+				<string>CFF1672D2A479E665D6D2272</string>
 				<string>1C3D828C9D135D66664004E5</string>
 				<string>0C471D0AAA5301C0E9628775</string>
 				<string>A90B0AD5F241D9D0CD6BCD7A</string>
@@ -2485,6 +2493,7 @@
 				<string>877A44A7E90909AFBBEAC5A2</string>
 				<string>41485B1837518099BB7CFB58</string>
 				<string>5EECC4AE80082618B89AFA7F</string>
+				<string>E8241DB78EAEAECEAED3DFD8</string>
 				<string>905E170088EEF93715805D0C</string>
 				<string>D68BD19F0BA66763DCC39F36</string>
 				<string>0DE1B6DB0524DEDE7B730077</string>
@@ -2733,7 +2742,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>66</string>
+				<string>67</string>
 				<key>DEBUG_INFORMATION_FORMAT</key>
 				<string>dwarf</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -2860,6 +2869,13 @@
 		<dict>
 			<key>fileRef</key>
 			<string>CBDF81B7B39A664A8128A20A</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>8F534A2B4F09F0F61DD84561</key>
+		<dict>
+			<key>fileRef</key>
+			<string>CFF1672D2A479E665D6D2272</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -3675,6 +3691,7 @@
 			<array>
 				<string>E2EA754E880540AE70E915AF</string>
 				<string>BA9BBB87C1D09F7F8100257A</string>
+				<string>8F534A2B4F09F0F61DD84561</string>
 				<string>66A6D9E181BDCD496F295DA1</string>
 				<string>0A088B83EA92CBE88F4AE8D4</string>
 				<string>4AC3639C039BC99A3A4198AD</string>
@@ -3688,6 +3705,7 @@
 				<string>70DC8850F1AAEF895C47851A</string>
 				<string>8946CD69860BD3DB5AA9A6B6</string>
 				<string>9E04B7208C9A881C0A53D6B0</string>
+				<string>34605F548E7A6AC7F0243770</string>
 				<string>6ED7E2C98EDADCCA9925264A</string>
 				<string>A3AC1C9620886B11D3455349</string>
 				<string>1C647A9E809E84AA2636D7A9</string>
@@ -4082,6 +4100,17 @@
 			<string>text.xml</string>
 			<key>path</key>
 			<string>App/PrivacyInfo.xcprivacy</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>CFF1672D2A479E665D6D2272</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Keyboard/DictationCleanup.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
@@ -4516,7 +4545,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>66</string>
+				<string>67</string>
 				<key>DEBUG_INFORMATION_FORMAT</key>
 				<string>dwarf-with-dsym</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -4567,6 +4596,17 @@
 			<string>85BBF587EC5484137FE94247</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>E8241DB78EAEAECEAED3DFD8</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Keyboard/SpokenRepair.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>E864E812788293487198BD22</key>
 		<dict>
