@@ -32,8 +32,10 @@ Read the JSON lines by engine, split and category. Scoring ignores punctuation e
 
 ## Insertion
 
-[The probe](Insertion.swift) feeds already correct names to the [final formatter](../../Shared/Formatting/FormatterPipeline.swift) after “Meet in ” and separately at the start of a Very Casual message. It compares an empty dictionary with protecting the first word of a matched phrase. It checks near matches and ordinary prose separately. This isolates capitalization loss in one stage. It does not measure how often these cursor contexts occur.
+[The probe](Insertion.swift) feeds already correct names to the [final formatter](../../Shared/Formatting/FormatterPipeline.swift) after “Meet in ” and separately at the start of a Very Casual message. It checks the production behavior with the bundled English model and an empty dictionary. It checks near matches and ordinary prose separately. This isolates capitalization loss in one stage. It does not measure how often these cursor contexts occur.
 
 ## Daily use
 
-Keep scripted challenges separate from typical dictations. For opt-in [iPhone feedback](../../Shared/Feedback.swift), report observable words, unchanged spans and lost follow-up separately. Edits per 100 observable words include intentional rewrites. The current counters group capitalization and punctuation together. Mac history ends before user edits. A future evaluation should distinguish case, punctuation and word changes and compare fresh speech across days and tasks before enabling substitutions.
+Keep scripted challenges separate from everyday dictations. [Word edits](../../Shared/Feedback.swift) count insertions, deletions and replacements per 100 words in verified original spans. The rate includes intentional revisions and can exceed 100. It ignores capitalization and punctuation outside words. A dash means no words were observable.
+
+Compare coverage alongside the rate. iPhone checks keyboard edits in the original field. Mac checks delivery and then compares a bounded span after 30 seconds or at the next dictation. Unsupported fields, app switches, uncertain boundaries and first or last word replacements on Mac can all reduce coverage. Both platforms exclude spans over 4,096 UTF-8 bytes or 256 words. Results from different devices or apps can reflect different coverage. A message that looks unchanged at verification may still be edited later.

@@ -304,7 +304,8 @@ enum FormattingGuard {
     proposal: String,
     depth: FormattingDepth,
     rules: [Rule],
-    expandedSnippets: [String]
+    expandedSnippets: [String],
+    context: EnglishContext? = .bundled
   ) -> Verdict {
     let cleaned = AppleFoundationModelBackend.unwrapResponse(proposal)
     guard cleaned.contains(where: \.isLetter) || cleaned.contains(where: \.isNumber) else {
@@ -326,42 +327,37 @@ enum FormattingGuard {
       return .rejected("Detected code generation instead of dictation cleanup.")
     }
 
-    let beforeWords = lexicalTokens(input)
+    if depth == .literal { return .accepted(input) }
+    let source = depth == .smartClean ? SpokenRepair.apply(input) : input
+    let beforeWords = lexicalTokens(source)
     let afterWords = lexicalTokens(cleaned)
     guard !beforeWords.isEmpty else { return .accepted(input) }
-
-    switch depth {
-    case .literal:
-      return .accepted(input)
-
-    case .faithful:
-      // Mechanical zero-word-change guarantee.
-      if beforeWords != afterWords {
-        return .rejected("Faithful mode prohibits wording changes.")
+    guard beforeWords.count == afterWords.count else { return .rejected("Changed word count.") }
+    for (i, word) in beforeWords.enumerated() where word != afterWords[i] {
+      guard word.lowercased() == afterWords[i].lowercased() else { return .rejected("Changed wording.") }
+      if word.contains(where: \.isUppercase) {
+        let next = i + 1 < beforeWords.count ? beforeWords[i + 1] : nil
+        guard afterWords[i] == word.lowercased(),
+              DictationCase.mayLower(word, next: next, context: context) else {
+          return .rejected("Changed protected capitalization.")
+        }
       }
-      return .accepted(cleaned)
+    }
 
-    case .smartClean:
-      // A model may punctuate speech, but only deterministic repairs can remove words.
-      let repaired = SpokenRepair.apply(input)
-      guard afterWords == lexicalTokens(repaired) else {
-        return .rejected("Smart Clean must preserve wording.")
-      }
-      let source = repaired
+    if depth == .smartClean {
       guard SpanProtector.extractNumbers(from: source) == SpanProtector.extractNumbers(from: cleaned),
             significantTokens(source) == significantTokens(cleaned)
       else { return .rejected("Changed a quantity or symbol.") }
-      let critical = SpanProtector.extractCriticalEntities(
-        from: input, rules: rules, expandedSnippets: expandedSnippets
-      )
-      for entity in critical {
-        if !cleaned.contains(entity) || cleaned.components(separatedBy: entity).count < input.components(separatedBy: entity).count {
-          return .rejected("Missing protected entity: \(entity)")
-        }
-      }
-
-      return .accepted(cleaned)
     }
+    let critical = SpanProtector.extractCriticalEntities(
+      from: input, rules: rules, expandedSnippets: expandedSnippets
+    )
+    for entity in critical where input.contains(entity) {
+      if cleaned.components(separatedBy: entity).count < input.components(separatedBy: entity).count {
+        return .rejected("Missing protected entity: \(entity)")
+      }
+    }
+    return .accepted(cleaned)
   }
 
   // Keep operators in place. Counting minus signs alone would allow a sign
@@ -371,7 +367,7 @@ enum FormattingGuard {
   }
 
   private static func lexicalTokens(_ text: String) -> [String] {
-    let normalized = text.lowercased().replacingOccurrences(of: "’", with: "'")
+    let normalized = text.replacingOccurrences(of: "’", with: "'")
     return normalized
       .matches(of: /[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*/)
       .map { String($0.output) }

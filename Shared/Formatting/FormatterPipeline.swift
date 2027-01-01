@@ -142,7 +142,8 @@ struct FormatterPipeline: Sendable {
       style: style,
       cursor: cursor,
       protectedTerms: protectedTerms,
-      protectedPhrases: rules.map(\.intended) + snippets.map(\.expansion)
+      protectedPhrases: rules.map(\.intended) + snippets.map(\.expansion),
+      context: context
     )
 
     var stats = body.stats
@@ -320,7 +321,8 @@ struct FormatterPipeline: Sendable {
             proposal: candidate,
             depth: style.depth,
             rules: rules,
-            expandedSnippets: s1.expandedSnippets
+            expandedSnippets: s1.expandedSnippets,
+            context: context
           ) {
           case .accepted(let accepted):
             formattedBlocks.append(block.leadingSeparator + prefix + accepted)
@@ -353,7 +355,8 @@ struct FormatterPipeline: Sendable {
     style: StyleProfile,
     cursor: CursorContext,
     protectedTerms: Set<String> = [],
-    protectedPhrases: [String] = []
+    protectedPhrases: [String] = [],
+    context: EnglishContext? = .bundled
   ) -> String {
     var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return "" }
@@ -385,7 +388,7 @@ struct FormatterPipeline: Sendable {
 
     // 3. Very Casual leading lowercase on single short messages (preserve "I", acronyms, dictionary terms).
     if style.tone == .veryCasual && isSingleSentence {
-      text = lowercaseLeadingWordIfSafe(text, protectedTerms: protectedTerms)
+      text = lowercaseLeadingWordIfSafe(text, protectedTerms, protectedPhrases, context)
     }
 
     // 4. Cursor-aware mid-sentence casing & leading space.
@@ -396,7 +399,7 @@ struct FormatterPipeline: Sendable {
         || trimmedBefore.last.map({ ".!?\n:".contains($0) }) == true
         || before.hasSuffix("\n")
       if !afterSentenceEnd && !text.hasPrefix("\n") && !text.hasPrefix("- ") {
-        text = lowercaseLeadingWordIfSafe(text, protectedTerms: protectedTerms)
+        text = lowercaseLeadingWordIfSafe(text, protectedTerms, protectedPhrases, context)
       }
       if !lastBefore.isWhitespace && !"([{\"'/`".contains(lastBefore) && !text.hasPrefix("\n") {
         text = " " + text
@@ -411,15 +414,25 @@ struct FormatterPipeline: Sendable {
     return max(1, matches.count)
   }
 
-  private static func lowercaseLeadingWordIfSafe(_ text: String, protectedTerms: Set<String>) -> String {
+  private static func lowercaseLeadingWordIfSafe(
+    _ text: String, _ protectedTerms: Set<String>, _ phrases: [String], _ context: EnglishContext?
+  ) -> String {
     guard let first = text.first, first.isUppercase else { return text }
     let firstWord = String(text.prefix(while: { $0.isLetter || $0 == "'" || $0 == "’" }))
     guard !firstWord.isEmpty else { return text }
     let normalized = firstWord.lowercased().replacingOccurrences(of: "’", with: "'")
-    // Protect pronoun "I" and contractions, acronyms ("API", "PR"), mixed case ("GitHub"), and dictionary terms.
-    if ["i", "i'm", "i've", "i'll", "i'd"].contains(normalized) { return text }
-    if firstWord.dropFirst().contains(where: \.isUppercase) { return text }
-    if protectedTerms.contains(normalized) { return text }
+    let rest = text.dropFirst(firstWord.count)
+    if let separator = rest.first, !separator.isWhitespace {
+      guard ".,!?;:".contains(separator), rest.dropFirst().first?.isWhitespace != false else { return text }
+    }
+    guard !protectedTerms.contains(normalized), !phrases.contains(where: { phrase in
+      guard !phrase.isEmpty, text.hasPrefix(phrase) else { return false }
+      let suffix = text.dropFirst(phrase.count)
+      guard let next = suffix.first else { return true }
+      return next.isWhitespace || (".,!?;:".contains(next) && suffix.dropFirst().first?.isWhitespace != false)
+    }) else { return text }
+    let next = rest.drop(while: \.isWhitespace).prefix(while: \.isLetter)
+    guard DictationCase.mayLower(firstWord, next: String(next), context: context) else { return text }
     return first.lowercased() + text.dropFirst()
   }
 }
@@ -615,7 +628,8 @@ actor IncrementalFormatter {
       style: style,
       cursor: cursor,
       protectedTerms: protectedTerms,
-      protectedPhrases: rules.map(\.intended) + snippets.map(\.expansion)
+      protectedPhrases: rules.map(\.intended) + snippets.map(\.expansion),
+      context: pipeline.context
     )
     finalStats.wordCount = polished.split(whereSeparator: \.isWhitespace).count
     finalStats.elapsedMS = Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded())

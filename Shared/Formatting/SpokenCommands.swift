@@ -106,7 +106,7 @@ enum SpokenCommands {
       }
       var nextRight = right
       if !nextRight.isEmpty && (trimmedLeft.isEmpty || trimmedLeft.last.map({ ".!?\n".contains($0) }) == true) {
-        nextRight = nextRight.prefix(1).uppercased() + nextRight.dropFirst()
+        nextRight = Cleanup.capitalizingStart(nextRight)
       }
       text = trimmedLeft + joiner + nextRight
     }
@@ -128,7 +128,7 @@ enum SpokenCommands {
       if left.last == "," { left.removeLast() }
       while right.first == " " || right.first == "\t" { right.removeFirst() }
       if !right.isEmpty {
-        right = right.prefix(1).uppercased() + right.dropFirst()
+        right = Cleanup.capitalizingStart(right)
       }
       let prefix = left.isEmpty ? "- " : (left.hasSuffix("\n") ? "- " : "\n- ")
       output = left + prefix + right
@@ -159,7 +159,7 @@ enum SpokenCommands {
         }
         while right.first == " " || right.first == "\t" { right.removeFirst() }
         if spec.capitalizeNext, !right.isEmpty {
-          right = right.prefix(1).uppercased() + right.dropFirst()
+          right = Cleanup.capitalizingStart(right)
         }
         let trailingSpace = (spec.spaceAfter && !right.isEmpty && !right.hasPrefix("\n")) ? " " : ""
         output = left + spec.replacement + trailingSpace + right
@@ -246,7 +246,7 @@ enum SpokenCommands {
       let end = i + 1 < positions.count ? positions[i + 1].range.lowerBound : text.endIndex
       let body = String(text[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
       guard !body.isEmpty else { return nil }
-      let cap = body.prefix(1).uppercased() + body.dropFirst()
+      let cap = Cleanup.capitalizingStart(body)
       items.append("\(positions[i].index). \(cap)")
     }
     let listBlock = items.joined(separator: "\n")

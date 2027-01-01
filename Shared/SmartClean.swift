@@ -37,3 +37,34 @@ enum SmartClean {
     return paragraphs ? SmartProse.apply(result, paragraphs: true) : result
   }
 }
+
+/// Sentence-initial capitals can also be names. Only relax the casing of
+/// common words, using the same offline English counts on both platforms.
+enum DictationCase {
+  private static let alwaysKeep: Set<String> = [
+    "i", "i'm", "i've", "i'll", "i'd",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "january", "february", "march", "april", "may", "june", "july", "august",
+    "september", "october", "november", "december",
+  ]
+
+  static func mayLower(_ word: String, next: String?, context: EnglishContext?) -> Bool {
+    guard word.first?.isUppercase == true, !word.dropFirst().contains(where: \.isUppercase) else { return false }
+    let key = word.lowercased().replacingOccurrences(of: "’", with: "'")
+    guard !alwaysKeep.contains(key) else { return false }
+    // A common modifier can also start a name such as "New Zealand".
+    if let next, next.first?.isUppercase == true,
+      ["new", "north", "south", "east", "west", "great", "little", "old", "long", "big"].contains(key) {
+      return false
+    }
+    guard let context else {
+      return ["a", "an", "the", "and", "or", "but", "if", "because", "so", "we", "you",
+              "they", "this", "that", "new", "hi", "hey", "hello", "thanks", "please"].contains(key)
+    }
+    // Roughly 50 occurrences per million in the bundled corpus. Less
+    // frequent nouns can have a well-attested plural ("hotel", "hotels").
+    guard let count = context.unigramLogCount(key) else { return false }
+    return count >= log(1_500)
+      || (!key.hasSuffix("s") && (context.unigramLogCount(key + "s") ?? 0) >= log(100))
+  }
+}

@@ -88,6 +88,9 @@ struct MacPreferences: Codable, Equatable, Sendable {
   /// Locked default: 7 days / 100 items on disk, with one-click Zero-Retention Privacy Mode.
   var historyRetention: HistoryRetention = .sevenDays
   var privacyMode: Bool = false
+  // Missing from older preferences. Collection is off until explicitly enabled.
+  var measureEdits: Bool?
+  var measuringEdits: Bool { measureEdits == true && !privacyMode }
   var completedOnboarding: Bool = false
 }
 

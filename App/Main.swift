@@ -758,8 +758,12 @@ struct Dashboard: View {
             Text("Verified insertions").foregroundStyle(.secondary)
           }
           Spacer()
-          ProgressView(value: Double(stats.observed), total: Double(max(1, stats.inserts)))
-            .progressViewStyle(.circular).accessibilityLabel("Coverage")
+          if stats.inserts > 0 {
+            Text((Double(stats.observed) / Double(stats.inserts)).formatted(.percent.precision(.fractionLength(0))))
+              .font(.title2).monospacedDigit().foregroundStyle(.secondary)
+              .accessibilityLabel("Coverage")
+              .accessibilityValue((Double(stats.observed) / Double(stats.inserts)).formatted(.percent))
+          }
         }.padding(.vertical, 4)
         row("Mic taps", stats.attempts)
         row("Failed", stats.result(.failed))
@@ -767,15 +771,18 @@ struct Dashboard: View {
         row("Unknown or pending", stats.unknown)
       }
       Section {
+        LabeledContent("Word edits per 100 words", value: stats.counts.rateLabel)
         row("Unchanged", stats.result(.unchanged))
-        row("Case or punctuation", stats.result(.surfaceEdit))
+        row("Capitalization only", stats.counts.caseOnly)
+        row("Punctuation only", stats.counts.punctuationOnly)
+        row("Other or earlier formatting", stats.counts.otherSurface)
         row("Wording changed", stats.result(.wordEdit))
         row("Word edits", stats.counts.wordEdits)
         row("Original words", stats.counts.observableWords)
       } header: {
         Text("Verified edits")
       } footer: {
-        Text("Edits can include intentional revisions. Missing context and switches stay unknown.")
+        Text("Each verified dictation counts once. The rate counts words added, removed or replaced, including intentional revisions. Formatting changes are excluded. Earlier versions grouped capitalization and punctuation together.")
       }
       Section("Ratings") {
         ForEach(FeedbackMeter.Review.allCases, id: \.rawValue) { r in
