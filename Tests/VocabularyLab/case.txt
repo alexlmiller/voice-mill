@@ -1,0 +1,87 @@
+Alabama
+Alaska
+Arizona
+Arkansas
+California
+Colorado
+Connecticut
+Delaware
+Florida
+Georgia
+Hawaii
+Idaho
+Illinois
+Indiana
+Iowa
+Kansas
+Kentucky
+Louisiana
+Maine
+Maryland
+Massachusetts
+Michigan
+Minnesota
+Mississippi
+Missouri
+Montana
+Nebraska
+Nevada
+New Hampshire
+New Jersey
+New Mexico
+New York
+North Carolina
+North Dakota
+Ohio
+Oklahoma
+Oregon
+Pennsylvania
+Rhode Island
+South Carolina
+South Dakota
+Tennessee
+Texas
+Utah
+Vermont
+Virginia
+Washington
+West Virginia
+Wisconsin
+Wyoming
+Atlanta
+Boston
+Chicago
+Dallas
+Denver
+Detroit
+Houston
+Las Vegas
+Los Angeles
+Miami
+Minneapolis
+Nashville
+Philadelphia
+Portland
+San Diego
+San Francisco
+Seattle
+GitHub
+GitLab
+Kubernetes
+PostgreSQL
+MySQL
+SQLite
+Cloudflare
+JavaScript
+TypeScript
+Microsoft
+iPhone
+macOS
+iPad
+AirPods
+Bluetooth
+Wi-Fi
+YouTube
+OpenAI
+ChatGPT
+LinkedIn

@@ -57,4 +57,4 @@ Use Xcode 27.3+, Python 3.10+ and Node. See the [Makefile](Makefile) and [develo
 
 Voice Mill is [MIT licensed](LICENSE). Third-party code, wordlists, and model notices live in [App/Notices.txt](App/Notices.txt).
 
-[Privacy Policy](PRIVACY.md) · [Decoder benchmarks](Tests/DecoderLab/README.md) · [Formatting benchmarks](Tests/FormatLab/README.md) · [Fluid Speech Mini](Tools/fluid-speech-mini.json) · [Fluid Speech Pro](Tools/fluid-speech-pro.json) · [Nemotron](Tools/nemotron.json)
+[Privacy Policy](PRIVACY.md) · [Decoder benchmarks](Tests/DecoderLab/README.md) · [Formatting benchmarks](Tests/FormatLab/README.md) · [Vocabulary benchmarks](Tests/VocabularyLab/README.md) · [Fluid Speech Mini](Tools/fluid-speech-mini.json) · [Fluid Speech Pro](Tools/fluid-speech-pro.json) · [Nemotron](Tools/nemotron.json)
