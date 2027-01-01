@@ -2,21 +2,33 @@ import CoreGraphics
 
 enum KeyGridTests {
   static func run() {
-    for width: CGFloat in [310, 375, 452, 655, 801] {
-      for globe in [true, false] {
-        for height in [VoiceRow.height, VoiceRow.height + VoiceRow.statusHeight, VoiceRow.height + VoiceRow.pickerHeight] {
-          let row = VoiceRow(bounds: CGRect(x: 12, y: 0, width: width, height: height),
-                             preferredHeight: height, needsGlobe: globe)
-          let restored = VoiceRow(bounds: CGRect(x: 12, y: 0, width: width, height: 267),
-                                  preferredHeight: height, needsGlobe: globe)
-          precondition([restored.globe, restored.emoji, restored.mic, restored.toggle]
-            == [row.globe, row.emoji, row.mic, row.toggle], "controls outside restored keyboard")
-          precondition(row.globe.minX == 12 && row.globe.maxX == row.emoji.minX)
-          precondition(row.emoji.width >= 44 && row.emoji.maxX == row.mic.minX)
-          precondition(globe ? row.globe.width >= 44 : row.globe.width == 0)
-          precondition(row.mic.maxX == row.toggle.minX && row.toggle.maxX == width + 12)
-          precondition(row.toggle.width >= 44 && row.mic.width >= width / 2 - 0.01)
-          precondition(row.mic.height == 56 && row.mic.maxY == height)
+    for width: CGFloat in [264, 310, 320, 375, 393, 402, 452, 528, 655, 801] {
+      for height in [VoiceRow.height, VoiceRow.height + VoiceRow.statusHeight,
+                     VoiceRow.height + VoiceRow.pickerHeight] {
+        func layout(_ globe: Bool, _ actual: CGFloat) -> VoiceRow {
+          VoiceRow(bounds: CGRect(x: 12, y: 0, width: width, height: actual),
+                   preferredHeight: height, needsGlobe: globe)
+        }
+        let standard = layout(true, height)
+        for globe in [true, false] {
+          let row = layout(globe, height)
+          let restored = layout(globe, 267)
+          let slots = [row.globe, row.emoji, row.mic, row.backspace, row.enter, row.toggle]
+          precondition(slots == [restored.globe, restored.emoji, restored.mic,
+                                restored.backspace, restored.enter, restored.toggle],
+                       "controls outside restored keyboard")
+          precondition(row.globe.width == (globe ? row.emoji.width : 0))
+          var edge: CGFloat = 12
+          for slot in slots {
+            precondition(slot.minX == edge && slot.height == 56 && slot.maxY == height)
+            precondition(slot.width >= 44 || (!globe && slot == row.globe))
+            edge = slot.maxX
+          }
+          precondition(edge == width + 12)
+          precondition(row.mic.width >= min(100, width - 5 * 44))
+          precondition(row.mic.width == standard.mic.width + (globe ? 0 : standard.globe.width))
+          precondition(row.backspace == standard.backspace && row.enter == standard.enter
+                       && row.toggle == standard.toggle)
         }
       }
     }
