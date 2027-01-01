@@ -9,6 +9,12 @@ Offer Smart Clean in iPhone Dictation settings, off by default, and in the exist
 
 Keep personal vocabulary and calibration under the writer’s control. Let people review practice text before sharing it.
 
+## Dictation feedback
+
+On iPhone, turn on **Advanced → Track corrections locally** and open **Dictation feedback** to review or clear counts. On Mac, use **Settings → Privacy & Permissions → Measure dictation edits**. Keep each device independent.
+
+Show word edits per 100 original words alongside coverage. A verified dictation belongs to one group. Word changes take precedence, then capitalization alone, punctuation alone, other formatting or unchanged. Keep historical combined formatting counts in the other group. See the [measurement limits](../Tests/VocabularyLab/README.md#daily-use).
+
 ## Meetings
 
 Open Meetings to a searchable library grouped by date. Show a preview beside the list where space allows. Keep recording separate from dictation. Explain which sources are active before recording. Show elapsed time and live levels, with pause and stop controls. Start review with one voice sample and a speaker list. Keep initials and colors consistent in the transcript. Name the speaker once, then advance or read the full conversation in time order. The Mac sidebar and iPhone tabs keep Settings in reach without losing the active review. Play a turn from its timestamp. A small pencil changes the speaker for one line. Keep the transcript readable after review and put Copy beside Share in both the result and library.

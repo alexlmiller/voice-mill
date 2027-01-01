@@ -1159,6 +1159,13 @@
 			<key>sourceTree</key>
 			<string>BUILT_PRODUCTS_DIR</string>
 		</dict>
+		<key>3EEC49CFC31DCB47C0AC585B</key>
+		<dict>
+			<key>fileRef</key>
+			<string>446326E984DE2CC3BE6A7B31</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>3F1BAC330ED79D3F03127CFC</key>
 		<dict>
 			<key>fileRef</key>
@@ -1298,6 +1305,17 @@
 			<string>sourcecode.swift</string>
 			<key>path</key>
 			<string>Shared/Formatting/FormatterPipeline.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>446326E984DE2CC3BE6A7B31</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Mac/Insertion/DictationObservation.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
@@ -2609,6 +2627,7 @@
 				<string>60A91E86A809167E942FA01E</string>
 				<string>986B6F630FF795F860937EDB</string>
 				<string>BD2759CB1D937C90ADBB92F2</string>
+				<string>446326E984DE2CC3BE6A7B31</string>
 				<string>85BBF587EC5484137FE94247</string>
 				<string>539D18CA5F529CEA7A5963D4</string>
 				<string>26D75FAB24118E124C7E0662</string>
@@ -3003,6 +3022,7 @@
 				<string>3822D7AAC28636544CDBB74F</string>
 				<string>B5D7A977D523A7C5A26F8656</string>
 				<string>4E62E4ACE1A9CABF3F5682B6</string>
+				<string>3EEC49CFC31DCB47C0AC585B</string>
 				<string>E7D735EEB4C94B8EE2FD83E5</string>
 				<string>FDDE732EB325BDE5431D761D</string>
 				<string>27D9806D1E3C94755E463B8A</string>

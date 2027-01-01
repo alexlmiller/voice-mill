@@ -22,7 +22,12 @@ struct SettingsView: View {
           NavigationLink("Microphone & Audio") { Form { audioSection } }
           NavigationLink("App & Appearance") { Form { pillAndAppSection } }
           NavigationLink("Models & Formatting") { Form { modelsAndFormattingSection } }
-          NavigationLink("Privacy & Permissions") { Form { privacyAndPermissionsSection } }
+          NavigationLink("Privacy & Permissions") {
+            Form {
+              privacyAndPermissionsSection
+              editCountsSection
+            }
+          }
         }
         .disabled(MeetingSession.isSample)
       }
@@ -240,6 +245,40 @@ struct SettingsView: View {
       }
     } header: {
       Text("Privacy & Permissions")
+    }
+  }
+
+  private var editCountsSection: some View {
+    let counts = controller.editCounts
+    return Section {
+      Toggle("Measure dictation edits", isOn: Binding(
+        get: { controller.prefs.measureEdits == true },
+        set: { controller.prefs.measureEdits = $0 }
+      ))
+      .disabled(controller.prefs.privacyMode)
+      if controller.prefs.privacyMode {
+        Text("Measurement pauses in Zero-Retention Privacy Mode.").foregroundStyle(.secondary)
+      }
+      if let warning = controller.editStorageWarning {
+        Label(warning, systemImage: "exclamationmark.triangle")
+      }
+      if counts.attempts > 0 {
+        LabeledContent("Word edits per 100 words", value: counts.rateLabel)
+        LabeledContent("Word edits", value: "\(counts.wordEdits) in \(counts.observableWords) words")
+        LabeledContent("Observed dictations", value: "\(counts.observed) of \(counts.attempts)")
+        LabeledContent("Unchanged", value: "\(counts.result(.unchanged))")
+        LabeledContent("Capitalization only", value: "\(counts.caseOnly)")
+        LabeledContent("Punctuation only", value: "\(counts.punctuationOnly)")
+        LabeledContent("Other formatting", value: "\(counts.otherSurface)")
+        LabeledContent("Wording changed", value: "\(counts.result(.wordEdit))")
+        LabeledContent("Couldn’t verify", value: "\(counts.result(.unknown))")
+        LabeledContent("Not inserted", value: "\(counts.result(.failed))")
+        Button("Reset Edit Counts", role: .destructive) { controller.clearEditCounts() }
+      }
+    } header: {
+      Text("Dictation Edits")
+    } footer: {
+      Text("Uses Accessibility to compare inserted text in the same field for up to 30 seconds. Only counts are saved on this Mac. The rate includes intentional edits and excludes unverified text, including changes to the first or last word.")
     }
   }
 

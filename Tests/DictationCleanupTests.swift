@@ -15,6 +15,13 @@ struct DictationCleanupTests {
     func smart(_ text: String, rules: [Rule] = []) -> String {
       DictationCleanup.apply(text, rules: rules, context: context, smartClean: true)
     }
+    for format in [clean, smart] {
+      precondition(format("Um, iPad and macOS.", []) == "iPad and macOS.")
+      precondition(format("Notes. New paragraph. iPhone news.", []) == "Notes.\n\niPhone news.")
+      precondition(format("Review the. Boston area.", []) == "Review the. Boston area.")
+      precondition(format("They had the other. Things we needed.", []) == "They had the other things we needed.")
+    }
+    precondition(smart("Bullet point macOS, next bullet iPhone.") == "- macOS\n- iPhone.")
     let tasks = "First, dry it. Second, paint it. Third, seal it."
     precondition(clean(tasks) == tasks)
     precondition(smart(tasks) == "1. Dry it.\n2. Paint it.\n3. Seal it.")

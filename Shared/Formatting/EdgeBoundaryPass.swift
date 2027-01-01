@@ -154,7 +154,7 @@ enum EdgeBoundaryPass {
         context?.supportsJoin(lowerWords[i - 1], lowerWords[i], lowerWords[i + 1], lowerWords[i + 2]) == true
       {
         updated[i].mark = ""
-        if !protectedNext {
+        if !protectedNext, DictationCase.mayLower(nextToken.originalWord, next: source[i + 2].originalWord, context: context) {
           updated[i + 1].originalWord = nextToken.originalWord.lowercased()
         }
         joins += 1

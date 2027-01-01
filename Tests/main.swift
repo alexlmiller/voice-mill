@@ -225,3 +225,29 @@ check(
   clean("First. New paragraph. New paragraph. second.") == "First.\n\nSecond.",
   "no duplicate periods")
 print("Fillers and spoken paragraph commands passed")
+
+func testDailyEdits() {
+  let old = #"{"attempts":1,"results":{"surfaceEdit":1},"reviews":{},"observableWords":2,"wordEdits":0}"#
+  var stats = Metrics()
+  check(stats.counts.rateLabel == "—", "no verified words")
+  stats.counts = try! JSONDecoder().decode(FeedbackMeter.Totals.self, from: Data(old.utf8))
+  check(stats.counts.otherSurface == 1 && stats.counts.caseOnly == 0, "old totals stay unclassified")
+  for (before, after) in [
+    ("Visit Boston", "visit Boston"), ("Visit Boston", "Visit Boston!"),
+    ("Visit Boston", "visit Boston!"), ("Visit Boston", "Visit  Boston"),
+    ("Visit Boston", "Visit Denver"), ("Visit Boston", "Visit Boston"),
+  ] {
+    stats.score(.bounded(inserted: before, revised: after))
+  }
+  stats.score(.lost)
+  stats.score(.discardedOrRetried)
+  let counts = stats.counts
+  check(counts.caseOnly == 1 && counts.punctuationOnly == 1 && counts.otherSurface == 3, "surface breakdown")
+  check(counts.wordEdits == 1 && counts.observableWords == 14 && counts.rateLabel == "7.1", "word edit rate")
+  check(counts.observed == 7 && counts.attempts == 9, "coverage")
+  let bytes = try! JSONEncoder().encode(counts)
+  let saved = try! JSONDecoder().decode(FeedbackMeter.Totals.self, from: bytes)
+  check(saved.punctuationOnly == 1 && saved.caseOnly == 1, "persisted")
+  check(!String(decoding: bytes, as: UTF8.self).contains("Boston"), "no text retained")
+}
+testDailyEdits()

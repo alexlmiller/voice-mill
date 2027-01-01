@@ -1,49 +1,59 @@
 import Foundation
 
-/// Test cursor polish independently of recognition. The proposed protection
-/// only applies to a correctly cased complete phrase at the start of this input.
+/// Use the production English counts. The benchmark terms are inputs and
+/// expectations only, never supplied to the formatter as dictionary hints.
 @main
 struct InsertionProbe {
-  static func protected(_ text: String, terms: [String]) -> Set<String> {
-    let first = String(text.prefix(while: \.isLetter))
-    guard !first.isEmpty, terms.contains(where: { term in
-      guard text.hasPrefix(term) else { return false }
-      let suffix = text.dropFirst(term.count)
-      guard let next = suffix.first else { return true }
-      return next.isWhitespace || (".,!?;:".contains(next) && (suffix.count == 1 || suffix.dropFirst().first?.isWhitespace == true))
-    }) else { return [] }
-    return [first.lowercased()]
-  }
-
   static func main() throws {
     let names = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
       .split(separator: "\n").map(String.init)
     precondition(!names.isEmpty)
-    for (input, expected) in [
-      ("New York", true), ("New York today", true), ("New York.", true),
-      ("New Yorktown", false), ("New project", false), ("New York-based", false),
-      ("Because we left", false), ("New York's", false), ("New York.zip", false),
-    ] {
-      precondition(!protected(input, terms: ["New York"]).isEmpty == expected, input)
+    let data = try Data(contentsOf: URL(fileURLWithPath: "Keyboard/English/context_model.bin"))
+    let context = EnglishContext(data: data)!
+    for depth in [FormattingDepth.faithful, .smartClean] {
+      for (source, proposal) in [
+        ("Because I can.", "BECAUSE I can."),
+        ("Because I can.", "BeCause I can."),
+        ("Meet in Boston.", "Meet in boston."),
+        ("We use iPhone.", "We use Iphone."),
+        ("We visited New Zealand.", "We visited new Zealand."),
+      ] {
+        if case .accepted = FormattingGuard.validate(
+          input: source, proposal: proposal, depth: depth, rules: [], expandedSnippets: [], context: context
+        ) { preconditionFailure("Changed protected casing") }
+      }
+      let rule = Rule(heard: "the project", intended: "New plans")
+      for (rules, snippets) in [([rule], [String]()), ([Rule](), ["New plans"])] {
+        if case .accepted = FormattingGuard.validate(
+          input: "New plans today.", proposal: "new plans today.", depth: depth, rules: rules,
+          expandedSnippets: snippets, context: context
+        ) { preconditionFailure("Changed protected phrase") }
+      }
+      precondition(FormattingGuard.validate(
+        input: "We went. Because I asked.", proposal: "We went because I asked.", depth: depth,
+        rules: [], expandedSnippets: [], context: context
+      ) == .accepted("We went because I asked."))
     }
+    precondition(DictationCase.mayLower("Because", next: "I", context: nil))
+    precondition(!DictationCase.mayLower("Newbridge", next: nil, context: nil))
     for (style, cursor) in [
       (StyleProfile.formalDefault, CursorContext(beforeCursor: "Meet in ")),
       (.veryCasualDefault, CursorContext()),
     ] {
-      var changed = 0
-      for name in names {
-        let input = name + " tomorrow."
-        let baseline = FormatterPipeline.applyStage4Polish(input, style: style, cursor: cursor)
-        if !baseline.hasPrefix(name) { changed += 1 }
-        let candidate = FormatterPipeline.applyStage4Polish(
-          input, style: style, cursor: cursor, protectedTerms: protected(input, terms: names))
-        precondition(candidate.hasPrefix(name), candidate)
+      func polish(_ input: String, phrases: [String] = []) -> String {
+        FormatterPipeline.applyStage4Polish(input, style: style, cursor: cursor,
+                                            protectedPhrases: phrases, context: context)
       }
-      let ordinary = "New plans for today."
-      let result = FormatterPipeline.applyStage4Polish(
-        ordinary, style: style, cursor: cursor, protectedTerms: protected(ordinary, terms: names))
-      precondition(result.hasPrefix("new plans"))
-      print(style.tone, "changed", changed, "of", names.count, "protected pass changed 0")
+      let changed = names.filter { !polish($0 + " tomorrow.").hasPrefix($0) }
+      print(style.tone, "changed", changed.count, "of", names.count)
+      for opening in ["New plans", "Because I", "Thanks for", "Please send", "Sounds good", "Hey there"] {
+        precondition(polish(opening + " today.").hasPrefix(opening.prefix(1).lowercased() + opening.dropFirst()))
+      }
+      precondition(polish("New plans today.", phrases: ["New plans"]).hasPrefix("New plans"))
+      precondition(polish("New plans today.", phrases: ["New plan"]).hasPrefix("new plans"))
+      precondition(polish("New plan.zip", phrases: ["New plan"]).hasPrefix("new plan.zip"))
+      precondition(polish("Check.org").hasPrefix("Check.org"))
+      precondition(polish("Newbridge tomorrow.").hasPrefix("Newbridge"))
     }
   }
 }

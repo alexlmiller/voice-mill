@@ -115,6 +115,14 @@ struct Rule: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum Cleanup {
+  /// Leave identifiers and mixed-case words such as iPad intact.
+  static func capitalizingStart(_ text: String) -> String {
+    let token = text.prefix(while: { !$0.isWhitespace })
+    guard token.first?.isLowercase == true, !token.dropFirst().contains(where: \.isUppercase),
+          !token.contains(where: { "_/@".contains($0) }) else { return text }
+    return text.prefix(1).uppercased() + text.dropFirst()
+  }
+
   private static let domain = try! NSRegularExpression(pattern: SpokenNumbers.domainPattern)
 
   // Never replace just part of a domain. A dictionary rule naming the whole
@@ -246,7 +254,7 @@ enum Cleanup {
           right.removeFirst()
           while right.first == " " { right.removeFirst() }
         }
-        right = right.prefix(1).uppercased() + right.dropFirst()
+        right = capitalizingStart(right)
       }
       let gap =
         !left.isEmpty && !left.hasSuffix("\n")
@@ -286,7 +294,7 @@ enum Cleanup {
       if period && left.last.map({ !".!?".contains($0) }) == true { left += "." }
       while right.first == " " { right.removeFirst() }
       if breaks == "\n\n" || left.last.map({ ".!?".contains($0) }) == true {
-        right = right.prefix(1).uppercased() + right.dropFirst()
+        right = capitalizingStart(right)
       }
       output = left + breaks + right
     }

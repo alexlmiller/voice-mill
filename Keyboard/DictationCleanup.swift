@@ -64,6 +64,8 @@ enum DictationCleanup {
         || (b == "when" && ["even", "only", "especially"].contains(a) && c == "i")
         || (b == "get" && ["us", "me", "them", "to"].contains(a) && ["ready", "back", "started"].contains(c))
       guard continuation, context.supportsJoin(a, b, c, d) else { continue }
+      guard c == "i" || DictationCase.mayLower(String(tokens[i + 1].output), next: d, context: context)
+      else { continue }
       let start = text.index(before: tokens[i].range.upperBound)
       output.replaceSubrange(start..<tokens[i + 1].range.upperBound, with: c == "i" ? " I" : " " + c)
     }

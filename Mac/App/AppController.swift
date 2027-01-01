@@ -65,6 +65,15 @@ final class AppController {
 
   var history: [TranscriptEntry] = []
   var stats: LocalUsageStats = LocalUsageStats()
+  private(set) var editCounts = FeedbackMeter.Totals()
+  private(set) var editStorageWarning: String?
+  @ObservationIgnored private var editGeneration = UUID()
+  @ObservationIgnored private var pendingEdit: DictationObservation?
+  @ObservationIgnored private var editTimer: Task<Void, Never>?
+  @ObservationIgnored private var verifiedInsertion = false
+  private static var editCountsURL: URL {
+    MacStoragePaths.supportDirectory.appendingPathComponent("dictation_edits.json")
+  }
 
   // Live dictation & floating pill UI state
   var pillState: PillState = .idle
@@ -161,6 +170,11 @@ final class AppController {
       privacyMode: loaded.privacyMode
     )
     self.stats = TranscriptHistoryStore.loadStats()
+    if let data = try? Data(contentsOf: Self.editCountsURL),
+      let counts = try? JSONDecoder().decode(FeedbackMeter.Totals.self, from: data)
+    {
+      self.editCounts = counts
+    }
     self.lastTranscript = history.first?.formattedText
     self.isLoaded = true
     configureSubsystems()
@@ -228,6 +242,7 @@ final class AppController {
   }
 
   func shutdown() {
+    finishEditObservation(lost: true)
     hotkeyMonitor.stop()
     audioCapture.stop()
     audioDispatcher.finish()
@@ -292,6 +307,7 @@ final class AppController {
   }
 
   private func applyPreferencesChange(from previous: MacPreferences) {
+    if !prefs.measuringEdits { cancelEditObservation() }
     if prefs.hotkey != previous.hotkey {
       hotkeyMonitor.updateConfig(prefs.hotkey)
     }
@@ -415,12 +431,14 @@ final class AppController {
     } catch {
       audioDispatcher.finish()
       recordingStartTime = nil
+      finishEditObservation(lost: true)
       showToast(PillToast(message: "Microphone unavailable", symbol: "exclamationmark.triangle"))
       hotkeyMonitor.triggerExternal(.externalCancel)
       return
     }
 
     // Snapshot target app & cursor context while onset audio safely buffers in `audioStream`.
+    finishEditObservation()
     activeCursorContext = ContextInspector.capture()
     let resolved = AppStyleRouter.resolve(bundleID: activeCursorContext.appBundleID, config: prefs.styles)
     activeCategory = resolved.category
@@ -640,7 +658,14 @@ final class AppController {
           return
         }
 
+        let editToken = self.prefs.measuringEdits ? self.editGeneration : nil
+        if editToken != nil {
+          self.pendingEdit = DictationObservation.capture(finalText)
+        }
         let insertOutcome = await self.textInserter.insert(finalText, context: finalCursor)
+        if !Task.isCancelled, self.sessionToken == token, editToken == self.editGeneration {
+          self.verifyInsertion(insertOutcome)
+        }
         self.recordCompletion(
           formatted: formatted,
           duration: duration,
@@ -728,6 +753,68 @@ final class AppController {
         durationSeconds: 4.0
       )
     }
+  }
+
+  // MARK: - Local edit counts
+
+  private func verifyInsertion(_ outcome: TextInserter.Outcome) {
+    guard outcome == .pasted, pendingEdit != nil else {
+      cancelEditObservation()
+      recordEdit(outcome == .pasted ? .lost : .failedBeforeInsertion)
+      return
+    }
+    // Synthetic paste is asynchronous. Require exact delivery before measuring.
+    editTimer = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(250))
+      guard !Task.isCancelled else { return }
+      guard self?.pendingEdit?.confirmed() == true else {
+        self?.finishEditObservation(lost: true)
+        return
+      }
+      self?.verifiedInsertion = true
+      try? await Task.sleep(for: .milliseconds(29_750))
+      guard !Task.isCancelled else { return }
+      self?.finishEditObservation()
+    }
+  }
+
+  private func finishEditObservation(lost: Bool = false) {
+    guard let pendingEdit else { return }
+    defer { cancelEditObservation() }
+    guard prefs.measuringEdits else { return }
+    recordEdit(!lost && verifiedInsertion ? pendingEdit.finish() : .lost)
+  }
+
+  private func cancelEditObservation() {
+    editGeneration = UUID()
+    editTimer?.cancel()
+    editTimer = nil
+    pendingEdit = nil
+    verifiedInsertion = false
+  }
+
+  private func recordEdit(_ observation: FeedbackMeter.Observation) {
+    editCounts.record(observation)
+    do {
+      try JSONEncoder().encode(editCounts).write(to: Self.editCountsURL, options: .atomic)
+      editStorageWarning = nil
+    } catch {
+      editStorageWarning = "Couldn’t save the latest counts on this Mac."
+    }
+  }
+
+  func clearEditCounts() {
+    cancelEditObservation()
+    do {
+      try FileManager.default.removeItem(at: Self.editCountsURL)
+    } catch CocoaError.fileNoSuchFile {
+      // There may be only an in-memory observation.
+    } catch {
+      editStorageWarning = "Couldn’t clear the saved counts. Try again."
+      return
+    }
+    editStorageWarning = nil
+    editCounts = FeedbackMeter.Totals()
   }
 
   // MARK: - Actions & Recovery
@@ -942,6 +1029,14 @@ final class AppController {
       }
     }
     lifecycleObservers = [activeObserver, wakeObserver]
+    for event in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.willSleepNotification] {
+      let observer = NSWorkspace.shared.notificationCenter.addObserver(
+        forName: event, object: nil, queue: .main
+      ) { [weak self] _ in
+        Task { @MainActor [weak self] in self?.finishEditObservation(lost: true) }
+      }
+      lifecycleObservers.append(observer)
+    }
   }
 
   func startPermissionPolling() {

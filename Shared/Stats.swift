@@ -94,20 +94,12 @@ struct Metrics: Codable {
   var start = [Int]()
   var finish = [Int]()
   var unknown: Int { max(0, attempts - counts.attempts) + result(.unknown) }
-  func result(_ r: FeedbackMeter.Result) -> Int { counts.results[r.rawValue] ?? 0 }
-  var observed: Int { result(.unchanged) + result(.surfaceEdit) + result(.wordEdit) }
+  func result(_ r: FeedbackMeter.Result) -> Int { counts.result(r) }
+  var observed: Int { counts.observed }
   @discardableResult mutating func score(
     _ observation: FeedbackMeter.Observation, _ review: FeedbackMeter.Review? = nil
   ) -> FeedbackMeter.Totals {
-    var meter = FeedbackMeter()
-    meter.finish(observation, review: review)
-    let item = meter.totals
-    counts.attempts += 1
-    counts.wordEdits += item.wordEdits
-    counts.observableWords += item.observableWords
-    counts.results.merge(item.results, uniquingKeysWith: +)
-    counts.reviews.merge(item.reviews, uniquingKeysWith: +)
-    return item
+    counts.record(observation, review: review)
   }
   static func latency(_ samples: [Int]) -> String {
     guard !samples.isEmpty else { return "—" }

@@ -22,6 +22,33 @@ struct FeedbackMeter {
     var reviews: [String: Int] = [:]
     var observableWords = 0
     var wordEdits = 0
+    // Older snapshots only classified surface edits as a group.
+    fileprivate var casing: Int?
+    fileprivate var punctuation: Int?
+    var caseOnly: Int { casing ?? 0 }
+    var punctuationOnly: Int { punctuation ?? 0 }
+    var otherSurface: Int { result(.surfaceEdit) - caseOnly - punctuationOnly }
+    func result(_ key: Result) -> Int { results[key.rawValue] ?? 0 }
+    var observed: Int { result(.unchanged) + result(.surfaceEdit) + result(.wordEdit) }
+    var rateLabel: String {
+      guard observableWords > 0 else { return "—" }
+      return String(format: "%.1f", 100 * Double(wordEdits) / Double(observableWords))
+    }
+
+    @discardableResult
+    mutating func record(_ observation: Observation, review: Review? = nil) -> Totals {
+      var meter = FeedbackMeter()
+      meter.finish(observation, review: review)
+      let item = meter.totals
+      attempts += 1
+      wordEdits += item.wordEdits
+      observableWords += item.observableWords
+      casing = caseOnly + item.caseOnly
+      punctuation = punctuationOnly + item.punctuationOnly
+      results.merge(item.results, uniquingKeysWith: +)
+      reviews.merge(item.reviews, uniquingKeysWith: +)
+      return item
+    }
   }
   private(set) var totals = Totals()
 
@@ -64,6 +91,13 @@ struct FeedbackMeter {
       let b = Self.tokens(revised)
       guard max(a.count, b.count) <= 256 else { return finish(.lost, review: review) }
       result = inserted == revised ? .unchanged : (a == b ? .surfaceEdit : .wordEdit)
+      if result == .surfaceEdit {
+        if inserted.lowercased() == revised.lowercased() {
+          totals.casing = totals.caseOnly + 1
+        } else if inserted.filter({ !$0.isPunctuation }) == revised.filter({ !$0.isPunctuation }) {
+          totals.punctuation = totals.punctuationOnly + 1
+        }
+      }
       totals.observableWords += a.count
       totals.wordEdits += Self.distance(a, b)
     }

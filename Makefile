@@ -200,6 +200,8 @@ autocorrect-audit-test: context-assets
 	"$(STORAGE)/autocorrect-audit-tests"
 
 mac-audit-test:
+	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift Mac/Insertion/DictationObservation.swift Tests/Mac/ObservationTests.swift -o "$(STORAGE)/observation-tests"
+	"$(STORAGE)/observation-tests"
 	swiftc -module-cache-path "$(STORAGE)/mac-cache" -enable-bare-slash-regex Shared/Feedback.swift $(CORRECTION) Shared/ModelStore.swift Shared/ModelDownloaderCore.swift Mac/Hotkey/HotkeyStateMachine.swift Mac/Audio/AudioDeviceManager.swift Mac/Audio/MacAudioCapture.swift Tests/MacAuditTests.swift -o "$(STORAGE)/mac-audit-tests"
 	"$(STORAGE)/mac-audit-tests"
 
